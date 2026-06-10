@@ -29,9 +29,21 @@ export type StrikeRow = {
   combinedGammaScore: number;
 };
 
+export type SessionInfo = {
+  state: "PRE" | "REGULAR" | "POST" | "CLOSED";
+  source: "Premarket" | "Regular Session" | "After Hours" | "Previous Close";
+  regularPrice: number;
+  preMarketPrice: number | null;
+  postMarketPrice: number | null;
+  extendedChange: number | null;
+  extendedChangePct: number | null;
+  warning: string | null;
+};
+
 export type OptionsData = {
   ticker: string;
   price: number;
+  session: SessionInfo;
   expiration: string;
   expirations: { unix: number; date: string }[];
   strikes: StrikeRow[];
