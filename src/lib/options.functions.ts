@@ -187,7 +187,8 @@ function buildOptionsData(
     state, source, regularPrice, preMarketPrice, postMarketPrice,
     extendedChange, extendedChangePct, warning,
   };
-  const expirations = expUnix.map((u) => ({
+  const expUnix: number[] = result.expirationDates ?? [];
+  const expirations = expUnix.map((u: number) => ({
     unix: u,
     date: new Date(u * 1000).toISOString().slice(0, 10),
   }));
