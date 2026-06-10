@@ -55,8 +55,12 @@ function Dashboard() {
   const query = useQuery({
     queryKey: ["opts", ticker, expiration],
     queryFn: () => fetchFn({ data: { ticker, expiration } }),
-    staleTime: 60_000,
-    retry: 1,
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
+    retry: false,
   });
 
   const snapshots = useQuery({
@@ -164,6 +168,12 @@ function Dashboard() {
 
         {data && (
           <>
+            {data.cached && data.cachedAt && (
+              <div className="rounded-md border border-magnet/30 bg-magnet/10 px-3 py-2 text-xs text-magnet">
+                Showing cached data from {new Date(data.cachedAt).toLocaleTimeString()} (Yahoo
+                Finance rate-limited or throttled).
+              </div>
+            )}
             <KeyLevels data={data} onSave={() => save.mutate(data)} saving={save.isPending} />
             <Summary data={data} />
             <StrikeChart data={data} />

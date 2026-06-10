@@ -32,7 +32,7 @@ export type StrikeRow = {
 export type OptionsData = {
   ticker: string;
   price: number;
-  expiration: string; // YYYY-MM-DD
+  expiration: string;
   expirations: { unix: number; date: string }[];
   strikes: StrikeRow[];
   callWall: number | null;
@@ -43,18 +43,152 @@ export type OptionsData = {
   topSupports: { strike: number; oi: number }[];
   topResistances: { strike: number; oi: number }[];
   gammaAvailable: boolean;
+  cached?: boolean;
+  cachedAt?: string;
 };
 
-async function yfFetch(url: string) {
-  const res = await fetch(url, {
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-      Accept: "application/json,text/plain,*/*",
-    },
-  });
-  if (!res.ok) throw new Error(`Yahoo HTTP ${res.status}`);
-  return res.json();
+const CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const MAX_RETRIES = 3;
+const INITIAL_BACKOFF_MS = 800;
+
+const BROWSER_HEADERS: Record<string, string> = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  Accept: "application/json, text/plain, */*",
+  "Accept-Language": "en-US,en;q=0.9",
+};
+
+class RateLimitError extends Error {
+  constructor() {
+    super("Yahoo Finance rate limit hit. Try again in a few minutes.");
+  }
+}
+
+async function yfFetch(url: string): Promise<any> {
+  let backoff = INITIAL_BACKOFF_MS;
+  let lastErr: Error | null = null;
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+    try {
+      const res = await fetch(url, { headers: BROWSER_HEADERS });
+      if (res.status === 429) {
+        lastErr = new RateLimitError();
+      } else if (!res.ok) {
+        lastErr = new Error(`Yahoo HTTP ${res.status}`);
+        if (res.status < 500) throw lastErr; // don't retry 4xx other than 429
+      } else {
+        return await res.json();
+      }
+    } catch (e: any) {
+      lastErr = e instanceof Error ? e : new Error(String(e));
+      if (lastErr instanceof RateLimitError === false && !/HTTP 5/.test(lastErr.message) && !/fetch/i.test(lastErr.message)) {
+        // not retryable
+        throw lastErr;
+      }
+    }
+    if (attempt < MAX_RETRIES - 1) {
+      await new Promise((r) => setTimeout(r, backoff));
+      backoff *= 2;
+    }
+  }
+  throw lastErr ?? new Error("Yahoo fetch failed");
+}
+
+function buildOptionsData(
+  ticker: string,
+  first: any,
+  second: any | null,
+  requestedExpiration: string | undefined,
+): OptionsData {
+  const result = first?.optionChain?.result?.[0];
+  if (!result) throw new Error("No data for ticker");
+  const price: number =
+    result.quote?.regularMarketPrice ?? result.quote?.postMarketPrice ?? 0;
+  const expUnix: number[] = result.expirationDates ?? [];
+  const expirations = expUnix.map((u) => ({
+    unix: u,
+    date: new Date(u * 1000).toISOString().slice(0, 10),
+  }));
+
+  let chain = result.options?.[0];
+  let chosenUnix = expUnix[0];
+  if (requestedExpiration && second) {
+    chain = second?.optionChain?.result?.[0]?.options?.[0];
+    const f = expirations.find((e) => e.date === requestedExpiration);
+    if (f) chosenUnix = f.unix;
+  }
+
+  const calls: any[] = chain?.calls ?? [];
+  const puts: any[] = chain?.puts ?? [];
+  const map = new Map<number, StrikeRow>();
+  const ensure = (k: number) => {
+    let r = map.get(k);
+    if (!r) {
+      r = {
+        strike: k, callOI: 0, putOI: 0, callVol: 0, putVol: 0,
+        callIV: 0, putIV: 0, callGamma: 0, putGamma: 0,
+        callGammaScore: 0, putGammaScore: 0, totalOI: 0, combinedGammaScore: 0,
+      };
+      map.set(k, r);
+    }
+    return r;
+  };
+  const nowSec = Math.floor(Date.now() / 1000);
+  const T = Math.max((chosenUnix - nowSec) / (365 * 24 * 3600), 1 / 365);
+
+  for (const c of calls) {
+    const r = ensure(c.strike);
+    r.callOI = c.openInterest ?? 0;
+    r.callVol = c.volume ?? 0;
+    r.callIV = c.impliedVolatility ?? 0;
+    r.callGamma = bsGamma(price, c.strike, T, r.callIV);
+    r.callGammaScore = r.callOI * r.callGamma * 100;
+  }
+  for (const p of puts) {
+    const r = ensure(p.strike);
+    r.putOI = p.openInterest ?? 0;
+    r.putVol = p.volume ?? 0;
+    r.putIV = p.impliedVolatility ?? 0;
+    r.putGamma = bsGamma(price, p.strike, T, r.putIV);
+    r.putGammaScore = r.putOI * r.putGamma * 100;
+  }
+  const strikes = Array.from(map.values())
+    .map((r) => {
+      r.totalOI = r.callOI + r.putOI;
+      r.combinedGammaScore = r.callGammaScore + r.putGammaScore;
+      return r;
+    })
+    .sort((a, b) => a.strike - b.strike);
+
+  const above = strikes.filter((s) => s.strike > price);
+  const below = strikes.filter((s) => s.strike < price);
+  const best = (arr: StrikeRow[], key: (s: StrikeRow) => number) =>
+    arr.reduce<StrikeRow | null>(
+      (b, s) => (!b || key(s) > key(b) ? s : b),
+      null,
+    );
+
+  const callWall = best(above, (s) => s.callOI)?.strike ?? null;
+  const putWall = best(below, (s) => s.putOI)?.strike ?? null;
+  const oiMagnet = best(strikes, (s) => s.totalOI)?.strike ?? null;
+  const gammaWall = best(above, (s) => s.callGammaScore)?.strike ?? null;
+  const gammaMagnet = best(strikes, (s) => s.combinedGammaScore)?.strike ?? null;
+
+  const topSupports = below.slice().sort((a, b) => b.putOI - a.putOI).slice(0, 5)
+    .map((s) => ({ strike: s.strike, oi: s.putOI }));
+  const topResistances = above.slice().sort((a, b) => b.callOI - a.callOI).slice(0, 5)
+    .map((s) => ({ strike: s.strike, oi: s.callOI }));
+
+  const gammaAvailable = strikes.some((s) => s.callIV > 0 || s.putIV > 0);
+
+  return {
+    ticker,
+    price,
+    expiration: new Date(chosenUnix * 1000).toISOString().slice(0, 10),
+    expirations,
+    strikes,
+    callWall, putWall, oiMagnet, gammaWall, gammaMagnet,
+    topSupports, topResistances, gammaAvailable,
+  };
 }
 
 export const fetchOptions = createServerFn({ method: "GET" })
@@ -63,138 +197,52 @@ export const fetchOptions = createServerFn({ method: "GET" })
     expiration: d.expiration,
   }))
   .handler(async ({ data }): Promise<OptionsData> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const cacheKey = `${data.ticker}:${data.expiration ?? "default"}`;
+
+    // 1. Try fresh cache
+    const { data: cached } = await supabaseAdmin
+      .from("options_cache" as any)
+      .select("data, updated_at")
+      .eq("cache_key", cacheKey)
+      .maybeSingle();
+
+    const cachedAge = cached
+      ? Date.now() - new Date((cached as any).updated_at).getTime()
+      : Infinity;
+
+    if (cached && cachedAge < CACHE_TTL_MS) {
+      return { ...((cached as any).data as OptionsData), cached: true, cachedAt: (cached as any).updated_at };
+    }
+
+    // 2. Fetch fresh
     const base = `https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(data.ticker)}`;
-    // First call to get expirations + price
-    const first = await yfFetch(base);
-    const result = first?.optionChain?.result?.[0];
-    if (!result) throw new Error("No data for ticker");
-    const price: number =
-      result.quote?.regularMarketPrice ?? result.quote?.postMarketPrice ?? 0;
-    const expUnix: number[] = result.expirationDates ?? [];
-    const expirations = expUnix.map((u) => ({
-      unix: u,
-      date: new Date(u * 1000).toISOString().slice(0, 10),
-    }));
-
-    let chain = result.options?.[0];
-    let chosenUnix = expUnix[0];
-    if (data.expiration) {
-      const found = expirations.find((e) => e.date === data.expiration);
-      if (found && found.unix !== chosenUnix) {
-        const d2 = await yfFetch(`${base}?date=${found.unix}`);
-        chain = d2?.optionChain?.result?.[0]?.options?.[0];
-        chosenUnix = found.unix;
+    try {
+      const first = await yfFetch(base);
+      let second: any = null;
+      if (data.expiration) {
+        const expUnix: number[] = first?.optionChain?.result?.[0]?.expirationDates ?? [];
+        const target = expUnix.find(
+          (u) => new Date(u * 1000).toISOString().slice(0, 10) === data.expiration,
+        );
+        if (target && target !== expUnix[0]) {
+          second = await yfFetch(`${base}?date=${target}`);
+        }
       }
-    }
+      const result = buildOptionsData(data.ticker, first, second, data.expiration);
 
-    const calls: any[] = chain?.calls ?? [];
-    const puts: any[] = chain?.puts ?? [];
-    const map = new Map<number, StrikeRow>();
-    const ensure = (k: number) => {
-      let r = map.get(k);
-      if (!r) {
-        r = {
-          strike: k,
-          callOI: 0,
-          putOI: 0,
-          callVol: 0,
-          putVol: 0,
-          callIV: 0,
-          putIV: 0,
-          callGamma: 0,
-          putGamma: 0,
-          callGammaScore: 0,
-          putGammaScore: 0,
-          totalOI: 0,
-          combinedGammaScore: 0,
-        };
-        map.set(k, r);
+      // Persist
+      await supabaseAdmin
+        .from("options_cache" as any)
+        .upsert({ cache_key: cacheKey, data: result, updated_at: new Date().toISOString() });
+
+      return result;
+    } catch (err: any) {
+      // 3. Fallback to stale cache if available
+      if (cached) {
+        return { ...((cached as any).data as OptionsData), cached: true, cachedAt: (cached as any).updated_at };
       }
-      return r;
-    };
-
-    const nowSec = Math.floor(Date.now() / 1000);
-    const T = Math.max((chosenUnix - nowSec) / (365 * 24 * 3600), 1 / 365);
-
-    for (const c of calls) {
-      const r = ensure(c.strike);
-      r.callOI = c.openInterest ?? 0;
-      r.callVol = c.volume ?? 0;
-      r.callIV = c.impliedVolatility ?? 0;
-      r.callGamma = bsGamma(price, c.strike, T, r.callIV);
-      r.callGammaScore = r.callOI * r.callGamma * 100;
+      if (err instanceof RateLimitError) throw err;
+      throw new Error(err?.message ?? "Failed to fetch options");
     }
-    for (const p of puts) {
-      const r = ensure(p.strike);
-      r.putOI = p.openInterest ?? 0;
-      r.putVol = p.volume ?? 0;
-      r.putIV = p.impliedVolatility ?? 0;
-      r.putGamma = bsGamma(price, p.strike, T, r.putIV);
-      r.putGammaScore = r.putOI * r.putGamma * 100;
-    }
-    const strikes = Array.from(map.values())
-      .map((r) => {
-        r.totalOI = r.callOI + r.putOI;
-        r.combinedGammaScore = r.callGammaScore + r.putGammaScore;
-        return r;
-      })
-      .sort((a, b) => a.strike - b.strike);
-
-    const above = strikes.filter((s) => s.strike > price);
-    const below = strikes.filter((s) => s.strike < price);
-    const callWall =
-      above.reduce<StrikeRow | null>(
-        (best, s) => (!best || s.callOI > best.callOI ? s : best),
-        null,
-      )?.strike ?? null;
-    const putWall =
-      below.reduce<StrikeRow | null>(
-        (best, s) => (!best || s.putOI > best.putOI ? s : best),
-        null,
-      )?.strike ?? null;
-    const oiMagnet =
-      strikes.reduce<StrikeRow | null>(
-        (best, s) => (!best || s.totalOI > best.totalOI ? s : best),
-        null,
-      )?.strike ?? null;
-    const gammaWall =
-      above.reduce<StrikeRow | null>(
-        (best, s) => (!best || s.callGammaScore > best.callGammaScore ? s : best),
-        null,
-      )?.strike ?? null;
-    const gammaMagnet =
-      strikes.reduce<StrikeRow | null>(
-        (best, s) =>
-          !best || s.combinedGammaScore > best.combinedGammaScore ? s : best,
-        null,
-      )?.strike ?? null;
-
-    const topSupports = below
-      .slice()
-      .sort((a, b) => b.putOI - a.putOI)
-      .slice(0, 5)
-      .map((s) => ({ strike: s.strike, oi: s.putOI }));
-    const topResistances = above
-      .slice()
-      .sort((a, b) => b.callOI - a.callOI)
-      .slice(0, 5)
-      .map((s) => ({ strike: s.strike, oi: s.callOI }));
-
-    const gammaAvailable = strikes.some((s) => s.callIV > 0 || s.putIV > 0);
-
-    return {
-      ticker: data.ticker,
-      price,
-      expiration: new Date(chosenUnix * 1000).toISOString().slice(0, 10),
-      expirations,
-      strikes,
-      callWall,
-      putWall,
-      oiMagnet,
-      gammaWall,
-      gammaMagnet,
-      topSupports,
-      topResistances,
-      gammaAvailable,
-    };
   });
