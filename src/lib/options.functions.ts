@@ -285,6 +285,22 @@ export const fetchOptions = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const cacheKey = `${data.ticker}:${data.expiration ?? "default"}`;
 
+    const hydrate = (raw: any, updatedAt: string): OptionsData => {
+      const d = (raw ?? {}) as Partial<OptionsData>;
+      const price = typeof d.price === "number" && isFinite(d.price) ? d.price : 0;
+      const session: SessionInfo = (d as any).session ?? {
+        state: "CLOSED",
+        source: "Previous Close",
+        regularPrice: price,
+        preMarketPrice: null,
+        postMarketPrice: null,
+        extendedChange: null,
+        extendedChangePct: null,
+        warning: null,
+      };
+      return { ...(d as OptionsData), price, session, cached: true, cachedAt: updatedAt };
+    };
+
     // 1. Try fresh cache
     const { data: cached } = await supabaseAdmin
       .from("options_cache" as any)
@@ -297,8 +313,9 @@ export const fetchOptions = createServerFn({ method: "GET" })
       : Infinity;
 
     if (cached && cachedAge < CACHE_TTL_MS) {
-      return { ...((cached as any).data as OptionsData), cached: true, cachedAt: (cached as any).updated_at };
+      return hydrate((cached as any).data, (cached as any).updated_at);
     }
+
 
     // 2. Fetch fresh
     const base = `https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(data.ticker)}`;
