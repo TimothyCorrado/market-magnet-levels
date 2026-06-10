@@ -146,12 +146,12 @@ function buildOptionsData(
   const result = first?.optionChain?.result?.[0];
   if (!result) throw new Error("No data for ticker");
   const quote = result.quote ?? {};
-  const regularPrice: number = quote.regularMarketPrice ?? 0;
-  const preMarketPrice: number | null =
-    typeof quote.preMarketPrice === "number" ? quote.preMarketPrice : null;
-  const postMarketPrice: number | null =
-    typeof quote.postMarketPrice === "number" ? quote.postMarketPrice : null;
-  const rawState: string = quote.marketState ?? "CLOSED";
+  const num = (v: any): number | null => (typeof v === "number" && isFinite(v) ? v : null);
+  const regularPrice: number = num(quote.regularMarketPrice) ?? num(quote.regularMarketPreviousClose) ?? 0;
+  const previousClose: number | null = num(quote.regularMarketPreviousClose);
+  const preMarketPrice: number | null = num(quote.preMarketPrice);
+  const postMarketPrice: number | null = num(quote.postMarketPrice);
+  const rawState: string = typeof quote.marketState === "string" ? quote.marketState : "CLOSED";
   let state: SessionInfo["state"] = "CLOSED";
   if (rawState === "PRE" || rawState === "PREPRE") state = "PRE";
   else if (rawState === "REGULAR") state = "REGULAR";
@@ -285,6 +285,22 @@ export const fetchOptions = createServerFn({ method: "GET" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const cacheKey = `${data.ticker}:${data.expiration ?? "default"}`;
 
+    const hydrate = (raw: any, updatedAt: string): OptionsData => {
+      const d = (raw ?? {}) as Partial<OptionsData>;
+      const price = typeof d.price === "number" && isFinite(d.price) ? d.price : 0;
+      const session: SessionInfo = (d as any).session ?? {
+        state: "CLOSED",
+        source: "Previous Close",
+        regularPrice: price,
+        preMarketPrice: null,
+        postMarketPrice: null,
+        extendedChange: null,
+        extendedChangePct: null,
+        warning: null,
+      };
+      return { ...(d as OptionsData), price, session, cached: true, cachedAt: updatedAt };
+    };
+
     // 1. Try fresh cache
     const { data: cached } = await supabaseAdmin
       .from("options_cache" as any)
@@ -297,8 +313,9 @@ export const fetchOptions = createServerFn({ method: "GET" })
       : Infinity;
 
     if (cached && cachedAge < CACHE_TTL_MS) {
-      return { ...((cached as any).data as OptionsData), cached: true, cachedAt: (cached as any).updated_at };
+      return hydrate((cached as any).data, (cached as any).updated_at);
     }
+
 
     // 2. Fetch fresh
     const base = `https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(data.ticker)}`;
@@ -325,7 +342,7 @@ export const fetchOptions = createServerFn({ method: "GET" })
     } catch (err: any) {
       // 3. Fallback to stale cache if available
       if (cached) {
-        return { ...((cached as any).data as OptionsData), cached: true, cachedAt: (cached as any).updated_at };
+        return hydrate((cached as any).data, (cached as any).updated_at);
       }
       if (err instanceof RateLimitError) throw err;
       throw new Error(err?.message ?? "Failed to fetch options");
