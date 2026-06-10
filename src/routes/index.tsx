@@ -794,6 +794,143 @@ function KeyLevels({
   );
 }
 
+
+type Position =
+  | "Above Magnet"
+  | "Below Magnet"
+  | "At Magnet"
+  | "At Resistance"
+  | "At Support"
+  | "Between Support and Resistance"
+  | "Unknown";
+
+function computeStructure(data: OptionsData, levels: Levels) {
+  const price = data.price;
+  const above = levels.pool.filter((s) => s.strike > price).sort((a, b) => a.strike - b.strike);
+  const below = levels.pool.filter((s) => s.strike < price).sort((a, b) => b.strike - a.strike);
+  const nearestResistance = above[0] ?? null;
+  const nearestSupport = below[0] ?? null;
+  const magnet = levels.magnet;
+  const callWall = levels.callWall;
+  const putWall = levels.putWall;
+
+  const distPct = (s: number | null | undefined) =>
+    s == null ? null : ((s - price) / price) * 100;
+  const absPct = (s: number | null | undefined) =>
+    s == null ? null : Math.abs(((s - price) / price) * 100);
+
+  // Position classification — "At" if within 0.15% of a level
+  const AT = 0.15;
+  let position: Position = "Unknown";
+  const atRes = nearestResistance && absPct(nearestResistance.strike)! < AT;
+  const atSup = nearestSupport && absPct(nearestSupport.strike)! < AT;
+  const atMagnet = magnet && absPct(magnet.strike)! < AT;
+  if (atRes) position = "At Resistance";
+  else if (atSup) position = "At Support";
+  else if (atMagnet) position = "At Magnet";
+  else if (magnet && price > magnet.strike) position = "Above Magnet";
+  else if (magnet && price < magnet.strike) position = "Below Magnet";
+  else if (nearestSupport && nearestResistance) position = "Between Support and Resistance";
+
+  // Range location (upper/lower half between put & call wall)
+  let rangeNote = "";
+  if (putWall && callWall && callWall.strike > putWall.strike) {
+    const mid = (putWall.strike + callWall.strike) / 2;
+    rangeNote =
+      price > mid
+        ? "Price is trading in the upper half of the range."
+        : price < mid
+          ? "Price is trading in the lower half of the range."
+          : "Price is at the midpoint of the range.";
+  }
+
+  // Trading context sentence
+  const parts: string[] = [];
+  if (magnet) {
+    const d = distPct(magnet.strike)!;
+    parts.push(
+      `${data.ticker} is ${Math.abs(d).toFixed(2)}% ${d < 0 ? "above" : "below"} the Magnet`,
+    );
+  }
+  if (callWall) {
+    const d = distPct(callWall.strike)!;
+    parts.push(`and ${Math.abs(d).toFixed(2)}% ${d > 0 ? "below" : "above"} the Call Wall`);
+  }
+  const context = parts.join(" ") + (parts.length ? "." : "");
+
+  return {
+    nearestSupport,
+    nearestResistance,
+    magnet,
+    position,
+    rangeNote,
+    context,
+  };
+}
+
+function MarketStructure({ data, levels }: { data: OptionsData; levels: Levels }) {
+  const s = useMemo(() => computeStructure(data, levels), [data, levels]);
+  const distPct = (k: number | null | undefined) =>
+    k == null ? "—" : `${((k - data.price) / data.price) * 100 >= 0 ? "+" : ""}${(((k - data.price) / data.price) * 100).toFixed(2)}%`;
+
+  const posTone =
+    s.position === "At Resistance"
+      ? "text-bear"
+      : s.position === "At Support"
+        ? "text-bull"
+        : s.position === "Above Magnet"
+          ? "text-bull"
+          : s.position === "Below Magnet"
+            ? "text-bear"
+            : "text-magnet";
+
+  const Cell = ({ label, strike, tone }: { label: string; strike: number | null | undefined; tone: string }) => (
+    <div className="rounded-md border border-border bg-secondary/30 p-2">
+      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className={`mt-0.5 font-mono text-base font-semibold ${tone}`}>
+        {strike != null ? `$${fmt(strike)}` : "—"}
+      </div>
+      <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+        {distPct(strike ?? null)}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Market Structure</h2>
+        <span className={`rounded-md border border-border bg-secondary px-2 py-0.5 font-mono text-xs ${posTone}`}>
+          {s.position}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Cell label="Current Price" strike={data.price} tone="text-primary" />
+        <Cell label="Nearest Support" strike={s.nearestSupport?.strike} tone="text-bull" />
+        <Cell label="Nearest Resistance" strike={s.nearestResistance?.strike} tone="text-bear" />
+        <Cell label="Magnet" strike={s.magnet?.strike} tone="text-magnet" />
+      </div>
+      <div className="mt-3 rounded-md border border-border bg-secondary/20 p-2.5 font-mono text-xs leading-relaxed">
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          Trading Context
+        </div>
+        <p className="mt-1 text-foreground">{s.context || "Not enough data for context."}</p>
+        {s.rangeNote && <p className="mt-1 text-muted-foreground">{s.rangeNote}</p>}
+        {s.nearestResistance && (
+          <p className="mt-1 text-muted-foreground">
+            Nearest resistance is {fmt(s.nearestResistance.strike)}.
+          </p>
+        )}
+        {s.nearestSupport && (
+          <p className="text-muted-foreground">
+            Nearest support is {fmt(s.nearestSupport.strike)}.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function SummaryCard({ data, levels }: { data: OptionsData; levels: Levels }) {
   const bias = useMemo(() => computeBias(data.price, levels), [data.price, levels]);
   const toneClass =
