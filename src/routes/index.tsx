@@ -108,38 +108,35 @@ function scoreBadge(score: number) {
   return "bg-muted text-muted-foreground";
 }
 
+// Percentile rank (0..1) of each value vs the array. Ties share the average rank.
+function percentileRanks(values: number[]): number[] {
+  const n = values.length;
+  if (n <= 1) return values.map(() => 1);
+  const indexed = values.map((v, i) => ({ v, i }));
+  indexed.sort((a, b) => a.v - b.v);
+  const ranks = new Array<number>(n);
+  let i = 0;
+  while (i < n) {
+    let j = i;
+    while (j + 1 < n && indexed[j + 1].v === indexed[i].v) j++;
+    const avgRank = (i + j) / 2; // 0-based
+    for (let k = i; k <= j; k++) ranks[indexed[k].i] = avgRank / (n - 1);
+    i = j + 1;
+  }
+  return ranks;
+}
+
 function scorePool(strikes: StrikeRow[], price: number): ScoredRow[] {
   if (!strikes.length) return [];
   const sorted = strikes.slice().sort((a, b) => a.strike - b.strike);
-  const maxOI = Math.max(1, ...sorted.map((s) => s.totalOI));
-  const maxVol = Math.max(1, ...sorted.map((s) => s.callVol + s.putVol));
-  const maxGamma = Math.max(1e-9, ...sorted.map((s) => s.combinedGammaScore));
-  const maxDist = Math.max(1e-9, ...sorted.map((s) => Math.abs(s.strike - price)));
-
-  return sorted.map((s) => {
-    const oi_n = s.totalOI / maxOI;
-    const vol_n = (s.callVol + s.putVol) / maxVol;
-    const gamma_n = s.combinedGammaScore / maxGamma;
-    const dist_n = 1 - Math.min(1, Math.abs(s.strike - price) / maxDist);
-    // Mild concave curve spreads top values away from the pack
-    const strength =
-      10 *
-      Math.min(
-        1,
-        0.5 * Math.pow(oi_n, 0.7) +
-          0.2 * Math.pow(vol_n, 0.7) +
-          0.2 * Math.pow(gamma_n, 0.7) +
-          0.1 * dist_n,
-      );
-    return {
-      ...s,
-      strength,
-      confluence: 0,
-      tags: [],
-      reasons: [],
-      distPct: ((s.strike - price) / price) * 100,
-    };
-  });
+  return sorted.map((s) => ({
+    ...s,
+    strength: 0,
+    confluence: 0,
+    tags: [],
+    reasons: [],
+    distPct: ((s.strike - price) / price) * 100,
+  }));
 }
 
 function computeLevels(data: OptionsData, rangePct: number): Levels {
