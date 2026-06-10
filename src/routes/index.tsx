@@ -496,11 +496,35 @@ function DetailGrid({ row, price }: { row: ScoredRow; price: number }) {
     ["Call Volume", fmtInt(row.callVol)],
     ["Put Volume", fmtInt(row.putVol)],
     ["Est. Gamma Score", row.combinedGammaScore.toFixed(2)],
-    ["Strength", `${row.strength.toFixed(1)} / 10`],
-    ["Confluence", `${row.confluence.toFixed(1)} / 10`],
   ];
   return (
     <div className="space-y-3">
+      <div className="flex gap-2">
+        <div className={`flex-1 rounded-md border p-2 ${scoreBg(row.strength)}`}>
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Strength</div>
+          <div className={`mt-0.5 font-mono text-lg ${scoreColor(row.strength)}`}>
+            {row.strength.toFixed(1)} / 10
+          </div>
+        </div>
+        <div className={`flex-1 rounded-md border p-2 ${scoreBg(row.confluence)}`}>
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Confluence</div>
+          <div className={`mt-0.5 font-mono text-lg ${scoreColor(row.confluence)}`}>
+            {row.confluence.toFixed(1)} / 10
+          </div>
+        </div>
+      </div>
+      {row.reasons.length > 0 && (
+        <div className="rounded-md border border-border bg-secondary/40 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            Why this level matters
+          </div>
+          <ul className="mt-1 space-y-0.5 font-mono text-xs">
+            {row.reasons.map((r) => (
+              <li key={r} className="text-foreground">✓ {r}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2 font-mono text-sm">
         {items.map(([k, v]) => (
           <div key={k} className="rounded-md border border-border bg-secondary/40 p-2">
@@ -509,18 +533,8 @@ function DetailGrid({ row, price }: { row: ScoredRow; price: number }) {
           </div>
         ))}
       </div>
-      {row.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {row.tags.map((t) => (
-            <span key={t} className="rounded bg-magnet/20 px-2 py-0.5 text-[10px] text-magnet">
-              {t}
-            </span>
-          ))}
-        </div>
-      )}
       <div className="text-[11px] text-muted-foreground">
-        Current price ${fmt(price)}. Strength combines open interest, neighbor relative OI,
-        volume and estimated gamma.
+        Current price ${fmt(price)}. Strength = 50% OI + 20% Volume + 20% Gamma + 10% proximity (all normalized vs visible strikes).
       </div>
     </div>
   );
