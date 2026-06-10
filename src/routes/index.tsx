@@ -908,14 +908,14 @@ function MarketStructure({ data, levels }: { data: OptionsData; levels: Levels }
     k == null ? "—" : `${((k - data.price) / data.price) * 100 >= 0 ? "+" : ""}${(((k - data.price) / data.price) * 100).toFixed(2)}%`;
 
   const posTone =
-    s.position === "At Resistance"
+    s.position === "At Resistance" || s.position === "Near Resistance"
       ? "text-bear"
-      : s.position === "At Support"
+      : s.position === "At Support" || s.position === "Near Support"
         ? "text-bull"
-        : s.position === "Above Magnet"
-          ? "text-bull"
-          : s.position === "Below Magnet"
-            ? "text-bear"
+        : s.position === "Upper Half of Range"
+          ? "text-bear"
+          : s.position === "Lower Half of Range"
+            ? "text-bull"
             : "text-magnet";
 
   const Cell = ({ label, strike, tone }: { label: string; strike: number | null | undefined; tone: string }) => (
