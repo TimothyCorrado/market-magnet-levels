@@ -55,8 +55,12 @@ function Dashboard() {
   const query = useQuery({
     queryKey: ["opts", ticker, expiration],
     queryFn: () => fetchFn({ data: { ticker, expiration } }),
-    staleTime: 60_000,
-    retry: 1,
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000,
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
+    retry: false,
   });
 
   const snapshots = useQuery({
