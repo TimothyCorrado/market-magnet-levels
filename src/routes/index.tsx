@@ -443,6 +443,7 @@ function Dashboard() {
               onSave={() => save.mutate()}
               saving={save.isPending}
               onDetail={(kind, row) => setDetail({ kind, row })}
+            />
             <MarketStructure data={data} levels={levels} />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
