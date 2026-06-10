@@ -946,20 +946,17 @@ function MarketStructure({ data, levels }: { data: OptionsData; levels: Levels }
       </div>
       <div className="mt-3 rounded-md border border-border bg-secondary/20 p-2.5 font-mono text-xs leading-relaxed">
         <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          Market Position
+        </div>
+        <p className="mt-1 text-foreground">
+          <span className={`font-semibold ${posTone}`}>{s.position}</span>
+          {s.positionReason && <span className="text-muted-foreground"> — {s.positionReason}</span>}
+        </p>
+        <div className="mt-2 text-[10px] uppercase tracking-wider text-muted-foreground">
           Trading Context
         </div>
         <p className="mt-1 text-foreground">{s.context || "Not enough data for context."}</p>
         {s.rangeNote && <p className="mt-1 text-muted-foreground">{s.rangeNote}</p>}
-        {s.nearestResistance && (
-          <p className="mt-1 text-muted-foreground">
-            Nearest resistance is {fmt(s.nearestResistance.strike)}.
-          </p>
-        )}
-        {s.nearestSupport && (
-          <p className="text-muted-foreground">
-            Nearest support is {fmt(s.nearestSupport.strike)}.
-          </p>
-        )}
       </div>
     </div>
   );
