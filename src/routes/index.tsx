@@ -512,7 +512,9 @@ function Dashboard() {
               onDetail={(kind, row) => setDetail({ kind, row })}
               snapshots={(snapshots.data ?? []) as SnapRow[]}
             />
-            <ExpectedRange data={data} levels={levels} />
+            <OptionsStructureRange data={data} levels={levels} />
+            <ExpectedMove data={data} />
+            <RangeComparison data={data} levels={levels} />
             <MarketStructure data={data} levels={levels} />
             <WallMigration data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <HistoricalWallChart data={data} snapshots={(snapshots.data ?? []) as SnapRow[]} />
@@ -1457,83 +1459,132 @@ function liveSnapshot(data: OptionsData, levels: Levels): SnapRow {
 
 // ─────────────────────────── Expected Trading Range ───────────────────────────
 
-function ExpectedRange({ data, levels }: { data: OptionsData; levels: Levels }) {
+function findAtmStrike(data: OptionsData): { row: typeof data.strikes[number]; em: number } | null {
+  if (!data.strikes?.length) return null;
+  let best = data.strikes[0];
+  let bestDiff = Math.abs(best.strike - data.price);
+  for (const s of data.strikes) {
+    const d = Math.abs(s.strike - data.price);
+    if (d < bestDiff) { best = s; bestDiff = d; }
+  }
+  const em = (best.callMid || 0) + (best.putMid || 0);
+  if (em <= 0) return null;
+  return { row: best, em };
+}
+
+function OptionsStructureRange({ data, levels }: { data: OptionsData; levels: Levels }) {
   const support = levels.putWall ?? levels.supports[0] ?? null;
   const resistance = levels.callWall ?? levels.resistances[0] ?? null;
   if (!support || !resistance || resistance.strike <= support.strike) {
     return (
       <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
-        Expected Trading Range — not enough data (need both a Put Wall and Call Wall).
+        Options Structure Range — not enough data (need both a Put Wall and Call Wall).
       </div>
     );
   }
   const width = resistance.strike - support.strike;
-  const pos = ((data.price - support.strike) / width) * 100;
-  const clamped = Math.max(0, Math.min(100, pos));
-  const distToSup = data.price - support.strike;
-  const distToRes = resistance.strike - data.price;
-  const summary =
-    pos < 50
-      ? `${data.ticker} is trading ${clamped.toFixed(0)}% through the expected range and is closer to support than resistance.`
-      : `${data.ticker} is trading ${clamped.toFixed(0)}% through the expected range and is closer to resistance than support.`;
-
   return (
     <div className="rounded-lg border border-border bg-card p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold">Expected Trading Range</h2>
-        <span className="rounded-md border border-border bg-secondary px-2 py-0.5 font-mono text-xs">
-          {clamped.toFixed(0)}% in range
+      <div className="mb-1 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Options Structure Range</h2>
+        <span className="rounded-md border border-border bg-secondary px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          Primary Options Structure
         </span>
       </div>
-
-      <div className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
+      <p className="mb-3 text-xs text-muted-foreground">
+        Where the largest options positioning sits. Price is not required to stay inside this range.
+      </p>
+      <div className="grid grid-cols-3 gap-2 font-mono text-xs">
         <div className="rounded-md border border-border bg-secondary/30 p-2">
-          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Lower (Support)</div>
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Put Wall</div>
           <div className="mt-0.5 text-base font-semibold text-bull">${fmt(support.strike)}</div>
         </div>
         <div className="rounded-md border border-border bg-secondary/30 p-2">
-          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Upper (Resistance)</div>
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Call Wall</div>
           <div className="mt-0.5 text-base font-semibold text-bear">${fmt(resistance.strike)}</div>
         </div>
         <div className="rounded-md border border-border bg-secondary/30 p-2">
           <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Range Width</div>
           <div className="mt-0.5 text-base font-semibold">{fmt(width)} pts</div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function ExpectedMove({ data }: { data: OptionsData }) {
+  const atm = findAtmStrike(data);
+  if (!atm) {
+    return (
+      <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+        Expected Move — ATM straddle pricing unavailable for this expiration.
+      </div>
+    );
+  }
+  const lower = data.price - atm.em;
+  const upper = data.price + atm.em;
+  const pct = (atm.em / data.price) * 100;
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-1 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Expected Move</h2>
+        <span className="rounded-md border border-border bg-secondary px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+          ATM Straddle · K {fmt(atm.row.strike)}
+        </span>
+      </div>
+      <p className="mb-3 text-xs text-muted-foreground">
+        Implied by the {data.expiration} at-the-money straddle.
+      </p>
+      <div className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
         <div className="rounded-md border border-border bg-secondary/30 p-2">
-          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Position</div>
-          <div className="mt-0.5 text-base font-semibold text-magnet">{clamped.toFixed(0)}%</div>
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Current Price</div>
+          <div className="mt-0.5 text-base font-semibold">${fmt(data.price)}</div>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Expected Move</div>
+          <div className="mt-0.5 text-base font-semibold text-magnet">±{fmt(atm.em)} ({pct.toFixed(2)}%)</div>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Lower</div>
+          <div className="mt-0.5 text-base font-semibold text-bull">${fmt(lower)}</div>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Upper</div>
+          <div className="mt-0.5 text-base font-semibold text-bear">${fmt(upper)}</div>
         </div>
       </div>
+    </div>
+  );
+}
 
-      <div className="mt-4 px-1">
-        <div className="relative h-3 rounded-full bg-secondary">
-          <div className="absolute left-0 top-0 h-3 w-1 rounded-l-full bg-bull" />
-          <div className="absolute right-0 top-0 h-3 w-1 rounded-r-full bg-bear" />
-          <div
-            className="absolute -top-1 h-5 w-5 -translate-x-1/2 rounded-full border-2 border-background bg-primary shadow"
-            style={{ left: `${clamped}%` }}
-            title={`Price ${fmt(data.price)} · ${clamped.toFixed(0)}% in range`}
-          />
+function RangeComparison({ data, levels }: { data: OptionsData; levels: Levels }) {
+  const support = levels.putWall ?? levels.supports[0] ?? null;
+  const resistance = levels.callWall ?? levels.resistances[0] ?? null;
+  const atm = findAtmStrike(data);
+  if (!support || !resistance || !atm) return null;
+  const lower = data.price - atm.em;
+  const upper = data.price + atm.em;
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <h2 className="mb-3 text-sm font-semibold">Range Comparison</h2>
+      <div className="grid grid-cols-1 gap-2 font-mono text-xs sm:grid-cols-2">
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Options Structure</div>
+          <div className="mt-0.5 text-base font-semibold">
+            <span className="text-bull">${fmt(support.strike)}</span> – <span className="text-bear">${fmt(resistance.strike)}</span>
+          </div>
         </div>
-        <div className="mt-1 flex justify-between font-mono text-[10px] text-muted-foreground">
-          <span>${fmt(support.strike)}</span>
-          <span className="text-primary">${fmt(data.price)}</span>
-          <span>${fmt(resistance.strike)}</span>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Expected Move Range</div>
+          <div className="mt-0.5 text-base font-semibold">
+            <span className="text-bull">${fmt(lower)}</span> – <span className="text-bear">${fmt(upper)}</span>
+          </div>
         </div>
       </div>
-
-      <div className="mt-3 grid grid-cols-2 gap-2 font-mono text-xs">
-        <div className="rounded-md border border-border bg-secondary/20 p-2">
-          <span className="text-muted-foreground">Distance to Support: </span>
-          <span className="text-bull">{fmt(distToSup)} pts</span>
-        </div>
-        <div className="rounded-md border border-border bg-secondary/20 p-2">
-          <span className="text-muted-foreground">Distance to Resistance: </span>
-          <span className="text-bear">{fmt(distToRes)} pts</span>
-        </div>
-      </div>
-
-      <p className="mt-3 font-mono text-xs text-foreground">{summary}</p>
+      <p className="mt-3 font-mono text-xs text-foreground">
+        The options structure suggests support near ${fmt(support.strike)} and resistance near ${fmt(resistance.strike)}.
+        However, options pricing implies a potential move between ${fmt(lower)} and ${fmt(upper)}.
+      </p>
     </div>
   );
 }

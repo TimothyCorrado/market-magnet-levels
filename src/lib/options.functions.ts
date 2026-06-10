@@ -27,6 +27,8 @@ export type StrikeRow = {
   putGammaScore: number;
   totalOI: number;
   combinedGammaScore: number;
+  callMid: number;
+  putMid: number;
 };
 
 export type SessionInfo = {
@@ -211,6 +213,7 @@ function buildOptionsData(
         strike: k, callOI: 0, putOI: 0, callVol: 0, putVol: 0,
         callIV: 0, putIV: 0, callGamma: 0, putGamma: 0,
         callGammaScore: 0, putGammaScore: 0, totalOI: 0, combinedGammaScore: 0,
+        callMid: 0, putMid: 0,
       };
       map.set(k, r);
     }
@@ -219,6 +222,12 @@ function buildOptionsData(
   const nowSec = Math.floor(Date.now() / 1000);
   const T = Math.max((chosenUnix - nowSec) / (365 * 24 * 3600), 1 / 365);
 
+  const mid = (o: any): number => {
+    const b = num(o?.bid), a = num(o?.ask), l = num(o?.lastPrice);
+    if (b != null && a != null && b > 0 && a > 0) return (b + a) / 2;
+    return l ?? 0;
+  };
+
   for (const c of calls) {
     const r = ensure(c.strike);
     r.callOI = c.openInterest ?? 0;
@@ -226,6 +235,7 @@ function buildOptionsData(
     r.callIV = c.impliedVolatility ?? 0;
     r.callGamma = bsGamma(price, c.strike, T, r.callIV);
     r.callGammaScore = r.callOI * r.callGamma * 100;
+    r.callMid = mid(c);
   }
   for (const p of puts) {
     const r = ensure(p.strike);
@@ -234,6 +244,7 @@ function buildOptionsData(
     r.putIV = p.impliedVolatility ?? 0;
     r.putGamma = bsGamma(price, p.strike, T, r.putIV);
     r.putGammaScore = r.putOI * r.putGamma * 100;
+    r.putMid = mid(p);
   }
   const strikes = Array.from(map.values())
     .map((r) => {
