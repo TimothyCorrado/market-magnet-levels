@@ -882,30 +882,48 @@ function SummaryCard({ data, levels }: { data: OptionsData; levels: Levels }) {
 
 function TopLevelsTable({ price, levels }: { price: number; levels: Levels }) {
   const Row = ({ r, tone }: { r: ScoredRow; tone: "bull" | "bear" }) => (
-    <tr className="border-t border-border/50">
-      <td className={`py-1 ${tone === "bull" ? "text-bull" : "text-bear"}`}>
+    <tr className={`border-t border-border/50 ${r.confluence >= 8.5 ? "bg-secondary/40" : ""}`}>
+      <td className={`py-1.5 ${tone === "bull" ? "text-bull" : "text-bear"} font-semibold`}>
         ${fmt(r.strike)}
+        {r.reasons.length > 0 && (
+          <div className="mt-0.5 text-[10px] font-normal text-muted-foreground">
+            {r.reasons.slice(0, 2).join(" · ")}
+          </div>
+        )}
       </td>
-      <td className="py-1 text-right">{r.strength.toFixed(1)}</td>
-      <td className="py-1 text-right text-muted-foreground">{pct(price, r.strike)}</td>
+      <td className="py-1.5 text-right">
+        <span className={`rounded px-1.5 py-0.5 text-[10px] ${scoreBadge(r.confluence)}`}>
+          {r.confluence.toFixed(1)}
+        </span>
+      </td>
+      <td className="py-1.5 text-right">
+        <span className={`rounded px-1.5 py-0.5 text-[10px] ${scoreBadge(r.strength)}`}>
+          {r.strength.toFixed(1)}
+        </span>
+      </td>
+      <td className="py-1.5 text-right text-muted-foreground">{pct(price, r.strike)}</td>
     </tr>
+  );
+  const Head = () => (
+    <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+      <tr>
+        <th className="text-left">Strike / Reasons</th>
+        <th className="text-right">Conf</th>
+        <th className="text-right">Str</th>
+        <th className="text-right">Dist</th>
+      </tr>
+    </thead>
   );
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <div className="rounded-lg border border-border bg-card p-3">
         <h3 className="mb-2 text-sm font-semibold text-bull">Support Levels</h3>
         <table className="w-full font-mono text-xs">
-          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            <tr>
-              <th className="text-left">Strike</th>
-              <th className="text-right">Strength</th>
-              <th className="text-right">Distance</th>
-            </tr>
-          </thead>
+          <Head />
           <tbody>
             {levels.supports.map((r) => <Row key={r.strike} r={r} tone="bull" />)}
             {levels.supports.length === 0 && (
-              <tr><td colSpan={3} className="py-3 text-center text-muted-foreground">None</td></tr>
+              <tr><td colSpan={4} className="py-3 text-center text-muted-foreground">None</td></tr>
             )}
           </tbody>
         </table>
@@ -913,17 +931,11 @@ function TopLevelsTable({ price, levels }: { price: number; levels: Levels }) {
       <div className="rounded-lg border border-border bg-card p-3">
         <h3 className="mb-2 text-sm font-semibold text-bear">Resistance Levels</h3>
         <table className="w-full font-mono text-xs">
-          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
-            <tr>
-              <th className="text-left">Strike</th>
-              <th className="text-right">Strength</th>
-              <th className="text-right">Distance</th>
-            </tr>
-          </thead>
+          <Head />
           <tbody>
             {levels.resistances.map((r) => <Row key={r.strike} r={r} tone="bear" />)}
             {levels.resistances.length === 0 && (
-              <tr><td colSpan={3} className="py-3 text-center text-muted-foreground">None</td></tr>
+              <tr><td colSpan={4} className="py-3 text-center text-muted-foreground">None</td></tr>
             )}
           </tbody>
         </table>
