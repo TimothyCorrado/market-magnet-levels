@@ -108,38 +108,35 @@ function scoreBadge(score: number) {
   return "bg-muted text-muted-foreground";
 }
 
+// Percentile rank (0..1) of each value vs the array. Ties share the average rank.
+function percentileRanks(values: number[]): number[] {
+  const n = values.length;
+  if (n <= 1) return values.map(() => 1);
+  const indexed = values.map((v, i) => ({ v, i }));
+  indexed.sort((a, b) => a.v - b.v);
+  const ranks = new Array<number>(n);
+  let i = 0;
+  while (i < n) {
+    let j = i;
+    while (j + 1 < n && indexed[j + 1].v === indexed[i].v) j++;
+    const avgRank = (i + j) / 2; // 0-based
+    for (let k = i; k <= j; k++) ranks[indexed[k].i] = avgRank / (n - 1);
+    i = j + 1;
+  }
+  return ranks;
+}
+
 function scorePool(strikes: StrikeRow[], price: number): ScoredRow[] {
   if (!strikes.length) return [];
   const sorted = strikes.slice().sort((a, b) => a.strike - b.strike);
-  const maxOI = Math.max(1, ...sorted.map((s) => s.totalOI));
-  const maxVol = Math.max(1, ...sorted.map((s) => s.callVol + s.putVol));
-  const maxGamma = Math.max(1e-9, ...sorted.map((s) => s.combinedGammaScore));
-  const maxDist = Math.max(1e-9, ...sorted.map((s) => Math.abs(s.strike - price)));
-
-  return sorted.map((s) => {
-    const oi_n = s.totalOI / maxOI;
-    const vol_n = (s.callVol + s.putVol) / maxVol;
-    const gamma_n = s.combinedGammaScore / maxGamma;
-    const dist_n = 1 - Math.min(1, Math.abs(s.strike - price) / maxDist);
-    // Mild concave curve spreads top values away from the pack
-    const strength =
-      10 *
-      Math.min(
-        1,
-        0.5 * Math.pow(oi_n, 0.7) +
-          0.2 * Math.pow(vol_n, 0.7) +
-          0.2 * Math.pow(gamma_n, 0.7) +
-          0.1 * dist_n,
-      );
-    return {
-      ...s,
-      strength,
-      confluence: 0,
-      tags: [],
-      reasons: [],
-      distPct: ((s.strike - price) / price) * 100,
-    };
-  });
+  return sorted.map((s) => ({
+    ...s,
+    strength: 0,
+    confluence: 0,
+    tags: [],
+    reasons: [],
+    distPct: ((s.strike - price) / price) * 100,
+  }));
 }
 
 function computeLevels(data: OptionsData, rangePct: number): Levels {
@@ -165,70 +162,74 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
   const maxCallOI = Math.max(0, ...pool.map((s) => s.callOI));
   const maxPutOI = Math.max(0, ...pool.map((s) => s.putOI));
 
+  // ----- Composite raw strength (for percentile ranking) -----
+  const maxDist = Math.max(1e-9, ...pool.map((s) => Math.abs(s.strike - data.price)));
+  const maxOI = Math.max(1, ...pool.map((s) => s.totalOI));
+  const maxVol = Math.max(1, ...pool.map((s) => s.callVol + s.putVol));
+  const maxGamma = Math.max(1e-9, ...pool.map((s) => s.combinedGammaScore));
+  const rawStrength = pool.map((s) => {
+    const oi_n = s.totalOI / maxOI;
+    const vol_n = (s.callVol + s.putVol) / maxVol;
+    const gamma_n = s.combinedGammaScore / maxGamma;
+    const dist_n = 1 - Math.min(1, Math.abs(s.strike - data.price) / maxDist);
+    return 0.5 * oi_n + 0.2 * vol_n + 0.2 * gamma_n + 0.1 * dist_n;
+  });
+  // Percentile-rank → 0..10; guarantees top of page sits near 10
+  const strengthPct = percentileRanks(rawStrength);
+  pool.forEach((r, i) => {
+    r.strength = +(strengthPct[i] * 10).toFixed(2);
+  });
+
   // Provisional top supports/resistances by strength (used as confluence input)
   const provSupports = below.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
   const provResistances = above.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
   const supportSet = new Set(provSupports.map((r) => r.strike));
   const resistanceSet = new Set(provResistances.map((r) => r.strike));
 
-  for (const r of pool) {
+  // ----- Raw confluence weights -----
+  const rawConf = pool.map((r) => {
     const reasons: string[] = [];
     const tags: string[] = [];
     let conf = 0;
-
     if (callWall && r.strike === callWall.strike) {
-      reasons.push("Call Wall");
-      tags.push("Call Wall");
-      conf += 2.2;
+      reasons.push("Call Wall"); tags.push("Call Wall"); conf += 2.4;
     }
     if (putWall && r.strike === putWall.strike) {
-      reasons.push("Put Wall");
-      tags.push("Put Wall");
-      conf += 2.2;
+      reasons.push("Put Wall"); tags.push("Put Wall"); conf += 2.4;
     }
     if (magnet && r.strike === magnet.strike) {
-      reasons.push("Magnet (largest total OI)");
-      tags.push("Magnet");
-      conf += 2.0;
+      reasons.push("Magnet (largest total OI)"); tags.push("Magnet"); conf += 2.0;
     }
     if (data.gammaAvailable && gammaWall && r.strike === gammaWall.strike) {
-      reasons.push("Top Gamma Level");
-      tags.push("High Gamma");
-      conf += 1.6;
+      reasons.push("Top Gamma Level"); tags.push("High Gamma"); conf += 1.6;
     }
     if (r.callOI > 0 && r.callOI === maxCallOI && !reasons.includes("Call Wall")) {
-      reasons.push("Largest Call OI");
-      conf += 0.6;
+      reasons.push("Largest Call OI"); conf += 0.6;
     }
     if (r.putOI > 0 && r.putOI === maxPutOI && !reasons.includes("Put Wall")) {
-      reasons.push("Largest Put OI");
-      conf += 0.6;
+      reasons.push("Largest Put OI"); conf += 0.6;
     }
-    if (supportSet.has(r.strike)) {
-      reasons.push("Top 5 Support");
-      conf += 0.8;
-    }
-    if (resistanceSet.has(r.strike)) {
-      reasons.push("Top 5 Resistance");
-      conf += 0.8;
-    }
-    if (r.totalOI > avgOI * 1.5) {
-      reasons.push("Above-avg OI");
-      conf += 0.5;
-    }
-    if (r.callVol + r.putVol > avgVol * 1.5) {
-      reasons.push("Above-avg Volume");
-      conf += 0.4;
-    }
+    if (supportSet.has(r.strike)) { reasons.push("Top 5 Support"); conf += 0.8; }
+    if (resistanceSet.has(r.strike)) { reasons.push("Top 5 Resistance"); conf += 0.8; }
+    if (r.totalOI > avgOI * 1.5) { reasons.push("Above-avg OI"); conf += 0.5; }
+    if (r.callVol + r.putVol > avgVol * 1.5) { reasons.push("Above-avg Volume"); conf += 0.4; }
     if (data.gammaAvailable && r.combinedGammaScore > avgGamma * 1.5) {
-      reasons.push("Above-avg Gamma");
-      conf += 0.4;
+      reasons.push("Above-avg Gamma"); conf += 0.4;
     }
-
     r.reasons = reasons;
     r.tags = tags;
-    r.confluence = Math.max(0, Math.min(10, conf));
-  }
+    return conf;
+  });
+  // Rescale confluence so the most "confluent" strike sits near 10, but keep
+  // a small absolute floor so a single tag still scores meaningfully.
+  const maxConf = Math.max(1e-9, ...rawConf);
+  const confPct = percentileRanks(rawConf);
+  pool.forEach((r, i) => {
+    const absolute = Math.min(1, rawConf[i] / maxConf); // 0..1 vs page max
+    // Blend percentile (spread) with absolute (preserves "near 10" feel for top)
+    const blended = 0.55 * confPct[i] + 0.45 * absolute;
+    r.confluence = +(Math.max(0, Math.min(1, blended)) * 10).toFixed(2);
+  });
 
   // Final ranking by confluence then strength
   const byConfStrength = (a: ScoredRow, b: ScoredRow) =>
@@ -443,6 +444,7 @@ function Dashboard() {
               saving={save.isPending}
               onDetail={(kind, row) => setDetail({ kind, row })}
             />
+            <MarketStructure data={data} levels={levels} />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
               <StrikeChart data={data} levels={levels} />
@@ -787,6 +789,143 @@ function KeyLevels({
               : undefined
           }
         />
+      </div>
+    </div>
+  );
+}
+
+
+type Position =
+  | "Above Magnet"
+  | "Below Magnet"
+  | "At Magnet"
+  | "At Resistance"
+  | "At Support"
+  | "Between Support and Resistance"
+  | "Unknown";
+
+function computeStructure(data: OptionsData, levels: Levels) {
+  const price = data.price;
+  const above = levels.pool.filter((s) => s.strike > price).sort((a, b) => a.strike - b.strike);
+  const below = levels.pool.filter((s) => s.strike < price).sort((a, b) => b.strike - a.strike);
+  const nearestResistance = above[0] ?? null;
+  const nearestSupport = below[0] ?? null;
+  const magnet = levels.magnet;
+  const callWall = levels.callWall;
+  const putWall = levels.putWall;
+
+  const distPct = (s: number | null | undefined) =>
+    s == null ? null : ((s - price) / price) * 100;
+  const absPct = (s: number | null | undefined) =>
+    s == null ? null : Math.abs(((s - price) / price) * 100);
+
+  // Position classification — "At" if within 0.15% of a level
+  const AT = 0.15;
+  let position: Position = "Unknown";
+  const atRes = nearestResistance && absPct(nearestResistance.strike)! < AT;
+  const atSup = nearestSupport && absPct(nearestSupport.strike)! < AT;
+  const atMagnet = magnet && absPct(magnet.strike)! < AT;
+  if (atRes) position = "At Resistance";
+  else if (atSup) position = "At Support";
+  else if (atMagnet) position = "At Magnet";
+  else if (magnet && price > magnet.strike) position = "Above Magnet";
+  else if (magnet && price < magnet.strike) position = "Below Magnet";
+  else if (nearestSupport && nearestResistance) position = "Between Support and Resistance";
+
+  // Range location (upper/lower half between put & call wall)
+  let rangeNote = "";
+  if (putWall && callWall && callWall.strike > putWall.strike) {
+    const mid = (putWall.strike + callWall.strike) / 2;
+    rangeNote =
+      price > mid
+        ? "Price is trading in the upper half of the range."
+        : price < mid
+          ? "Price is trading in the lower half of the range."
+          : "Price is at the midpoint of the range.";
+  }
+
+  // Trading context sentence
+  const parts: string[] = [];
+  if (magnet) {
+    const d = distPct(magnet.strike)!;
+    parts.push(
+      `${data.ticker} is ${Math.abs(d).toFixed(2)}% ${d < 0 ? "above" : "below"} the Magnet`,
+    );
+  }
+  if (callWall) {
+    const d = distPct(callWall.strike)!;
+    parts.push(`and ${Math.abs(d).toFixed(2)}% ${d > 0 ? "below" : "above"} the Call Wall`);
+  }
+  const context = parts.join(" ") + (parts.length ? "." : "");
+
+  return {
+    nearestSupport,
+    nearestResistance,
+    magnet,
+    position,
+    rangeNote,
+    context,
+  };
+}
+
+function MarketStructure({ data, levels }: { data: OptionsData; levels: Levels }) {
+  const s = useMemo(() => computeStructure(data, levels), [data, levels]);
+  const distPct = (k: number | null | undefined) =>
+    k == null ? "—" : `${((k - data.price) / data.price) * 100 >= 0 ? "+" : ""}${(((k - data.price) / data.price) * 100).toFixed(2)}%`;
+
+  const posTone =
+    s.position === "At Resistance"
+      ? "text-bear"
+      : s.position === "At Support"
+        ? "text-bull"
+        : s.position === "Above Magnet"
+          ? "text-bull"
+          : s.position === "Below Magnet"
+            ? "text-bear"
+            : "text-magnet";
+
+  const Cell = ({ label, strike, tone }: { label: string; strike: number | null | undefined; tone: string }) => (
+    <div className="rounded-md border border-border bg-secondary/30 p-2">
+      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className={`mt-0.5 font-mono text-base font-semibold ${tone}`}>
+        {strike != null ? `$${fmt(strike)}` : "—"}
+      </div>
+      <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+        {distPct(strike ?? null)}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Market Structure</h2>
+        <span className={`rounded-md border border-border bg-secondary px-2 py-0.5 font-mono text-xs ${posTone}`}>
+          {s.position}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Cell label="Current Price" strike={data.price} tone="text-primary" />
+        <Cell label="Nearest Support" strike={s.nearestSupport?.strike} tone="text-bull" />
+        <Cell label="Nearest Resistance" strike={s.nearestResistance?.strike} tone="text-bear" />
+        <Cell label="Magnet" strike={s.magnet?.strike} tone="text-magnet" />
+      </div>
+      <div className="mt-3 rounded-md border border-border bg-secondary/20 p-2.5 font-mono text-xs leading-relaxed">
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          Trading Context
+        </div>
+        <p className="mt-1 text-foreground">{s.context || "Not enough data for context."}</p>
+        {s.rangeNote && <p className="mt-1 text-muted-foreground">{s.rangeNote}</p>}
+        {s.nearestResistance && (
+          <p className="mt-1 text-muted-foreground">
+            Nearest resistance is {fmt(s.nearestResistance.strike)}.
+          </p>
+        )}
+        {s.nearestSupport && (
+          <p className="text-muted-foreground">
+            Nearest support is {fmt(s.nearestSupport.strike)}.
+          </p>
+        )}
       </div>
     </div>
   );
