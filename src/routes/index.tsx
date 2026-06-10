@@ -1588,27 +1588,27 @@ function HistoricalWallChart({
         <div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={series} margin={{ top: 5, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" />
-              <XAxis dataKey="t" stroke="hsl(var(--muted-foreground))" fontSize={10} />
+              <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
+              <XAxis dataKey="t" stroke="var(--muted-foreground)" fontSize={10} />
               <YAxis
-                stroke="hsl(var(--muted-foreground))"
+                stroke="var(--muted-foreground)"
                 fontSize={10}
                 domain={["auto", "auto"]}
                 tickFormatter={(v) => Number(v).toFixed(0)}
               />
               <RTooltip
                 contentStyle={{
-                  background: "hsl(var(--card))",
-                  border: "1px solid hsl(var(--border))",
+                  background: "var(--card)",
+                  border: "1px solid var(--border)",
                   borderRadius: 6,
                   fontSize: 12,
                 }}
               />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Line type="monotone" dataKey="Price" stroke="hsl(var(--primary))" dot={false} strokeWidth={2} />
-              <Line type="monotone" dataKey="Put Wall" stroke="hsl(var(--bull))" dot={false} strokeWidth={2} />
-              <Line type="monotone" dataKey="Call Wall" stroke="hsl(var(--bear))" dot={false} strokeWidth={2} />
-              <Line type="monotone" dataKey="Magnet" stroke="hsl(var(--magnet))" dot={false} strokeDasharray="4 4" strokeWidth={2} />
+              <Line type="monotone" dataKey="Price" stroke="var(--primary)" dot={false} strokeWidth={2} />
+              <Line type="monotone" dataKey="Put Wall" stroke="var(--bull)" dot={false} strokeWidth={2} />
+              <Line type="monotone" dataKey="Call Wall" stroke="var(--bear)" dot={false} strokeWidth={2} />
+              <Line type="monotone" dataKey="Magnet" stroke="var(--magnet)" dot={false} strokeDasharray="4 4" strokeWidth={2} />
             </LineChart>
           </ResponsiveContainer>
         </div>
