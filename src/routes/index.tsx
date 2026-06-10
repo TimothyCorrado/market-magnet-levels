@@ -44,6 +44,7 @@ type ScoredRow = StrikeRow & {
   strength: number;
   confluence: number;
   tags: string[];
+  reasons: string[];
   distPct: number;
 };
 
@@ -83,29 +84,59 @@ function ageString(ms: number) {
   return `${s}s`;
 }
 
+// Color coding by score (0-3 gray, 3-6 yellow, 6-8.5 orange, 8.5-10 bright)
+function scoreColor(score: number, side: "bull" | "bear" | "neutral" = "neutral") {
+  if (score >= 8.5) {
+    if (side === "bull") return "text-bull font-bold";
+    if (side === "bear") return "text-bear font-bold";
+    return "text-magnet font-bold";
+  }
+  if (score >= 6) return "text-[oklch(0.75_0.18_55)] font-semibold";
+  if (score >= 3) return "text-magnet";
+  return "text-muted-foreground";
+}
+function scoreBg(score: number) {
+  if (score >= 8.5) return "bg-bear/15 border-bear/40";
+  if (score >= 6) return "bg-[oklch(0.75_0.18_55)]/10 border-[oklch(0.75_0.18_55)]/30";
+  if (score >= 3) return "bg-magnet/10 border-magnet/25";
+  return "bg-muted/20 border-border";
+}
+function scoreBadge(score: number) {
+  if (score >= 8.5) return "bg-bear text-background";
+  if (score >= 6) return "bg-[oklch(0.75_0.18_55)] text-background";
+  if (score >= 3) return "bg-magnet text-background";
+  return "bg-muted text-muted-foreground";
+}
+
 function scorePool(strikes: StrikeRow[], price: number): ScoredRow[] {
   if (!strikes.length) return [];
   const sorted = strikes.slice().sort((a, b) => a.strike - b.strike);
   const maxOI = Math.max(1, ...sorted.map((s) => s.totalOI));
   const maxVol = Math.max(1, ...sorted.map((s) => s.callVol + s.putVol));
   const maxGamma = Math.max(1e-9, ...sorted.map((s) => s.combinedGammaScore));
+  const maxDist = Math.max(1e-9, ...sorted.map((s) => Math.abs(s.strike - price)));
 
-  return sorted.map((s, i) => {
-    const prev = sorted[i - 1];
-    const next = sorted[i + 1];
-    const neighborAvg =
-      ((prev?.totalOI ?? s.totalOI) + (next?.totalOI ?? s.totalOI)) / 2 || 1;
-    const oiScore = (s.totalOI / maxOI) * 4;
-    const relScore = Math.min(3, (s.totalOI / neighborAvg) * 1.2);
-    const volScore = ((s.callVol + s.putVol) / maxVol) * 2;
-    const gScore = (s.combinedGammaScore / maxGamma) * 1;
-    const strength = Math.max(0, Math.min(10, oiScore + relScore + volScore + gScore));
-    const confluence = Math.max(0, Math.min(10, oiScore * 1.5 + volScore * 1.2 + gScore * 2.5));
+  return sorted.map((s) => {
+    const oi_n = s.totalOI / maxOI;
+    const vol_n = (s.callVol + s.putVol) / maxVol;
+    const gamma_n = s.combinedGammaScore / maxGamma;
+    const dist_n = 1 - Math.min(1, Math.abs(s.strike - price) / maxDist);
+    // Mild concave curve spreads top values away from the pack
+    const strength =
+      10 *
+      Math.min(
+        1,
+        0.5 * Math.pow(oi_n, 0.7) +
+          0.2 * Math.pow(vol_n, 0.7) +
+          0.2 * Math.pow(gamma_n, 0.7) +
+          0.1 * dist_n,
+      );
     return {
       ...s,
       strength,
-      confluence,
+      confluence: 0,
       tags: [],
+      reasons: [],
       distPct: ((s.strike - price) / price) * 100,
     };
   });
@@ -121,38 +152,95 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
   const above = pool.filter((s) => s.strike > data.price);
   const below = pool.filter((s) => s.strike < data.price);
 
-  const callWall =
-    above.slice().sort((a, b) => b.callOI - a.callOI)[0] ?? null;
+  const callWall = above.slice().sort((a, b) => b.callOI - a.callOI)[0] ?? null;
   const putWall = below.slice().sort((a, b) => b.putOI - a.putOI)[0] ?? null;
   const magnet = pool.slice().sort((a, b) => b.totalOI - a.totalOI)[0] ?? null;
   const gammaWall =
-    above.slice().sort((a, b) => b.callGammaScore - a.callGammaScore)[0] ?? null;
+    pool.slice().sort((a, b) => b.combinedGammaScore - a.combinedGammaScore)[0] ?? null;
 
-  // Top supports / resistances by strength
-  const supports = below.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
-  const resistances = above.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
+  const n = pool.length || 1;
+  const avgOI = pool.reduce((a, s) => a + s.totalOI, 0) / n;
+  const avgVol = pool.reduce((a, s) => a + s.callVol + s.putVol, 0) / n;
+  const avgGamma = pool.reduce((a, s) => a + s.combinedGammaScore, 0) / n;
+  const maxCallOI = Math.max(0, ...pool.map((s) => s.callOI));
+  const maxPutOI = Math.max(0, ...pool.map((s) => s.putOI));
 
-  // Visible: 15 closest to price
+  // Provisional top supports/resistances by strength (used as confluence input)
+  const provSupports = below.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
+  const provResistances = above.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
+  const supportSet = new Set(provSupports.map((r) => r.strike));
+  const resistanceSet = new Set(provResistances.map((r) => r.strike));
+
+  for (const r of pool) {
+    const reasons: string[] = [];
+    const tags: string[] = [];
+    let conf = 0;
+
+    if (callWall && r.strike === callWall.strike) {
+      reasons.push("Call Wall");
+      tags.push("Call Wall");
+      conf += 2.2;
+    }
+    if (putWall && r.strike === putWall.strike) {
+      reasons.push("Put Wall");
+      tags.push("Put Wall");
+      conf += 2.2;
+    }
+    if (magnet && r.strike === magnet.strike) {
+      reasons.push("Magnet (largest total OI)");
+      tags.push("Magnet");
+      conf += 2.0;
+    }
+    if (data.gammaAvailable && gammaWall && r.strike === gammaWall.strike) {
+      reasons.push("Top Gamma Level");
+      tags.push("High Gamma");
+      conf += 1.6;
+    }
+    if (r.callOI > 0 && r.callOI === maxCallOI && !reasons.includes("Call Wall")) {
+      reasons.push("Largest Call OI");
+      conf += 0.6;
+    }
+    if (r.putOI > 0 && r.putOI === maxPutOI && !reasons.includes("Put Wall")) {
+      reasons.push("Largest Put OI");
+      conf += 0.6;
+    }
+    if (supportSet.has(r.strike)) {
+      reasons.push("Top 5 Support");
+      conf += 0.8;
+    }
+    if (resistanceSet.has(r.strike)) {
+      reasons.push("Top 5 Resistance");
+      conf += 0.8;
+    }
+    if (r.totalOI > avgOI * 1.5) {
+      reasons.push("Above-avg OI");
+      conf += 0.5;
+    }
+    if (r.callVol + r.putVol > avgVol * 1.5) {
+      reasons.push("Above-avg Volume");
+      conf += 0.4;
+    }
+    if (data.gammaAvailable && r.combinedGammaScore > avgGamma * 1.5) {
+      reasons.push("Above-avg Gamma");
+      conf += 0.4;
+    }
+
+    r.reasons = reasons;
+    r.tags = tags;
+    r.confluence = Math.max(0, Math.min(10, conf));
+  }
+
+  // Final ranking by confluence then strength
+  const byConfStrength = (a: ScoredRow, b: ScoredRow) =>
+    b.confluence - a.confluence || b.strength - a.strength;
+  const supports = below.slice().sort(byConfStrength).slice(0, 5);
+  const resistances = above.slice().sort(byConfStrength).slice(0, 5);
+
   const visible = pool
     .slice()
     .sort((a, b) => Math.abs(a.strike - data.price) - Math.abs(b.strike - data.price))
     .slice(0, 15)
     .sort((a, b) => b.strike - a.strike);
-
-  // Tag visible rows
-  const tagFor = (r: ScoredRow) => {
-    const t: string[] = [];
-    if (callWall && r.strike === callWall.strike) t.push("Call Wall");
-    if (putWall && r.strike === putWall.strike) t.push("Put Wall");
-    if (magnet && r.strike === magnet.strike) t.push("Magnet");
-    if (gammaWall && r.strike === gammaWall.strike) t.push("High Gamma");
-    return t;
-  };
-  for (const r of [...visible, ...supports, ...resistances]) r.tags = tagFor(r);
-  if (callWall) callWall.tags = tagFor(callWall);
-  if (putWall) putWall.tags = tagFor(putWall);
-  if (magnet) magnet.tags = tagFor(magnet);
-  if (gammaWall) gammaWall.tags = tagFor(gammaWall);
 
   return { callWall, putWall, magnet, gammaWall, supports, resistances, visible, pool };
 }
