@@ -1488,11 +1488,11 @@ function WallMigration({
   const lastWeek = useMemo(() => snapshotOlderThan(snapshots, 24 * 5), [snapshots]); // ≥5 days
   const lastMonth = useMemo(() => snapshotOlderThan(snapshots, 24 * 25), [snapshots]);
 
-  const Row = ({ label, key }: { label: string; key: LevelKey }) => {
-    const curr = live[key];
-    const dY = diff(curr, yesterday?.[key]);
-    const dW = diff(curr, lastWeek?.[key]);
-    const dM = diff(curr, lastMonth?.[key]);
+  const Row = ({ label, key }: { label: string; levelKey: LevelKey }) => {
+    const curr = live[levelKey];
+    const dY = diff(curr, yesterday?.[levelKey]);
+    const dW = diff(curr, lastWeek?.[levelKey]);
+    const dM = diff(curr, lastMonth?.[levelKey]);
     const tone = trendTone(trendLabel(dW));
     return (
       <tr className="border-t border-border/50">
@@ -1546,10 +1546,10 @@ function WallMigration({
             </tr>
           </thead>
           <tbody>
-            <Row label="Put Wall" key={"put_wall" as const} />
-            <Row label="Call Wall" key={"call_wall" as const} />
-            <Row label="Magnet" key={"oi_magnet" as const} />
-            <Row label="Gamma Wall" key={"gamma_wall" as const} />
+            <Row label="Put Wall" levelKey="put_wall" />
+            <Row label="Call Wall" levelKey="call_wall" />
+            <Row label="Magnet" levelKey="oi_magnet" />
+            <Row label="Gamma Wall" levelKey="gamma_wall" />
           </tbody>
         </table>
       </div>
