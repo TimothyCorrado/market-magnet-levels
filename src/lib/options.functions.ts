@@ -27,6 +27,8 @@ export type StrikeRow = {
   putGammaScore: number;
   totalOI: number;
   combinedGammaScore: number;
+  callMid: number;
+  putMid: number;
 };
 
 export type SessionInfo = {
