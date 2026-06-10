@@ -213,7 +213,11 @@ function buildOptionsData(
         strike: k, callOI: 0, putOI: 0, callVol: 0, putVol: 0,
         callIV: 0, putIV: 0, callGamma: 0, putGamma: 0,
         callGammaScore: 0, putGammaScore: 0, totalOI: 0, combinedGammaScore: 0,
+        callMid: 0, putMid: 0,
       };
+      map.set(k, r);
+    }
+    return r;
       map.set(k, r);
     }
     return r;
