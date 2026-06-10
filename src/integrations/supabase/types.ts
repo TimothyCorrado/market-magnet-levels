@@ -14,7 +14,45 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      snapshots: {
+        Row: {
+          call_wall: number | null
+          created_at: string
+          current_price: number
+          expiration: string
+          gamma_magnet: number | null
+          gamma_wall: number | null
+          id: string
+          oi_magnet: number | null
+          put_wall: number | null
+          ticker: string
+        }
+        Insert: {
+          call_wall?: number | null
+          created_at?: string
+          current_price: number
+          expiration: string
+          gamma_magnet?: number | null
+          gamma_wall?: number | null
+          id?: string
+          oi_magnet?: number | null
+          put_wall?: number | null
+          ticker: string
+        }
+        Update: {
+          call_wall?: number | null
+          created_at?: string
+          current_price?: number
+          expiration?: string
+          gamma_magnet?: number | null
+          gamma_wall?: number | null
+          id?: string
+          oi_magnet?: number | null
+          put_wall?: number | null
+          ticker?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
