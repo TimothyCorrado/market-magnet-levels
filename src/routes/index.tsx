@@ -512,7 +512,9 @@ function Dashboard() {
               onDetail={(kind, row) => setDetail({ kind, row })}
               snapshots={(snapshots.data ?? []) as SnapRow[]}
             />
-            <ExpectedRange data={data} levels={levels} />
+            <OptionsStructureRange data={data} levels={levels} />
+            <ExpectedMove data={data} />
+            <RangeComparison data={data} levels={levels} />
             <MarketStructure data={data} levels={levels} />
             <WallMigration data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <HistoricalWallChart data={data} snapshots={(snapshots.data ?? []) as SnapRow[]} />
