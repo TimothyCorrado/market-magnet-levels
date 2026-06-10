@@ -342,7 +342,7 @@ export const fetchOptions = createServerFn({ method: "GET" })
     } catch (err: any) {
       // 3. Fallback to stale cache if available
       if (cached) {
-        return { ...((cached as any).data as OptionsData), cached: true, cachedAt: (cached as any).updated_at };
+        return hydrate((cached as any).data, (cached as any).updated_at);
       }
       if (err instanceof RateLimitError) throw err;
       throw new Error(err?.message ?? "Failed to fetch options");
