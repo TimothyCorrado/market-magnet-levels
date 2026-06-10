@@ -5,6 +5,13 @@ import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
 import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -31,6 +38,26 @@ const QUICK_TICKERS = ["SPY", "QQQ", "NVDA", "AAPL", "MSFT", "AMZN", "META", "TS
 type RangeKey = "tight" | "normal" | "wide";
 const RANGE_PCT: Record<RangeKey, number> = { tight: 0.01, normal: 0.03, wide: 0.05 };
 
+type LevelKind = "call" | "put" | "magnet" | "gamma";
+
+type ScoredRow = StrikeRow & {
+  strength: number;
+  confluence: number;
+  tags: string[];
+  distPct: number;
+};
+
+type Levels = {
+  callWall: ScoredRow | null;
+  putWall: ScoredRow | null;
+  magnet: ScoredRow | null;
+  gammaWall: ScoredRow | null;
+  supports: ScoredRow[]; // top 5
+  resistances: ScoredRow[]; // top 5
+  visible: ScoredRow[]; // top 15 nearest
+  pool: ScoredRow[];
+};
+
 function fmt(n: number | null | undefined, d = 2) {
   if (n == null || !isFinite(n as number)) return "—";
   return Number(n).toLocaleString(undefined, {
@@ -38,54 +65,132 @@ function fmt(n: number | null | undefined, d = 2) {
     maximumFractionDigits: d,
   });
 }
-
+function fmtInt(n: number | null | undefined) {
+  if (n == null || !isFinite(n as number)) return "—";
+  return Math.round(n).toLocaleString();
+}
 function pct(price: number, strike: number | null) {
   if (strike == null) return "";
   const v = ((strike - price) / price) * 100;
-  const s = v >= 0 ? "+" : "";
-  return `${s}${v.toFixed(2)}%`;
+  return `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+}
+function ageString(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m`;
+  return `${s}s`;
 }
 
-type Levels = {
-  callWall: number | null;
-  putWall: number | null;
-  magnet: number | null;
-  gammaWall: number | null;
-  secondaryResistance: number | null;
-  secondarySupport: number | null;
-  visible: StrikeRow[];
-};
+function scorePool(strikes: StrikeRow[], price: number): ScoredRow[] {
+  if (!strikes.length) return [];
+  const sorted = strikes.slice().sort((a, b) => a.strike - b.strike);
+  const maxOI = Math.max(1, ...sorted.map((s) => s.totalOI));
+  const maxVol = Math.max(1, ...sorted.map((s) => s.callVol + s.putVol));
+  const maxGamma = Math.max(1e-9, ...sorted.map((s) => s.combinedGammaScore));
+
+  return sorted.map((s, i) => {
+    const prev = sorted[i - 1];
+    const next = sorted[i + 1];
+    const neighborAvg =
+      ((prev?.totalOI ?? s.totalOI) + (next?.totalOI ?? s.totalOI)) / 2 || 1;
+    const oiScore = (s.totalOI / maxOI) * 4;
+    const relScore = Math.min(3, (s.totalOI / neighborAvg) * 1.2);
+    const volScore = ((s.callVol + s.putVol) / maxVol) * 2;
+    const gScore = (s.combinedGammaScore / maxGamma) * 1;
+    const strength = Math.max(0, Math.min(10, oiScore + relScore + volScore + gScore));
+    const confluence = Math.max(0, Math.min(10, oiScore * 1.5 + volScore * 1.2 + gScore * 2.5));
+    return {
+      ...s,
+      strength,
+      confluence,
+      tags: [],
+      distPct: ((s.strike - price) / price) * 100,
+    };
+  });
+}
 
 function computeLevels(data: OptionsData, rangePct: number): Levels {
   const lo = data.price * (1 - rangePct);
   const hi = data.price * (1 + rangePct);
-  const band = data.strikes.filter((s) => s.strike >= lo && s.strike <= hi);
-  const pool = band.length ? band : data.strikes;
+  const all = scorePool(data.strikes, data.price);
+  const band = all.filter((s) => s.strike >= lo && s.strike <= hi);
+  const pool = band.length ? band : all;
 
   const above = pool.filter((s) => s.strike > data.price);
   const below = pool.filter((s) => s.strike < data.price);
 
-  const sortedCalls = above.slice().sort((a, b) => b.callOI - a.callOI);
-  const sortedPuts = below.slice().sort((a, b) => b.putOI - a.putOI);
-  const sortedMagnet = pool.slice().sort((a, b) => b.totalOI - a.totalOI);
-  const sortedGamma = above.slice().sort((a, b) => b.callGammaScore - a.callGammaScore);
+  const callWall =
+    above.slice().sort((a, b) => b.callOI - a.callOI)[0] ?? null;
+  const putWall = below.slice().sort((a, b) => b.putOI - a.putOI)[0] ?? null;
+  const magnet = pool.slice().sort((a, b) => b.totalOI - a.totalOI)[0] ?? null;
+  const gammaWall =
+    above.slice().sort((a, b) => b.callGammaScore - a.callGammaScore)[0] ?? null;
 
-  // Visible: top 15 nearest to price
+  // Top supports / resistances by strength
+  const supports = below.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
+  const resistances = above.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
+
+  // Visible: 15 closest to price
   const visible = pool
     .slice()
     .sort((a, b) => Math.abs(a.strike - data.price) - Math.abs(b.strike - data.price))
     .slice(0, 15)
     .sort((a, b) => b.strike - a.strike);
 
-  return {
-    callWall: sortedCalls[0]?.strike ?? null,
-    putWall: sortedPuts[0]?.strike ?? null,
-    magnet: sortedMagnet[0]?.strike ?? null,
-    gammaWall: sortedGamma[0]?.callGammaScore ? sortedGamma[0].strike : null,
-    secondaryResistance: sortedCalls[1]?.strike ?? null,
-    secondarySupport: sortedPuts[1]?.strike ?? null,
-    visible,
+  // Tag visible rows
+  const tagFor = (r: ScoredRow) => {
+    const t: string[] = [];
+    if (callWall && r.strike === callWall.strike) t.push("Call Wall");
+    if (putWall && r.strike === putWall.strike) t.push("Put Wall");
+    if (magnet && r.strike === magnet.strike) t.push("Magnet");
+    if (gammaWall && r.strike === gammaWall.strike) t.push("High Gamma");
+    return t;
   };
+  for (const r of [...visible, ...supports, ...resistances]) r.tags = tagFor(r);
+  if (callWall) callWall.tags = tagFor(callWall);
+  if (putWall) putWall.tags = tagFor(putWall);
+  if (magnet) magnet.tags = tagFor(magnet);
+  if (gammaWall) gammaWall.tags = tagFor(gammaWall);
+
+  return { callWall, putWall, magnet, gammaWall, supports, resistances, visible, pool };
+}
+
+function computeBias(price: number, levels: Levels) {
+  const { callWall, putWall, magnet } = levels;
+  const distCall = callWall ? Math.abs(price - callWall.strike) : Infinity;
+  const distPut = putWall ? Math.abs(price - putWall.strike) : Infinity;
+  const aboveMagnet = magnet ? price > magnet.strike : false;
+  const belowMagnet = magnet ? price < magnet.strike : false;
+  const closerToCall = distCall < distPut;
+  const closerToPut = distPut < distCall;
+
+  let label: "Bullish" | "Bearish" | "Neutral" = "Neutral";
+  if (aboveMagnet && closerToCall) label = "Bullish";
+  else if (belowMagnet && closerToPut) label = "Bearish";
+
+  const parts: string[] = [];
+  if (putWall && callWall) {
+    parts.push(
+      `Price is trading between Put Wall ${fmt(putWall.strike)} and Call Wall ${fmt(callWall.strike)}`,
+    );
+  } else if (callWall) {
+    parts.push(`Price is below Call Wall ${fmt(callWall.strike)}`);
+  } else if (putWall) {
+    parts.push(`Price is above Put Wall ${fmt(putWall.strike)}`);
+  }
+  if (magnet) {
+    parts.push(
+      aboveMagnet
+        ? `and trades above Magnet ${fmt(magnet.strike)}`
+        : belowMagnet
+          ? `and remains below Magnet ${fmt(magnet.strike)}`
+          : `and sits on Magnet ${fmt(magnet.strike)}`,
+    );
+  }
+  const reason = parts.join(" ") + ".";
+  return { label, reason };
 }
 
 function Dashboard() {
@@ -93,6 +198,8 @@ function Dashboard() {
   const [input, setInput] = useState("SPY");
   const [expiration, setExpiration] = useState<string | undefined>(undefined);
   const [range, setRange] = useState<RangeKey>("normal");
+  const [debug, setDebug] = useState(false);
+  const [detail, setDetail] = useState<{ kind: LevelKind; row: ScoredRow } | null>(null);
 
   const fetchFn = useServerFn(fetchOptions);
   const saveFn = useServerFn(saveSnapshot);
@@ -129,10 +236,10 @@ function Dashboard() {
           ticker: data.ticker,
           expiration: data.expiration,
           current_price: data.price,
-          call_wall: levels.callWall,
-          put_wall: levels.putWall,
-          oi_magnet: levels.magnet,
-          gamma_wall: levels.gammaWall,
+          call_wall: levels.callWall?.strike ?? null,
+          put_wall: levels.putWall?.strike ?? null,
+          oi_magnet: levels.magnet?.strike ?? null,
+          gamma_wall: levels.gammaWall?.strike ?? null,
           gamma_magnet: data.gammaMagnet,
         },
       });
@@ -213,6 +320,17 @@ function Dashboard() {
                 {r === "tight" ? "Tight ±1%" : r === "normal" ? "Normal ±3%" : "Wide ±5%"}
               </Chip>
             ))}
+            <span className="ml-auto flex items-center gap-2 text-xs">
+              <label className="flex cursor-pointer items-center gap-1.5 text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={debug}
+                  onChange={(e) => setDebug(e.target.checked)}
+                  className="accent-primary"
+                />
+                Show Raw Data
+              </label>
+            </span>
           </div>
         )}
 
@@ -229,23 +347,21 @@ function Dashboard() {
 
         {data && levels && (
           <>
-            {data.cached && data.cachedAt && (
-              <div className="rounded-md border border-magnet/30 bg-magnet/10 px-3 py-2 text-xs text-magnet">
-                Showing cached data from {new Date(data.cachedAt).toLocaleTimeString()} (Yahoo
-                Finance rate-limited or throttled).
-              </div>
-            )}
+            <DataStatus data={data} />
             <KeyLevels
               data={data}
               levels={levels}
               onSave={() => save.mutate()}
               saving={save.isPending}
+              onDetail={(kind, row) => setDetail({ kind, row })}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
               <StrikeChart data={data} levels={levels} />
             </div>
+            <TopLevelsTable price={data.price} levels={levels} />
             <Snapshots rows={snapshots.data ?? []} />
+            {debug && <RawDataTable rows={levels.pool} price={data.price} />}
           </>
         )}
       </main>
@@ -253,6 +369,110 @@ function Dashboard() {
       <footer className="border-t border-border py-6 text-center text-xs text-muted-foreground">
         Data: Yahoo Finance. Gamma is an estimate from implied volatility — not true dealer GEX.
       </footer>
+
+      <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
+        <DialogContent className="max-w-md">
+          {detail && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="font-mono">
+                  {detail.kind === "call"
+                    ? "Call Wall"
+                    : detail.kind === "put"
+                      ? "Put Wall"
+                      : detail.kind === "magnet"
+                        ? "Magnet"
+                        : "Est. Gamma Wall"}{" "}
+                  · {fmt(detail.row.strike)}
+                </DialogTitle>
+                <DialogDescription>
+                  Why this strike was selected as a key level.
+                </DialogDescription>
+              </DialogHeader>
+              <DetailGrid row={detail.row} price={data!.price} />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+function DetailGrid({ row, price }: { row: ScoredRow; price: number }) {
+  const items: [string, string][] = [
+    ["Strike", fmt(row.strike)],
+    ["Distance %", `${row.distPct >= 0 ? "+" : ""}${row.distPct.toFixed(2)}%`],
+    ["Call OI", fmtInt(row.callOI)],
+    ["Put OI", fmtInt(row.putOI)],
+    ["Total OI", fmtInt(row.totalOI)],
+    ["Call Volume", fmtInt(row.callVol)],
+    ["Put Volume", fmtInt(row.putVol)],
+    ["Est. Gamma Score", row.combinedGammaScore.toFixed(2)],
+    ["Strength", `${row.strength.toFixed(1)} / 10`],
+    ["Confluence", `${row.confluence.toFixed(1)} / 10`],
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-2 font-mono text-sm">
+        {items.map(([k, v]) => (
+          <div key={k} className="rounded-md border border-border bg-secondary/40 p-2">
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{k}</div>
+            <div className="mt-0.5">{v}</div>
+          </div>
+        ))}
+      </div>
+      {row.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {row.tags.map((t) => (
+            <span key={t} className="rounded bg-magnet/20 px-2 py-0.5 text-[10px] text-magnet">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="text-[11px] text-muted-foreground">
+        Current price ${fmt(price)}. Strength combines open interest, neighbor relative OI,
+        volume and estimated gamma.
+      </div>
+    </div>
+  );
+}
+
+function DataStatus({ data }: { data: OptionsData }) {
+  const updatedMs = data.cachedAt ? new Date(data.cachedAt).getTime() : Date.now();
+  const age = Date.now() - updatedMs;
+  const status = data.cached ? "Cached" : "Live";
+  const tone =
+    status === "Live" ? "text-bull" : status === "Cached" ? "text-magnet" : "text-bear";
+  return (
+    <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-card p-3 sm:grid-cols-4 font-mono text-xs">
+      <div>
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          Last Updated
+        </div>
+        <div className="mt-0.5">{new Date(updatedMs).toLocaleTimeString()}</div>
+      </div>
+      <div>
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          Data Age
+        </div>
+        <div className="mt-0.5">{ageString(age)}</div>
+      </div>
+      <div>
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Source</div>
+        <div className="mt-0.5">Yahoo Finance</div>
+      </div>
+      <div>
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Status</div>
+        <div className={`mt-0.5 font-semibold ${tone}`}>
+          {status}
+          {data.cached && (
+            <span className="ml-2 rounded bg-magnet/20 px-1.5 py-0.5 text-[10px] text-magnet">
+              Using Cached Data
+            </span>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -339,30 +559,57 @@ function Chip({
   );
 }
 
-function Stat({
+function LevelCard({
   label,
-  value,
-  sub,
+  row,
+  price,
   tone,
+  onDetail,
+  fallback,
 }: {
   label: string;
-  value: string;
-  sub?: string;
-  tone?: "bull" | "bear" | "magnet" | "primary";
+  row: ScoredRow | null;
+  price: number;
+  tone: "bull" | "bear" | "magnet";
+  onDetail?: () => void;
+  fallback?: string;
 }) {
   const toneClass =
-    tone === "bull"
-      ? "text-bull"
-      : tone === "bear"
-        ? "text-bear"
-        : tone === "magnet"
-          ? "text-magnet"
-          : "text-primary";
+    tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : "text-magnet";
   return (
     <div className="rounded-lg border border-border bg-card p-3">
-      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
-      <div className={`mt-1 font-mono text-2xl font-semibold ${toneClass}`}>{value}</div>
-      {sub && <div className="mt-0.5 font-mono text-xs text-muted-foreground">{sub}</div>}
+      <div className="flex items-center justify-between">
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          {label}
+        </div>
+        {row && onDetail && (
+          <button
+            onClick={onDetail}
+            className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
+          >
+            Details
+          </button>
+        )}
+      </div>
+      <div className={`mt-1 font-mono text-2xl font-semibold ${toneClass}`}>
+        {row ? fmt(row.strike) : (fallback ?? "—")}
+      </div>
+      {row && (
+        <>
+          <div className="mt-0.5 font-mono text-xs text-muted-foreground">
+            {pct(price, row.strike)} · Strength {row.strength.toFixed(1)}/10
+          </div>
+          {row.tags.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {row.tags.map((t) => (
+                <span key={t} className="rounded bg-magnet/15 px-1.5 py-0.5 text-[9px] text-magnet">
+                  {t}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -372,11 +619,13 @@ function KeyLevels({
   levels,
   onSave,
   saving,
+  onDetail,
 }: {
   data: OptionsData;
   levels: Levels;
   onSave: () => void;
   saving: boolean;
+  onDetail: (kind: LevelKind, row: ScoredRow) => void;
 }) {
   return (
     <div className="space-y-3">
@@ -396,33 +645,38 @@ function KeyLevels({
         </button>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat
+        <LevelCard
           label="Call Wall"
-          value={fmt(levels.callWall, 2)}
-          sub={pct(data.price, levels.callWall)}
+          row={levels.callWall}
+          price={data.price}
           tone="bear"
+          onDetail={levels.callWall ? () => onDetail("call", levels.callWall!) : undefined}
         />
-        <Stat
+        <LevelCard
           label="Put Wall"
-          value={fmt(levels.putWall, 2)}
-          sub={pct(data.price, levels.putWall)}
+          row={levels.putWall}
+          price={data.price}
           tone="bull"
+          onDetail={levels.putWall ? () => onDetail("put", levels.putWall!) : undefined}
         />
-        <Stat
+        <LevelCard
           label="Magnet"
-          value={fmt(levels.magnet, 2)}
-          sub={pct(data.price, levels.magnet)}
+          row={levels.magnet}
+          price={data.price}
           tone="magnet"
+          onDetail={levels.magnet ? () => onDetail("magnet", levels.magnet!) : undefined}
         />
-        <Stat
+        <LevelCard
           label="Est. Gamma Wall"
-          value={data.gammaAvailable && levels.gammaWall ? fmt(levels.gammaWall, 2) : "N/A"}
-          sub={
-            data.gammaAvailable && levels.gammaWall
-              ? pct(data.price, levels.gammaWall)
-              : "IV unavailable"
-          }
+          row={data.gammaAvailable ? levels.gammaWall : null}
+          price={data.price}
           tone="bear"
+          fallback={data.gammaAvailable ? "—" : "N/A"}
+          onDetail={
+            data.gammaAvailable && levels.gammaWall
+              ? () => onDetail("gamma", levels.gammaWall!)
+              : undefined
+          }
         />
       </div>
     </div>
@@ -430,18 +684,13 @@ function KeyLevels({
 }
 
 function SummaryCard({ data, levels }: { data: OptionsData; levels: Levels }) {
-  const bias = useMemo(() => {
-    const { callWall, putWall, magnet } = levels;
-    const p = data.price;
-    if (callWall && p >= callWall) return { label: "Bearish", tone: "text-bear" };
-    if (putWall && p <= putWall) return { label: "Bullish", tone: "text-bull" };
-    if (magnet) {
-      if (p > magnet * 1.002) return { label: "Bullish", tone: "text-bull" };
-      if (p < magnet * 0.998) return { label: "Bearish", tone: "text-bear" };
-    }
-    return { label: "Neutral", tone: "text-magnet" };
-  }, [data.price, levels]);
-
+  const bias = useMemo(() => computeBias(data.price, levels), [data.price, levels]);
+  const toneClass =
+    bias.label === "Bullish"
+      ? "text-bull"
+      : bias.label === "Bearish"
+        ? "text-bear"
+        : "text-magnet";
   return (
     <div className="space-y-3 rounded-lg border border-border bg-card p-4 font-mono text-sm">
       <div>
@@ -454,19 +703,21 @@ function SummaryCard({ data, levels }: { data: OptionsData; levels: Levels }) {
       <div>
         <div className="text-xs uppercase tracking-wider text-bull">Support</div>
         <ul className="mt-1 space-y-0.5">
-          {levels.putWall != null && (
+          {levels.putWall && (
             <li>
-              <span className="text-bull">${fmt(levels.putWall)}</span>{" "}
-              <span className="text-muted-foreground">Put Wall</span>
+              <span className="text-bull">${fmt(levels.putWall.strike)}</span>{" "}
+              <span className="text-muted-foreground">
+                Put Wall · {levels.putWall.strength.toFixed(1)}/10
+              </span>
             </li>
           )}
-          {levels.secondarySupport != null && (
+          {levels.supports[1] && (
             <li>
-              <span className="text-bull">${fmt(levels.secondarySupport)}</span>{" "}
+              <span className="text-bull">${fmt(levels.supports[1].strike)}</span>{" "}
               <span className="text-muted-foreground">secondary support</span>
             </li>
           )}
-          {levels.putWall == null && (
+          {!levels.putWall && (
             <li className="text-muted-foreground">No put OI below price in range</li>
           )}
         </ul>
@@ -475,19 +726,21 @@ function SummaryCard({ data, levels }: { data: OptionsData; levels: Levels }) {
       <div>
         <div className="text-xs uppercase tracking-wider text-bear">Resistance</div>
         <ul className="mt-1 space-y-0.5">
-          {levels.callWall != null && (
+          {levels.callWall && (
             <li>
-              <span className="text-bear">${fmt(levels.callWall)}</span>{" "}
-              <span className="text-muted-foreground">Call Wall</span>
+              <span className="text-bear">${fmt(levels.callWall.strike)}</span>{" "}
+              <span className="text-muted-foreground">
+                Call Wall · {levels.callWall.strength.toFixed(1)}/10
+              </span>
             </li>
           )}
-          {levels.secondaryResistance != null && (
+          {levels.resistances[1] && (
             <li>
-              <span className="text-bear">${fmt(levels.secondaryResistance)}</span>{" "}
+              <span className="text-bear">${fmt(levels.resistances[1].strike)}</span>{" "}
               <span className="text-muted-foreground">secondary resistance</span>
             </li>
           )}
-          {levels.callWall == null && (
+          {!levels.callWall && (
             <li className="text-muted-foreground">No call OI above price in range</li>
           )}
         </ul>
@@ -496,15 +749,75 @@ function SummaryCard({ data, levels }: { data: OptionsData; levels: Levels }) {
       <div>
         <div className="text-xs uppercase tracking-wider text-magnet">Magnet</div>
         <ul className="mt-1">
-          <li>
-            <span className="text-magnet">${fmt(levels.magnet)}</span>
-          </li>
+          {levels.magnet ? (
+            <li>
+              <span className="text-magnet">${fmt(levels.magnet.strike)}</span>{" "}
+              <span className="text-muted-foreground">
+                · {levels.magnet.strength.toFixed(1)}/10
+              </span>
+            </li>
+          ) : (
+            <li className="text-muted-foreground">—</li>
+          )}
         </ul>
       </div>
 
       <div>
         <div className="text-xs uppercase tracking-wider text-muted-foreground">Bias</div>
-        <div className={`mt-1 text-lg font-semibold ${bias.tone}`}>{bias.label}</div>
+        <div className={`mt-1 text-lg font-semibold ${toneClass}`}>{bias.label}</div>
+        <div className="mt-1 text-xs font-normal text-muted-foreground">{bias.reason}</div>
+      </div>
+    </div>
+  );
+}
+
+function TopLevelsTable({ price, levels }: { price: number; levels: Levels }) {
+  const Row = ({ r, tone }: { r: ScoredRow; tone: "bull" | "bear" }) => (
+    <tr className="border-t border-border/50">
+      <td className={`py-1 ${tone === "bull" ? "text-bull" : "text-bear"}`}>
+        ${fmt(r.strike)}
+      </td>
+      <td className="py-1 text-right">{r.strength.toFixed(1)}</td>
+      <td className="py-1 text-right text-muted-foreground">{pct(price, r.strike)}</td>
+    </tr>
+  );
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="rounded-lg border border-border bg-card p-3">
+        <h3 className="mb-2 text-sm font-semibold text-bull">Support Levels</h3>
+        <table className="w-full font-mono text-xs">
+          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            <tr>
+              <th className="text-left">Strike</th>
+              <th className="text-right">Strength</th>
+              <th className="text-right">Distance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {levels.supports.map((r) => <Row key={r.strike} r={r} tone="bull" />)}
+            {levels.supports.length === 0 && (
+              <tr><td colSpan={3} className="py-3 text-center text-muted-foreground">None</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="rounded-lg border border-border bg-card p-3">
+        <h3 className="mb-2 text-sm font-semibold text-bear">Resistance Levels</h3>
+        <table className="w-full font-mono text-xs">
+          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            <tr>
+              <th className="text-left">Strike</th>
+              <th className="text-right">Strength</th>
+              <th className="text-right">Distance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {levels.resistances.map((r) => <Row key={r.strike} r={r} tone="bear" />)}
+            {levels.resistances.length === 0 && (
+              <tr><td colSpan={3} className="py-3 text-center text-muted-foreground">None</td></tr>
+            )}
+          </tbody>
+        </table>
       </div>
     </div>
   );
@@ -513,7 +826,6 @@ function SummaryCard({ data, levels }: { data: OptionsData; levels: Levels }) {
 function StrikeChart({ data, levels }: { data: OptionsData; levels: Levels }) {
   const rows = levels.visible;
   const max = Math.max(1, ...rows.map((r) => Math.max(r.callOI, r.putOI)));
-  // Price row insertion marker
   const priceRowIdx = (() => {
     for (let i = 0; i < rows.length - 1; i++) {
       if (rows[i].strike >= data.price && rows[i + 1].strike < data.price) return i + 1;
@@ -522,61 +834,48 @@ function StrikeChart({ data, levels }: { data: OptionsData; levels: Levels }) {
     return rows.length;
   })();
 
-  function tag(strike: number) {
-    const t: string[] = [];
-    if (strike === levels.callWall) t.push("Call Wall");
-    if (strike === levels.putWall) t.push("Put Wall");
-    if (strike === levels.magnet) t.push("Magnet");
-    if (strike === levels.gammaWall) t.push("γ Wall");
-    return t;
-  }
-
   return (
     <div className="rounded-lg border border-border bg-card p-3">
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-sm font-semibold">Strike Map</h2>
         <div className="flex gap-3 text-[10px] uppercase tracking-wider text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-3 bg-bull" /> Put OI
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-3 bg-bear" /> Call OI
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="h-2 w-3 bg-primary" /> Price
-          </span>
+          <span className="flex items-center gap-1"><span className="h-2 w-3 bg-bull" /> Put OI</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-3 bg-bear" /> Call OI</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-3 bg-primary" /> Price</span>
         </div>
       </div>
       <div className="font-mono text-xs">
         {rows.map((r, idx) => {
           const cw = (r.callOI / max) * 100;
           const pw = (r.putOI / max) * 100;
-          const tags = tag(r.strike);
+          const tip =
+            `Strike ${r.strike}\n` +
+            `Distance ${r.distPct >= 0 ? "+" : ""}${r.distPct.toFixed(2)}%\n` +
+            `Call OI ${r.callOI.toLocaleString()} · Put OI ${r.putOI.toLocaleString()}\n` +
+            `Total OI ${r.totalOI.toLocaleString()}\n` +
+            `Gamma Score ${r.combinedGammaScore.toFixed(2)}\n` +
+            `Strength ${r.strength.toFixed(1)}/10 · Confluence ${r.confluence.toFixed(1)}/10` +
+            (r.tags.length ? `\nTags: ${r.tags.join(", ")}` : "");
           return (
             <div key={r.strike}>
               {idx === priceRowIdx && <PriceLine price={data.price} />}
-              <div className="grid grid-cols-[1fr_56px_1fr] items-center gap-2 py-1">
+              <div
+                className="grid grid-cols-[1fr_56px_1fr] items-center gap-2 py-1 hover:bg-secondary/30"
+                title={tip}
+              >
                 <div className="flex h-4 justify-end">
-                  <div
-                    className="h-full bg-bull"
-                    style={{ width: `${pw}%` }}
-                    title={`Put OI ${r.putOI.toLocaleString()}`}
-                  />
+                  <div className="h-full bg-bull" style={{ width: `${pw}%` }} />
                 </div>
-                <div className="flex items-center justify-center gap-1">
+                <div className="flex items-center justify-center">
                   <span className="tabular-nums">{r.strike}</span>
                 </div>
                 <div className="flex h-4">
-                  <div
-                    className="h-full bg-bear"
-                    style={{ width: `${cw}%` }}
-                    title={`Call OI ${r.callOI.toLocaleString()}`}
-                  />
+                  <div className="h-full bg-bear" style={{ width: `${cw}%` }} />
                 </div>
               </div>
-              {tags.length > 0 && (
+              {r.tags.length > 0 && (
                 <div className="flex flex-wrap justify-center gap-1 pb-1">
-                  {tags.map((t) => (
+                  {r.tags.map((t) => (
                     <span key={t} className="rounded bg-magnet/20 px-1.5 text-[10px] text-magnet">
                       {t} @ {r.strike}
                     </span>
@@ -605,6 +904,54 @@ function PriceLine({ price }: { price: number }) {
         PRICE ${fmt(price)}
       </span>
       <div className="h-px flex-1 bg-primary" />
+    </div>
+  );
+}
+
+function RawDataTable({ rows, price }: { rows: ScoredRow[]; price: number }) {
+  const sorted = rows.slice().sort((a, b) => b.strike - a.strike);
+  return (
+    <div className="rounded-lg border border-border bg-card p-3">
+      <h3 className="mb-2 text-sm font-semibold">Raw Data (validate vs Yahoo Finance)</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full font-mono text-xs">
+          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            <tr>
+              <th className="text-left">Strike</th>
+              <th className="text-right">Dist %</th>
+              <th className="text-right">Call OI</th>
+              <th className="text-right">Put OI</th>
+              <th className="text-right">Total OI</th>
+              <th className="text-right">Call Vol</th>
+              <th className="text-right">Put Vol</th>
+              <th className="text-right">Est. γ</th>
+              <th className="text-right">Strength</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map((r) => (
+              <tr
+                key={r.strike}
+                className={`border-t border-border/40 ${
+                  Math.abs(r.strike - price) < 0.01 ? "bg-primary/10" : ""
+                }`}
+              >
+                <td className="py-1">{r.strike}</td>
+                <td className="py-1 text-right text-muted-foreground">
+                  {pct(price, r.strike)}
+                </td>
+                <td className="py-1 text-right text-bear">{fmtInt(r.callOI)}</td>
+                <td className="py-1 text-right text-bull">{fmtInt(r.putOI)}</td>
+                <td className="py-1 text-right">{fmtInt(r.totalOI)}</td>
+                <td className="py-1 text-right text-muted-foreground">{fmtInt(r.callVol)}</td>
+                <td className="py-1 text-right text-muted-foreground">{fmtInt(r.putVol)}</td>
+                <td className="py-1 text-right">{r.combinedGammaScore.toFixed(2)}</td>
+                <td className="py-1 text-right">{r.strength.toFixed(1)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
