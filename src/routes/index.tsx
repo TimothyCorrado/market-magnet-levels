@@ -806,12 +806,13 @@ function KeyLevels({
 
 
 type Position =
-  | "Above Magnet"
-  | "Below Magnet"
-  | "At Magnet"
-  | "At Resistance"
   | "At Support"
-  | "Between Support and Resistance"
+  | "Near Support"
+  | "Lower Half of Range"
+  | "Middle of Range"
+  | "Upper Half of Range"
+  | "Near Resistance"
+  | "At Resistance"
   | "Unknown";
 
 function computeStructure(data: OptionsData, levels: Levels) {
@@ -829,23 +830,30 @@ function computeStructure(data: OptionsData, levels: Levels) {
   const absPct = (s: number | null | undefined) =>
     s == null ? null : Math.abs(((s - price) / price) * 100);
 
-  // Position classification — "At" if within 0.15% of a level
-  const AT = 0.15;
-  let position: Position = "Unknown";
-  const atRes = nearestResistance && absPct(nearestResistance.strike)! < AT;
-  const atSup = nearestSupport && absPct(nearestSupport.strike)! < AT;
-  const atMagnet = magnet && absPct(magnet.strike)! < AT;
-  if (atRes) position = "At Resistance";
-  else if (atSup) position = "At Support";
-  else if (atMagnet) position = "At Magnet";
-  else if (magnet && price > magnet.strike) position = "Above Magnet";
-  else if (magnet && price < magnet.strike) position = "Below Magnet";
-  else if (nearestSupport && nearestResistance) position = "Between Support and Resistance";
+  // Use major walls when present, else nearest strikes, for range/position math
+  const support = putWall ?? nearestSupport;
+  const resistance = callWall ?? nearestResistance;
 
-  // Range location (upper/lower half between put & call wall)
+  // Position classification (7 buckets). AT < 0.15%, NEAR < 0.4%.
+  const AT = 0.15;
+  const NEAR = 0.4;
+  let position: Position = "Unknown";
+  const dRes = absPct(resistance?.strike);
+  const dSup = absPct(support?.strike);
+  if (dRes != null && dRes < AT) position = "At Resistance";
+  else if (dSup != null && dSup < AT) position = "At Support";
+  else if (dRes != null && dRes < NEAR) position = "Near Resistance";
+  else if (dSup != null && dSup < NEAR) position = "Near Support";
+  else if (support && resistance && resistance.strike > support.strike) {
+    const pctIn = ((price - support.strike) / (resistance.strike - support.strike)) * 100;
+    if (pctIn > 60) position = "Upper Half of Range";
+    else if (pctIn < 40) position = "Lower Half of Range";
+    else position = "Middle of Range";
+  }
+
   let rangeNote = "";
-  if (putWall && callWall && callWall.strike > putWall.strike) {
-    const mid = (putWall.strike + callWall.strike) / 2;
+  if (support && resistance && resistance.strike > support.strike) {
+    const mid = (support.strike + resistance.strike) / 2;
     rangeNote =
       price > mid
         ? "Price is trading in the upper half of the range."
@@ -854,7 +862,6 @@ function computeStructure(data: OptionsData, levels: Levels) {
           : "Price is at the midpoint of the range.";
   }
 
-  // Trading context sentence
   const parts: string[] = [];
   if (magnet) {
     const d = distPct(magnet.strike)!;
@@ -868,11 +875,28 @@ function computeStructure(data: OptionsData, levels: Levels) {
   }
   const context = parts.join(" ") + (parts.length ? "." : "");
 
+  // Position reason
+  let positionReason = "";
+  if (position === "Upper Half of Range" || position === "Near Resistance") {
+    positionReason = `${data.ticker} is trading ${magnet && price > magnet.strike ? "above the Magnet and " : ""}closer to the Call Wall than the Put Wall.`;
+  } else if (position === "Lower Half of Range" || position === "Near Support") {
+    positionReason = `${data.ticker} is trading ${magnet && price < magnet.strike ? "below the Magnet and " : ""}closer to the Put Wall than the Call Wall.`;
+  } else if (position === "Middle of Range") {
+    positionReason = `${data.ticker} is roughly equidistant between Put Wall and Call Wall.`;
+  } else if (position === "At Resistance") {
+    positionReason = `${data.ticker} is testing resistance at ${fmt(resistance?.strike)}.`;
+  } else if (position === "At Support") {
+    positionReason = `${data.ticker} is testing support at ${fmt(support?.strike)}.`;
+  }
+
   return {
     nearestSupport,
     nearestResistance,
     magnet,
+    support,
+    resistance,
     position,
+    positionReason,
     rangeNote,
     context,
   };
