@@ -162,70 +162,74 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
   const maxCallOI = Math.max(0, ...pool.map((s) => s.callOI));
   const maxPutOI = Math.max(0, ...pool.map((s) => s.putOI));
 
+  // ----- Composite raw strength (for percentile ranking) -----
+  const maxDist = Math.max(1e-9, ...pool.map((s) => Math.abs(s.strike - data.price)));
+  const maxOI = Math.max(1, ...pool.map((s) => s.totalOI));
+  const maxVol = Math.max(1, ...pool.map((s) => s.callVol + s.putVol));
+  const maxGamma = Math.max(1e-9, ...pool.map((s) => s.combinedGammaScore));
+  const rawStrength = pool.map((s) => {
+    const oi_n = s.totalOI / maxOI;
+    const vol_n = (s.callVol + s.putVol) / maxVol;
+    const gamma_n = s.combinedGammaScore / maxGamma;
+    const dist_n = 1 - Math.min(1, Math.abs(s.strike - data.price) / maxDist);
+    return 0.5 * oi_n + 0.2 * vol_n + 0.2 * gamma_n + 0.1 * dist_n;
+  });
+  // Percentile-rank → 0..10; guarantees top of page sits near 10
+  const strengthPct = percentileRanks(rawStrength);
+  pool.forEach((r, i) => {
+    r.strength = +(strengthPct[i] * 10).toFixed(2);
+  });
+
   // Provisional top supports/resistances by strength (used as confluence input)
   const provSupports = below.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
   const provResistances = above.slice().sort((a, b) => b.strength - a.strength).slice(0, 5);
   const supportSet = new Set(provSupports.map((r) => r.strike));
   const resistanceSet = new Set(provResistances.map((r) => r.strike));
 
-  for (const r of pool) {
+  // ----- Raw confluence weights -----
+  const rawConf = pool.map((r) => {
     const reasons: string[] = [];
     const tags: string[] = [];
     let conf = 0;
-
     if (callWall && r.strike === callWall.strike) {
-      reasons.push("Call Wall");
-      tags.push("Call Wall");
-      conf += 2.2;
+      reasons.push("Call Wall"); tags.push("Call Wall"); conf += 2.4;
     }
     if (putWall && r.strike === putWall.strike) {
-      reasons.push("Put Wall");
-      tags.push("Put Wall");
-      conf += 2.2;
+      reasons.push("Put Wall"); tags.push("Put Wall"); conf += 2.4;
     }
     if (magnet && r.strike === magnet.strike) {
-      reasons.push("Magnet (largest total OI)");
-      tags.push("Magnet");
-      conf += 2.0;
+      reasons.push("Magnet (largest total OI)"); tags.push("Magnet"); conf += 2.0;
     }
     if (data.gammaAvailable && gammaWall && r.strike === gammaWall.strike) {
-      reasons.push("Top Gamma Level");
-      tags.push("High Gamma");
-      conf += 1.6;
+      reasons.push("Top Gamma Level"); tags.push("High Gamma"); conf += 1.6;
     }
     if (r.callOI > 0 && r.callOI === maxCallOI && !reasons.includes("Call Wall")) {
-      reasons.push("Largest Call OI");
-      conf += 0.6;
+      reasons.push("Largest Call OI"); conf += 0.6;
     }
     if (r.putOI > 0 && r.putOI === maxPutOI && !reasons.includes("Put Wall")) {
-      reasons.push("Largest Put OI");
-      conf += 0.6;
+      reasons.push("Largest Put OI"); conf += 0.6;
     }
-    if (supportSet.has(r.strike)) {
-      reasons.push("Top 5 Support");
-      conf += 0.8;
-    }
-    if (resistanceSet.has(r.strike)) {
-      reasons.push("Top 5 Resistance");
-      conf += 0.8;
-    }
-    if (r.totalOI > avgOI * 1.5) {
-      reasons.push("Above-avg OI");
-      conf += 0.5;
-    }
-    if (r.callVol + r.putVol > avgVol * 1.5) {
-      reasons.push("Above-avg Volume");
-      conf += 0.4;
-    }
+    if (supportSet.has(r.strike)) { reasons.push("Top 5 Support"); conf += 0.8; }
+    if (resistanceSet.has(r.strike)) { reasons.push("Top 5 Resistance"); conf += 0.8; }
+    if (r.totalOI > avgOI * 1.5) { reasons.push("Above-avg OI"); conf += 0.5; }
+    if (r.callVol + r.putVol > avgVol * 1.5) { reasons.push("Above-avg Volume"); conf += 0.4; }
     if (data.gammaAvailable && r.combinedGammaScore > avgGamma * 1.5) {
-      reasons.push("Above-avg Gamma");
-      conf += 0.4;
+      reasons.push("Above-avg Gamma"); conf += 0.4;
     }
-
     r.reasons = reasons;
     r.tags = tags;
-    r.confluence = Math.max(0, Math.min(10, conf));
-  }
+    return conf;
+  });
+  // Rescale confluence so the most "confluent" strike sits near 10, but keep
+  // a small absolute floor so a single tag still scores meaningfully.
+  const maxConf = Math.max(1e-9, ...rawConf);
+  const confPct = percentileRanks(rawConf);
+  pool.forEach((r, i) => {
+    const absolute = Math.min(1, rawConf[i] / maxConf); // 0..1 vs page max
+    // Blend percentile (spread) with absolute (preserves "near 10" feel for top)
+    const blended = 0.55 * confPct[i] + 0.45 * absolute;
+    r.confluence = +(Math.max(0, Math.min(1, blended)) * 10).toFixed(2);
+  });
 
   // Final ranking by confluence then strength
   const byConfStrength = (a: ScoredRow, b: ScoredRow) =>
