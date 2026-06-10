@@ -777,12 +777,16 @@ function KeyLevels({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-end justify-between">
-        <div>
+      <div className="flex items-end justify-between gap-4 flex-wrap">
+        <div className="space-y-1">
           <div className="font-mono text-xs uppercase tracking-wider text-muted-foreground">
             {data.ticker} · {data.expiration}
           </div>
-          <div className="font-mono text-4xl font-semibold">${fmt(data.price)}</div>
+          <div className="flex items-baseline gap-3">
+            <div className="font-mono text-4xl font-semibold">${fmt(data.price)}</div>
+            <SessionBadge session={data.session} />
+          </div>
+          <SessionDetails session={data.session} />
         </div>
         <button
           onClick={onSave}
@@ -792,6 +796,11 @@ function KeyLevels({
           {saving ? "Saving…" : "Save snapshot"}
         </button>
       </div>
+      {data.session.warning && (
+        <div className="rounded-md border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-300">
+          {data.session.warning}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <LevelCard
           label="Call Wall"
