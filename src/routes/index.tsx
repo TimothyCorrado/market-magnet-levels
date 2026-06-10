@@ -684,6 +684,7 @@ function LevelCard({
   tone,
   onDetail,
   fallback,
+  delta,
 }: {
   label: string;
   row: ScoredRow | null;
@@ -691,10 +692,19 @@ function LevelCard({
   tone: "bull" | "bear" | "magnet";
   onDetail?: () => void;
   fallback?: string;
+  delta?: number | null;
 }) {
   const toneClass =
     tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : "text-magnet";
   const bgClass = row ? scoreBg(Math.max(row.strength, row.confluence)) : "border-border bg-card";
+  const deltaTone =
+    delta == null
+      ? "text-muted-foreground"
+      : Math.abs(delta) < 0.005
+        ? "text-muted-foreground"
+        : delta > 0
+          ? "text-bull"
+          : "text-bear";
   return (
     <div className={`rounded-lg border p-3 ${bgClass}`}>
       <div className="flex items-center justify-between">
@@ -715,8 +725,13 @@ function LevelCard({
       </div>
       {row && (
         <>
-          <div className="mt-0.5 font-mono text-xs text-muted-foreground">
-            {pct(price, row.strike)}
+          <div className="mt-0.5 flex items-center justify-between font-mono text-xs">
+            <span className="text-muted-foreground">{pct(price, row.strike)}</span>
+            {delta != null && (
+              <span className={deltaTone} title="Change from prior snapshot (~yesterday)">
+                ({fmtDelta(delta)} from yesterday)
+              </span>
+            )}
           </div>
           <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-[10px]">
             <span className={`rounded px-1.5 py-0.5 ${scoreBadge(row.strength)}`}>
@@ -745,13 +760,21 @@ function KeyLevels({
   onSave,
   saving,
   onDetail,
+  snapshots,
 }: {
   data: OptionsData;
   levels: Levels;
   onSave: () => void;
   saving: boolean;
   onDetail: (kind: LevelKind, row: ScoredRow) => void;
+  snapshots: SnapRow[];
 }) {
+  const yesterday = useMemo(() => snapshotOlderThan(snapshots, 18), [snapshots]);
+  const dCall = diff(levels.callWall?.strike, yesterday?.call_wall);
+  const dPut = diff(levels.putWall?.strike, yesterday?.put_wall);
+  const dMag = diff(levels.magnet?.strike, yesterday?.oi_magnet);
+  const dGam = diff(levels.gammaWall?.strike, yesterday?.gamma_wall);
+
   return (
     <div className="space-y-3">
       <div className="flex items-end justify-between">
@@ -775,6 +798,7 @@ function KeyLevels({
           row={levels.callWall}
           price={data.price}
           tone="bear"
+          delta={dCall}
           onDetail={levels.callWall ? () => onDetail("call", levels.callWall!) : undefined}
         />
         <LevelCard
@@ -782,6 +806,7 @@ function KeyLevels({
           row={levels.putWall}
           price={data.price}
           tone="bull"
+          delta={dPut}
           onDetail={levels.putWall ? () => onDetail("put", levels.putWall!) : undefined}
         />
         <LevelCard
@@ -789,6 +814,7 @@ function KeyLevels({
           row={levels.magnet}
           price={data.price}
           tone="magnet"
+          delta={dMag}
           onDetail={levels.magnet ? () => onDetail("magnet", levels.magnet!) : undefined}
         />
         <LevelCard
@@ -797,6 +823,7 @@ function KeyLevels({
           price={data.price}
           tone="bear"
           fallback={data.gammaAvailable ? "—" : "N/A"}
+          delta={data.gammaAvailable ? dGam : null}
           onDetail={
             data.gammaAvailable && levels.gammaWall
               ? () => onDetail("gamma", levels.gammaWall!)
@@ -807,6 +834,7 @@ function KeyLevels({
     </div>
   );
 }
+
 
 
 type Position =
