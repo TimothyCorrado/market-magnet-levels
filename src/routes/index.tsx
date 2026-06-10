@@ -453,8 +453,12 @@ function Dashboard() {
               onSave={() => save.mutate()}
               saving={save.isPending}
               onDetail={(kind, row) => setDetail({ kind, row })}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
             />
+            <ExpectedRange data={data} levels={levels} />
             <MarketStructure data={data} levels={levels} />
+            <WallMigration data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
+            <HistoricalWallChart data={data} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
               <StrikeChart data={data} levels={levels} />
