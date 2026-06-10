@@ -64,24 +64,56 @@ class RateLimitError extends Error {
   }
 }
 
+// Yahoo session: cookie + crumb (cached in-memory per worker)
+let session: { cookie: string; crumb: string; ts: number } | null = null;
+const SESSION_TTL = 30 * 60_000;
+
+async function getSession(): Promise<{ cookie: string; crumb: string }> {
+  if (session && Date.now() - session.ts < SESSION_TTL) return session;
+  // Step 1: get cookie
+  const cRes = await fetch("https://fc.yahoo.com/", { headers: BROWSER_HEADERS });
+  const setCookie = cRes.headers.get("set-cookie") ?? "";
+  const cookie = setCookie.split(",").map((c) => c.split(";")[0].trim()).filter(Boolean).join("; ");
+  if (!cookie) throw new Error("Yahoo cookie missing");
+  // Step 2: get crumb
+  const crRes = await fetch("https://query2.finance.yahoo.com/v1/test/getcrumb", {
+    headers: { ...BROWSER_HEADERS, Cookie: cookie },
+  });
+  if (!crRes.ok) throw new Error(`Yahoo crumb HTTP ${crRes.status}`);
+  const crumb = (await crRes.text()).trim();
+  if (!crumb) throw new Error("Yahoo crumb empty");
+  session = { cookie, crumb, ts: Date.now() };
+  return session;
+}
+
 async function yfFetch(url: string): Promise<any> {
   let backoff = INITIAL_BACKOFF_MS;
   let lastErr: Error | null = null;
   for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
     try {
-      const res = await fetch(url, { headers: BROWSER_HEADERS });
+      const s = await getSession();
+      const sep = url.includes("?") ? "&" : "?";
+      const res = await fetch(`${url}${sep}crumb=${encodeURIComponent(s.crumb)}`, {
+        headers: { ...BROWSER_HEADERS, Cookie: s.cookie },
+      });
       if (res.status === 429) {
         lastErr = new RateLimitError();
+      } else if (res.status === 401 || res.status === 403) {
+        session = null; // force refresh
+        lastErr = new Error(`Yahoo HTTP ${res.status}`);
       } else if (!res.ok) {
         lastErr = new Error(`Yahoo HTTP ${res.status}`);
-        if (res.status < 500) throw lastErr; // don't retry 4xx other than 429
+        if (res.status < 500) throw lastErr;
       } else {
         return await res.json();
       }
     } catch (e: any) {
       lastErr = e instanceof Error ? e : new Error(String(e));
-      if (lastErr instanceof RateLimitError === false && !/HTTP 5/.test(lastErr.message) && !/fetch/i.test(lastErr.message)) {
-        // not retryable
+      if (
+        !(lastErr instanceof RateLimitError) &&
+        !/HTTP (5|401|403)/.test(lastErr.message) &&
+        !/fetch|cookie|crumb/i.test(lastErr.message)
+      ) {
         throw lastErr;
       }
     }
