@@ -678,8 +678,9 @@ function LevelCard({
 }) {
   const toneClass =
     tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : "text-magnet";
+  const bgClass = row ? scoreBg(Math.max(row.strength, row.confluence)) : "border-border bg-card";
   return (
-    <div className="rounded-lg border border-border bg-card p-3">
+    <div className={`rounded-lg border p-3 ${bgClass}`}>
       <div className="flex items-center justify-between">
         <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
           {label}
@@ -699,16 +700,22 @@ function LevelCard({
       {row && (
         <>
           <div className="mt-0.5 font-mono text-xs text-muted-foreground">
-            {pct(price, row.strike)} · Strength {row.strength.toFixed(1)}/10
+            {pct(price, row.strike)}
           </div>
-          {row.tags.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {row.tags.map((t) => (
-                <span key={t} className="rounded bg-magnet/15 px-1.5 py-0.5 text-[9px] text-magnet">
-                  {t}
-                </span>
+          <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-[10px]">
+            <span className={`rounded px-1.5 py-0.5 ${scoreBadge(row.strength)}`}>
+              S {row.strength.toFixed(1)}
+            </span>
+            <span className={`rounded px-1.5 py-0.5 ${scoreBadge(row.confluence)}`}>
+              C {row.confluence.toFixed(1)}
+            </span>
+          </div>
+          {row.reasons.length > 0 && (
+            <ul className="mt-1.5 space-y-0.5 font-mono text-[10px] text-muted-foreground">
+              {row.reasons.slice(0, 3).map((r) => (
+                <li key={r}>✓ {r}</li>
               ))}
-            </div>
+            </ul>
           )}
         </>
       )}
