@@ -145,9 +145,48 @@ function buildOptionsData(
 ): OptionsData {
   const result = first?.optionChain?.result?.[0];
   if (!result) throw new Error("No data for ticker");
-  const price: number =
-    result.quote?.regularMarketPrice ?? result.quote?.postMarketPrice ?? 0;
-  const expUnix: number[] = result.expirationDates ?? [];
+  const quote = result.quote ?? {};
+  const regularPrice: number = quote.regularMarketPrice ?? 0;
+  const preMarketPrice: number | null =
+    typeof quote.preMarketPrice === "number" ? quote.preMarketPrice : null;
+  const postMarketPrice: number | null =
+    typeof quote.postMarketPrice === "number" ? quote.postMarketPrice : null;
+  const rawState: string = quote.marketState ?? "CLOSED";
+  let state: SessionInfo["state"] = "CLOSED";
+  if (rawState === "PRE" || rawState === "PREPRE") state = "PRE";
+  else if (rawState === "REGULAR") state = "REGULAR";
+  else if (rawState === "POST" || rawState === "POSTPOST") state = "POST";
+
+  let price = regularPrice;
+  let source: SessionInfo["source"] = "Regular Session";
+  let warning: string | null = null;
+  if (state === "PRE") {
+    if (preMarketPrice) {
+      price = preMarketPrice;
+      source = "Premarket";
+    } else {
+      source = "Previous Close";
+      warning = "Using previous close because live premarket data is unavailable.";
+    }
+  } else if (state === "POST") {
+    if (postMarketPrice) {
+      price = postMarketPrice;
+      source = "After Hours";
+    } else {
+      source = "Previous Close";
+      warning = "Using previous close because live extended-hours data is unavailable.";
+    }
+  } else if (state === "CLOSED") {
+    source = "Previous Close";
+  }
+  const extPrice = source === "Premarket" ? preMarketPrice : source === "After Hours" ? postMarketPrice : null;
+  const extendedChange = extPrice != null && regularPrice ? extPrice - regularPrice : null;
+  const extendedChangePct =
+    extendedChange != null && regularPrice ? (extendedChange / regularPrice) * 100 : null;
+  const session: SessionInfo = {
+    state, source, regularPrice, preMarketPrice, postMarketPrice,
+    extendedChange, extendedChangePct, warning,
+  };
   const expirations = expUnix.map((u) => ({
     unix: u,
     date: new Date(u * 1000).toISOString().slice(0, 10),
