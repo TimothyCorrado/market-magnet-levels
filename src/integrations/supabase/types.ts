@@ -14,6 +14,24 @@ export type Database = {
   }
   public: {
     Tables: {
+      options_cache: {
+        Row: {
+          cache_key: string
+          data: Json
+          updated_at: string
+        }
+        Insert: {
+          cache_key: string
+          data: Json
+          updated_at?: string
+        }
+        Update: {
+          cache_key?: string
+          data?: Json
+          updated_at?: string
+        }
+        Relationships: []
+      }
       snapshots: {
         Row: {
           call_wall: number | null
