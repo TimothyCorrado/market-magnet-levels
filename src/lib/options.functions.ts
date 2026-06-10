@@ -267,6 +267,7 @@ function buildOptionsData(
   return {
     ticker,
     price,
+    session,
     expiration: new Date(chosenUnix * 1000).toISOString().slice(0, 10),
     expirations,
     strikes,
