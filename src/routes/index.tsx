@@ -94,6 +94,63 @@ function ageString(ms: number) {
   return `${s}s`;
 }
 
+function SessionBadge({ session }: { session: OptionsData["session"] }) {
+  const tone =
+    session.state === "REGULAR"
+      ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/40"
+      : session.state === "PRE"
+        ? "bg-sky-500/15 text-sky-300 border-sky-500/40"
+        : session.state === "POST"
+          ? "bg-violet-500/15 text-violet-300 border-violet-500/40"
+          : "bg-muted text-muted-foreground border-border";
+  const label =
+    session.state === "REGULAR"
+      ? "Regular Hours"
+      : session.state === "PRE"
+        ? "Premarket"
+        : session.state === "POST"
+          ? "After Hours"
+          : "Closed";
+  return (
+    <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${tone}`}>
+      {label}
+    </span>
+  );
+}
+
+function SessionDetails({ session }: { session: OptionsData["session"] }) {
+  const { regularPrice, preMarketPrice, postMarketPrice, extendedChange, extendedChangePct, source } = session;
+  const showExt = source === "Premarket" || source === "After Hours";
+  const extLabel = source === "Premarket" ? "Premarket" : "After Hours";
+  const extPrice = source === "Premarket" ? preMarketPrice : postMarketPrice;
+  const changeTone =
+    extendedChange == null ? "" : extendedChange >= 0 ? "text-bull" : "text-bear";
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-muted-foreground">
+      <span>
+        Regular Close: <span className="text-foreground">${fmt(regularPrice)}</span>
+      </span>
+      {showExt && extPrice != null && (
+        <>
+          <span>
+            {extLabel}: <span className="text-foreground">${fmt(extPrice)}</span>
+          </span>
+          {extendedChange != null && (
+            <span className={changeTone}>
+              {extendedChange >= 0 ? "+" : ""}
+              {extendedChange.toFixed(2)} ({extendedChangePct! >= 0 ? "+" : ""}
+              {extendedChangePct!.toFixed(2)}%)
+            </span>
+          )}
+        </>
+      )}
+      <span>
+        Price Source: <span className="text-foreground">{source}</span>
+      </span>
+    </div>
+  );
+}
+
 // Color coding by score (0-3 gray, 3-6 yellow, 6-8.5 orange, 8.5-10 bright)
 function scoreColor(score: number, side: "bull" | "bear" | "neutral" = "neutral") {
   if (score >= 8.5) {
