@@ -12,6 +12,16 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip as RTooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+  Legend,
+} from "recharts";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -443,8 +453,12 @@ function Dashboard() {
               onSave={() => save.mutate()}
               saving={save.isPending}
               onDetail={(kind, row) => setDetail({ kind, row })}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
             />
+            <ExpectedRange data={data} levels={levels} />
             <MarketStructure data={data} levels={levels} />
+            <WallMigration data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
+            <HistoricalWallChart data={data} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
               <StrikeChart data={data} levels={levels} />
@@ -670,6 +684,7 @@ function LevelCard({
   tone,
   onDetail,
   fallback,
+  delta,
 }: {
   label: string;
   row: ScoredRow | null;
@@ -677,10 +692,19 @@ function LevelCard({
   tone: "bull" | "bear" | "magnet";
   onDetail?: () => void;
   fallback?: string;
+  delta?: number | null;
 }) {
   const toneClass =
     tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : "text-magnet";
   const bgClass = row ? scoreBg(Math.max(row.strength, row.confluence)) : "border-border bg-card";
+  const deltaTone =
+    delta == null
+      ? "text-muted-foreground"
+      : Math.abs(delta) < 0.005
+        ? "text-muted-foreground"
+        : delta > 0
+          ? "text-bull"
+          : "text-bear";
   return (
     <div className={`rounded-lg border p-3 ${bgClass}`}>
       <div className="flex items-center justify-between">
@@ -701,8 +725,13 @@ function LevelCard({
       </div>
       {row && (
         <>
-          <div className="mt-0.5 font-mono text-xs text-muted-foreground">
-            {pct(price, row.strike)}
+          <div className="mt-0.5 flex items-center justify-between font-mono text-xs">
+            <span className="text-muted-foreground">{pct(price, row.strike)}</span>
+            {delta != null && (
+              <span className={deltaTone} title="Change from prior snapshot (~yesterday)">
+                ({fmtDelta(delta)} from yesterday)
+              </span>
+            )}
           </div>
           <div className="mt-1.5 flex flex-wrap gap-1.5 font-mono text-[10px]">
             <span className={`rounded px-1.5 py-0.5 ${scoreBadge(row.strength)}`}>
@@ -731,13 +760,21 @@ function KeyLevels({
   onSave,
   saving,
   onDetail,
+  snapshots,
 }: {
   data: OptionsData;
   levels: Levels;
   onSave: () => void;
   saving: boolean;
   onDetail: (kind: LevelKind, row: ScoredRow) => void;
+  snapshots: SnapRow[];
 }) {
+  const yesterday = useMemo(() => snapshotOlderThan(snapshots, 18), [snapshots]);
+  const dCall = diff(levels.callWall?.strike, yesterday?.call_wall);
+  const dPut = diff(levels.putWall?.strike, yesterday?.put_wall);
+  const dMag = diff(levels.magnet?.strike, yesterday?.oi_magnet);
+  const dGam = diff(levels.gammaWall?.strike, yesterday?.gamma_wall);
+
   return (
     <div className="space-y-3">
       <div className="flex items-end justify-between">
@@ -761,6 +798,7 @@ function KeyLevels({
           row={levels.callWall}
           price={data.price}
           tone="bear"
+          delta={dCall}
           onDetail={levels.callWall ? () => onDetail("call", levels.callWall!) : undefined}
         />
         <LevelCard
@@ -768,6 +806,7 @@ function KeyLevels({
           row={levels.putWall}
           price={data.price}
           tone="bull"
+          delta={dPut}
           onDetail={levels.putWall ? () => onDetail("put", levels.putWall!) : undefined}
         />
         <LevelCard
@@ -775,6 +814,7 @@ function KeyLevels({
           row={levels.magnet}
           price={data.price}
           tone="magnet"
+          delta={dMag}
           onDetail={levels.magnet ? () => onDetail("magnet", levels.magnet!) : undefined}
         />
         <LevelCard
@@ -783,6 +823,7 @@ function KeyLevels({
           price={data.price}
           tone="bear"
           fallback={data.gammaAvailable ? "—" : "N/A"}
+          delta={data.gammaAvailable ? dGam : null}
           onDetail={
             data.gammaAvailable && levels.gammaWall
               ? () => onDetail("gamma", levels.gammaWall!)
@@ -795,13 +836,15 @@ function KeyLevels({
 }
 
 
+
 type Position =
-  | "Above Magnet"
-  | "Below Magnet"
-  | "At Magnet"
-  | "At Resistance"
   | "At Support"
-  | "Between Support and Resistance"
+  | "Near Support"
+  | "Lower Half of Range"
+  | "Middle of Range"
+  | "Upper Half of Range"
+  | "Near Resistance"
+  | "At Resistance"
   | "Unknown";
 
 function computeStructure(data: OptionsData, levels: Levels) {
@@ -819,23 +862,30 @@ function computeStructure(data: OptionsData, levels: Levels) {
   const absPct = (s: number | null | undefined) =>
     s == null ? null : Math.abs(((s - price) / price) * 100);
 
-  // Position classification — "At" if within 0.15% of a level
-  const AT = 0.15;
-  let position: Position = "Unknown";
-  const atRes = nearestResistance && absPct(nearestResistance.strike)! < AT;
-  const atSup = nearestSupport && absPct(nearestSupport.strike)! < AT;
-  const atMagnet = magnet && absPct(magnet.strike)! < AT;
-  if (atRes) position = "At Resistance";
-  else if (atSup) position = "At Support";
-  else if (atMagnet) position = "At Magnet";
-  else if (magnet && price > magnet.strike) position = "Above Magnet";
-  else if (magnet && price < magnet.strike) position = "Below Magnet";
-  else if (nearestSupport && nearestResistance) position = "Between Support and Resistance";
+  // Use major walls when present, else nearest strikes, for range/position math
+  const support = putWall ?? nearestSupport;
+  const resistance = callWall ?? nearestResistance;
 
-  // Range location (upper/lower half between put & call wall)
+  // Position classification (7 buckets). AT < 0.15%, NEAR < 0.4%.
+  const AT = 0.15;
+  const NEAR = 0.4;
+  let position: Position = "Unknown";
+  const dRes = absPct(resistance?.strike);
+  const dSup = absPct(support?.strike);
+  if (dRes != null && dRes < AT) position = "At Resistance";
+  else if (dSup != null && dSup < AT) position = "At Support";
+  else if (dRes != null && dRes < NEAR) position = "Near Resistance";
+  else if (dSup != null && dSup < NEAR) position = "Near Support";
+  else if (support && resistance && resistance.strike > support.strike) {
+    const pctIn = ((price - support.strike) / (resistance.strike - support.strike)) * 100;
+    if (pctIn > 60) position = "Upper Half of Range";
+    else if (pctIn < 40) position = "Lower Half of Range";
+    else position = "Middle of Range";
+  }
+
   let rangeNote = "";
-  if (putWall && callWall && callWall.strike > putWall.strike) {
-    const mid = (putWall.strike + callWall.strike) / 2;
+  if (support && resistance && resistance.strike > support.strike) {
+    const mid = (support.strike + resistance.strike) / 2;
     rangeNote =
       price > mid
         ? "Price is trading in the upper half of the range."
@@ -844,7 +894,6 @@ function computeStructure(data: OptionsData, levels: Levels) {
           : "Price is at the midpoint of the range.";
   }
 
-  // Trading context sentence
   const parts: string[] = [];
   if (magnet) {
     const d = distPct(magnet.strike)!;
@@ -858,11 +907,28 @@ function computeStructure(data: OptionsData, levels: Levels) {
   }
   const context = parts.join(" ") + (parts.length ? "." : "");
 
+  // Position reason
+  let positionReason = "";
+  if (position === "Upper Half of Range" || position === "Near Resistance") {
+    positionReason = `${data.ticker} is trading ${magnet && price > magnet.strike ? "above the Magnet and " : ""}closer to the Call Wall than the Put Wall.`;
+  } else if (position === "Lower Half of Range" || position === "Near Support") {
+    positionReason = `${data.ticker} is trading ${magnet && price < magnet.strike ? "below the Magnet and " : ""}closer to the Put Wall than the Call Wall.`;
+  } else if (position === "Middle of Range") {
+    positionReason = `${data.ticker} is roughly equidistant between Put Wall and Call Wall.`;
+  } else if (position === "At Resistance") {
+    positionReason = `${data.ticker} is testing resistance at ${fmt(resistance?.strike)}.`;
+  } else if (position === "At Support") {
+    positionReason = `${data.ticker} is testing support at ${fmt(support?.strike)}.`;
+  }
+
   return {
     nearestSupport,
     nearestResistance,
     magnet,
+    support,
+    resistance,
     position,
+    positionReason,
     rangeNote,
     context,
   };
@@ -874,14 +940,14 @@ function MarketStructure({ data, levels }: { data: OptionsData; levels: Levels }
     k == null ? "—" : `${((k - data.price) / data.price) * 100 >= 0 ? "+" : ""}${(((k - data.price) / data.price) * 100).toFixed(2)}%`;
 
   const posTone =
-    s.position === "At Resistance"
+    s.position === "At Resistance" || s.position === "Near Resistance"
       ? "text-bear"
-      : s.position === "At Support"
+      : s.position === "At Support" || s.position === "Near Support"
         ? "text-bull"
-        : s.position === "Above Magnet"
-          ? "text-bull"
-          : s.position === "Below Magnet"
-            ? "text-bear"
+        : s.position === "Upper Half of Range"
+          ? "text-bear"
+          : s.position === "Lower Half of Range"
+            ? "text-bull"
             : "text-magnet";
 
   const Cell = ({ label, strike, tone }: { label: string; strike: number | null | undefined; tone: string }) => (
@@ -912,20 +978,17 @@ function MarketStructure({ data, levels }: { data: OptionsData; levels: Levels }
       </div>
       <div className="mt-3 rounded-md border border-border bg-secondary/20 p-2.5 font-mono text-xs leading-relaxed">
         <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          Market Position
+        </div>
+        <p className="mt-1 text-foreground">
+          <span className={`font-semibold ${posTone}`}>{s.position}</span>
+          {s.positionReason && <span className="text-muted-foreground"> — {s.positionReason}</span>}
+        </p>
+        <div className="mt-2 text-[10px] uppercase tracking-wider text-muted-foreground">
           Trading Context
         </div>
         <p className="mt-1 text-foreground">{s.context || "Not enough data for context."}</p>
         {s.rangeNote && <p className="mt-1 text-muted-foreground">{s.rangeNote}</p>}
-        {s.nearestResistance && (
-          <p className="mt-1 text-muted-foreground">
-            Nearest resistance is {fmt(s.nearestResistance.strike)}.
-          </p>
-        )}
-        {s.nearestSupport && (
-          <p className="text-muted-foreground">
-            Nearest support is {fmt(s.nearestSupport.strike)}.
-          </p>
-        )}
       </div>
     </div>
   );
@@ -1273,3 +1336,316 @@ function Snapshots({ rows }: { rows: any[] }) {
     </div>
   );
 }
+
+// ─────────────────────────── Wall migration helpers ───────────────────────────
+
+type SnapRow = {
+  id: string;
+  created_at: string;
+  expiration: string;
+  current_price: number;
+  call_wall: number | null;
+  put_wall: number | null;
+  oi_magnet: number | null;
+  gamma_wall: number | null;
+};
+
+type LevelKey = "call_wall" | "put_wall" | "oi_magnet" | "gamma_wall";
+
+function snapshotOlderThan(rows: SnapRow[], hours: number): SnapRow | null {
+  const cutoff = Date.now() - hours * 3600_000;
+  return rows.find((r) => new Date(r.created_at).getTime() <= cutoff) ?? null;
+}
+function diff(curr: number | null | undefined, prev: number | null | undefined) {
+  if (curr == null || prev == null || !isFinite(curr) || !isFinite(prev)) return null;
+  return +(curr - prev).toFixed(2);
+}
+function fmtDelta(d: number | null, suffix = "") {
+  if (d == null) return "";
+  if (Math.abs(d) < 0.005) return `flat${suffix ? ` ${suffix}` : ""}`;
+  const sign = d > 0 ? "+" : "";
+  return `${sign}${d.toFixed(d % 1 === 0 ? 0 : 1)}${suffix ? ` ${suffix}` : ""}`;
+}
+function trendLabel(d: number | null): "Rising" | "Falling" | "Flat" | "Unknown" {
+  if (d == null) return "Unknown";
+  if (Math.abs(d) < 0.5) return "Flat";
+  return d > 0 ? "Rising" : "Falling";
+}
+function trendTone(t: ReturnType<typeof trendLabel>) {
+  return t === "Rising" ? "text-bull" : t === "Falling" ? "text-bear" : "text-muted-foreground";
+}
+
+// Build current snapshot-like object from live levels for diffing
+function liveSnapshot(data: OptionsData, levels: Levels): SnapRow {
+  return {
+    id: "live",
+    created_at: new Date().toISOString(),
+    expiration: data.expiration,
+    current_price: data.price,
+    call_wall: levels.callWall?.strike ?? null,
+    put_wall: levels.putWall?.strike ?? null,
+    oi_magnet: levels.magnet?.strike ?? null,
+    gamma_wall: levels.gammaWall?.strike ?? null,
+  };
+}
+
+// ─────────────────────────── Expected Trading Range ───────────────────────────
+
+function ExpectedRange({ data, levels }: { data: OptionsData; levels: Levels }) {
+  const support = levels.putWall ?? levels.supports[0] ?? null;
+  const resistance = levels.callWall ?? levels.resistances[0] ?? null;
+  if (!support || !resistance || resistance.strike <= support.strike) {
+    return (
+      <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+        Expected Trading Range — not enough data (need both a Put Wall and Call Wall).
+      </div>
+    );
+  }
+  const width = resistance.strike - support.strike;
+  const pos = ((data.price - support.strike) / width) * 100;
+  const clamped = Math.max(0, Math.min(100, pos));
+  const distToSup = data.price - support.strike;
+  const distToRes = resistance.strike - data.price;
+  const summary =
+    pos < 50
+      ? `${data.ticker} is trading ${clamped.toFixed(0)}% through the expected range and is closer to support than resistance.`
+      : `${data.ticker} is trading ${clamped.toFixed(0)}% through the expected range and is closer to resistance than support.`;
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Expected Trading Range</h2>
+        <span className="rounded-md border border-border bg-secondary px-2 py-0.5 font-mono text-xs">
+          {clamped.toFixed(0)}% in range
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Lower (Support)</div>
+          <div className="mt-0.5 text-base font-semibold text-bull">${fmt(support.strike)}</div>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Upper (Resistance)</div>
+          <div className="mt-0.5 text-base font-semibold text-bear">${fmt(resistance.strike)}</div>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Range Width</div>
+          <div className="mt-0.5 text-base font-semibold">{fmt(width)} pts</div>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Position</div>
+          <div className="mt-0.5 text-base font-semibold text-magnet">{clamped.toFixed(0)}%</div>
+        </div>
+      </div>
+
+      <div className="mt-4 px-1">
+        <div className="relative h-3 rounded-full bg-secondary">
+          <div className="absolute left-0 top-0 h-3 w-1 rounded-l-full bg-bull" />
+          <div className="absolute right-0 top-0 h-3 w-1 rounded-r-full bg-bear" />
+          <div
+            className="absolute -top-1 h-5 w-5 -translate-x-1/2 rounded-full border-2 border-background bg-primary shadow"
+            style={{ left: `${clamped}%` }}
+            title={`Price ${fmt(data.price)} · ${clamped.toFixed(0)}% in range`}
+          />
+        </div>
+        <div className="mt-1 flex justify-between font-mono text-[10px] text-muted-foreground">
+          <span>${fmt(support.strike)}</span>
+          <span className="text-primary">${fmt(data.price)}</span>
+          <span>${fmt(resistance.strike)}</span>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2 font-mono text-xs">
+        <div className="rounded-md border border-border bg-secondary/20 p-2">
+          <span className="text-muted-foreground">Distance to Support: </span>
+          <span className="text-bull">{fmt(distToSup)} pts</span>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/20 p-2">
+          <span className="text-muted-foreground">Distance to Resistance: </span>
+          <span className="text-bear">{fmt(distToRes)} pts</span>
+        </div>
+      </div>
+
+      <p className="mt-3 font-mono text-xs text-foreground">{summary}</p>
+    </div>
+  );
+}
+
+// ─────────────────────────── Wall Migration ───────────────────────────
+
+function WallMigration({
+  data,
+  levels,
+  snapshots,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  snapshots: SnapRow[];
+}) {
+  const live = useMemo(() => liveSnapshot(data, levels), [data, levels]);
+  const yesterday = useMemo(() => snapshotOlderThan(snapshots, 18), [snapshots]); // ≥18h old
+  const lastWeek = useMemo(() => snapshotOlderThan(snapshots, 24 * 5), [snapshots]); // ≥5 days
+  const lastMonth = useMemo(() => snapshotOlderThan(snapshots, 24 * 25), [snapshots]);
+
+  const Row = ({ label, levelKey }: { label: string; levelKey: LevelKey }) => {
+    const curr = live[levelKey];
+    const dY = diff(curr, yesterday?.[levelKey]);
+    const dW = diff(curr, lastWeek?.[levelKey]);
+    const dM = diff(curr, lastMonth?.[levelKey]);
+    const tone = trendTone(trendLabel(dW));
+    return (
+      <tr className="border-t border-border/50">
+        <td className="py-1.5 font-semibold">{label}</td>
+        <td className="py-1.5 text-right">{curr != null ? `$${fmt(curr)}` : "—"}</td>
+        <td className={`py-1.5 text-right ${dY != null ? trendTone(trendLabel(dY)) : "text-muted-foreground"}`}>
+          {fmtDelta(dY) || "—"}
+        </td>
+        <td className={`py-1.5 text-right ${tone}`}>{fmtDelta(dW) || "—"}</td>
+        <td className={`py-1.5 text-right ${dM != null ? trendTone(trendLabel(dM)) : "text-muted-foreground"}`}>
+          {fmtDelta(dM) || "—"}
+        </td>
+      </tr>
+    );
+  };
+
+  // Positioning summary
+  const supportTrend = trendLabel(diff(live.put_wall, lastWeek?.put_wall));
+  const resistanceTrend = trendLabel(diff(live.call_wall, lastWeek?.call_wall));
+  const oldPut = lastWeek?.put_wall, oldCall = lastWeek?.call_wall;
+  const bias =
+    supportTrend === "Rising" && resistanceTrend === "Rising"
+      ? "bullish positioning is increasing"
+      : supportTrend === "Falling" && resistanceTrend === "Falling"
+        ? "bearish positioning is increasing"
+        : supportTrend === "Rising" || resistanceTrend === "Rising"
+          ? "positioning is mildly bullish"
+          : supportTrend === "Falling" || resistanceTrend === "Falling"
+            ? "positioning is mildly bearish"
+            : "positioning is stable";
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Wall Migration</h2>
+        <div className="flex gap-2 font-mono text-[10px]">
+          <span className={trendTone(supportTrend)}>Support {supportTrend}</span>
+          <span className="text-muted-foreground">·</span>
+          <span className={trendTone(resistanceTrend)}>Resistance {resistanceTrend}</span>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full font-mono text-xs">
+          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            <tr>
+              <th className="text-left">Level</th>
+              <th className="text-right">Current</th>
+              <th className="text-right">vs Yesterday</th>
+              <th className="text-right">vs 5 sessions</th>
+              <th className="text-right">vs 25 sessions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <Row label="Put Wall" levelKey="put_wall" />
+            <Row label="Call Wall" levelKey="call_wall" />
+            <Row label="Magnet" levelKey="oi_magnet" />
+            <Row label="Gamma Wall" levelKey="gamma_wall" />
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-3 rounded-md border border-border bg-secondary/20 p-2.5 font-mono text-xs leading-relaxed">
+        {oldPut != null && live.put_wall != null && (
+          <p>Support has {supportTrend.toLowerCase()} from {fmt(oldPut)} to {fmt(live.put_wall)} over the past week.</p>
+        )}
+        {oldCall != null && live.call_wall != null && (
+          <p>Resistance has {resistanceTrend.toLowerCase()} from {fmt(oldCall)} to {fmt(live.call_wall)}.</p>
+        )}
+        {live.put_wall != null && live.call_wall != null && (
+          <p>The expected trading range is now {fmt(live.put_wall)}–{fmt(live.call_wall)}.</p>
+        )}
+        <p className="mt-1 text-muted-foreground">This suggests {bias}.</p>
+        {snapshots.length === 0 && (
+          <p className="text-muted-foreground">
+            No historical snapshots yet — save one with "Save snapshot" to start tracking migration.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────── Historical Wall Chart ───────────────────────────
+
+function HistoricalWallChart({
+  data,
+  snapshots,
+}: {
+  data: OptionsData;
+  snapshots: SnapRow[];
+}) {
+  const [range, setRange] = useState<"7d" | "30d" | "90d">("30d");
+  const series = useMemo(() => {
+    const days = range === "7d" ? 7 : range === "30d" ? 30 : 90;
+    const cutoff = Date.now() - days * 86400_000;
+    return snapshots
+      .filter((r) => new Date(r.created_at).getTime() >= cutoff)
+      .slice()
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+      .map((r) => ({
+        t: new Date(r.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+        Price: r.current_price,
+        "Put Wall": r.put_wall,
+        "Call Wall": r.call_wall,
+        Magnet: r.oi_magnet,
+      }));
+  }, [snapshots, range]);
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Historical Walls — {data.ticker}</h2>
+        <div className="flex gap-1">
+          {(["7d", "30d", "90d"] as const).map((r) => (
+            <Chip key={r} active={range === r} onClick={() => setRange(r)}>
+              {r === "7d" ? "Last Week" : r === "30d" ? "Last Month" : "Last 3 Months"}
+            </Chip>
+          ))}
+        </div>
+      </div>
+      {series.length < 2 ? (
+        <div className="py-8 text-center font-mono text-xs text-muted-foreground">
+          Need at least 2 snapshots in this window to draw a trend. Save snapshots over time to build history.
+        </div>
+      ) : (
+        <div className="h-72 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={series} margin={{ top: 5, right: 12, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
+              <XAxis dataKey="t" stroke="var(--muted-foreground)" fontSize={10} />
+              <YAxis
+                stroke="var(--muted-foreground)"
+                fontSize={10}
+                domain={["auto", "auto"]}
+                tickFormatter={(v) => Number(v).toFixed(0)}
+              />
+              <RTooltip
+                contentStyle={{
+                  background: "var(--card)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 6,
+                  fontSize: 12,
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Line type="monotone" dataKey="Price" stroke="var(--primary)" dot={false} strokeWidth={2} />
+              <Line type="monotone" dataKey="Put Wall" stroke="var(--bull)" dot={false} strokeWidth={2} />
+              <Line type="monotone" dataKey="Call Wall" stroke="var(--bear)" dot={false} strokeWidth={2} />
+              <Line type="monotone" dataKey="Magnet" stroke="var(--magnet)" dot={false} strokeDasharray="4 4" strokeWidth={2} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
+  );
+}
+
