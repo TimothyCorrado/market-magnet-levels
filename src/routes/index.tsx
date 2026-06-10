@@ -1304,3 +1304,316 @@ function Snapshots({ rows }: { rows: any[] }) {
     </div>
   );
 }
+
+// ─────────────────────────── Wall migration helpers ───────────────────────────
+
+type SnapRow = {
+  id: string;
+  created_at: string;
+  expiration: string;
+  current_price: number;
+  call_wall: number | null;
+  put_wall: number | null;
+  oi_magnet: number | null;
+  gamma_wall: number | null;
+};
+
+type LevelKey = "call_wall" | "put_wall" | "oi_magnet" | "gamma_wall";
+
+function snapshotOlderThan(rows: SnapRow[], hours: number): SnapRow | null {
+  const cutoff = Date.now() - hours * 3600_000;
+  return rows.find((r) => new Date(r.created_at).getTime() <= cutoff) ?? null;
+}
+function diff(curr: number | null | undefined, prev: number | null | undefined) {
+  if (curr == null || prev == null || !isFinite(curr) || !isFinite(prev)) return null;
+  return +(curr - prev).toFixed(2);
+}
+function fmtDelta(d: number | null, suffix = "") {
+  if (d == null) return "";
+  if (Math.abs(d) < 0.005) return `flat${suffix ? ` ${suffix}` : ""}`;
+  const sign = d > 0 ? "+" : "";
+  return `${sign}${d.toFixed(d % 1 === 0 ? 0 : 1)}${suffix ? ` ${suffix}` : ""}`;
+}
+function trendLabel(d: number | null): "Rising" | "Falling" | "Flat" | "Unknown" {
+  if (d == null) return "Unknown";
+  if (Math.abs(d) < 0.5) return "Flat";
+  return d > 0 ? "Rising" : "Falling";
+}
+function trendTone(t: ReturnType<typeof trendLabel>) {
+  return t === "Rising" ? "text-bull" : t === "Falling" ? "text-bear" : "text-muted-foreground";
+}
+
+// Build current snapshot-like object from live levels for diffing
+function liveSnapshot(data: OptionsData, levels: Levels): SnapRow {
+  return {
+    id: "live",
+    created_at: new Date().toISOString(),
+    expiration: data.expiration,
+    current_price: data.price,
+    call_wall: levels.callWall?.strike ?? null,
+    put_wall: levels.putWall?.strike ?? null,
+    oi_magnet: levels.magnet?.strike ?? null,
+    gamma_wall: levels.gammaWall?.strike ?? null,
+  };
+}
+
+// ─────────────────────────── Expected Trading Range ───────────────────────────
+
+function ExpectedRange({ data, levels }: { data: OptionsData; levels: Levels }) {
+  const support = levels.putWall ?? levels.supports[0] ?? null;
+  const resistance = levels.callWall ?? levels.resistances[0] ?? null;
+  if (!support || !resistance || resistance.strike <= support.strike) {
+    return (
+      <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+        Expected Trading Range — not enough data (need both a Put Wall and Call Wall).
+      </div>
+    );
+  }
+  const width = resistance.strike - support.strike;
+  const pos = ((data.price - support.strike) / width) * 100;
+  const clamped = Math.max(0, Math.min(100, pos));
+  const distToSup = data.price - support.strike;
+  const distToRes = resistance.strike - data.price;
+  const summary =
+    pos < 50
+      ? `${data.ticker} is trading ${clamped.toFixed(0)}% through the expected range and is closer to support than resistance.`
+      : `${data.ticker} is trading ${clamped.toFixed(0)}% through the expected range and is closer to resistance than support.`;
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Expected Trading Range</h2>
+        <span className="rounded-md border border-border bg-secondary px-2 py-0.5 font-mono text-xs">
+          {clamped.toFixed(0)}% in range
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Lower (Support)</div>
+          <div className="mt-0.5 text-base font-semibold text-bull">${fmt(support.strike)}</div>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Upper (Resistance)</div>
+          <div className="mt-0.5 text-base font-semibold text-bear">${fmt(resistance.strike)}</div>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Range Width</div>
+          <div className="mt-0.5 text-base font-semibold">{fmt(width)} pts</div>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/30 p-2">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">Position</div>
+          <div className="mt-0.5 text-base font-semibold text-magnet">{clamped.toFixed(0)}%</div>
+        </div>
+      </div>
+
+      <div className="mt-4 px-1">
+        <div className="relative h-3 rounded-full bg-secondary">
+          <div className="absolute left-0 top-0 h-3 w-1 rounded-l-full bg-bull" />
+          <div className="absolute right-0 top-0 h-3 w-1 rounded-r-full bg-bear" />
+          <div
+            className="absolute -top-1 h-5 w-5 -translate-x-1/2 rounded-full border-2 border-background bg-primary shadow"
+            style={{ left: `${clamped}%` }}
+            title={`Price ${fmt(data.price)} · ${clamped.toFixed(0)}% in range`}
+          />
+        </div>
+        <div className="mt-1 flex justify-between font-mono text-[10px] text-muted-foreground">
+          <span>${fmt(support.strike)}</span>
+          <span className="text-primary">${fmt(data.price)}</span>
+          <span>${fmt(resistance.strike)}</span>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2 font-mono text-xs">
+        <div className="rounded-md border border-border bg-secondary/20 p-2">
+          <span className="text-muted-foreground">Distance to Support: </span>
+          <span className="text-bull">{fmt(distToSup)} pts</span>
+        </div>
+        <div className="rounded-md border border-border bg-secondary/20 p-2">
+          <span className="text-muted-foreground">Distance to Resistance: </span>
+          <span className="text-bear">{fmt(distToRes)} pts</span>
+        </div>
+      </div>
+
+      <p className="mt-3 font-mono text-xs text-foreground">{summary}</p>
+    </div>
+  );
+}
+
+// ─────────────────────────── Wall Migration ───────────────────────────
+
+function WallMigration({
+  data,
+  levels,
+  snapshots,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  snapshots: SnapRow[];
+}) {
+  const live = useMemo(() => liveSnapshot(data, levels), [data, levels]);
+  const yesterday = useMemo(() => snapshotOlderThan(snapshots, 18), [snapshots]); // ≥18h old
+  const lastWeek = useMemo(() => snapshotOlderThan(snapshots, 24 * 5), [snapshots]); // ≥5 days
+  const lastMonth = useMemo(() => snapshotOlderThan(snapshots, 24 * 25), [snapshots]);
+
+  const Row = ({ label, key }: { label: string; key: LevelKey }) => {
+    const curr = live[key];
+    const dY = diff(curr, yesterday?.[key]);
+    const dW = diff(curr, lastWeek?.[key]);
+    const dM = diff(curr, lastMonth?.[key]);
+    const tone = trendTone(trendLabel(dW));
+    return (
+      <tr className="border-t border-border/50">
+        <td className="py-1.5 font-semibold">{label}</td>
+        <td className="py-1.5 text-right">{curr != null ? `$${fmt(curr)}` : "—"}</td>
+        <td className={`py-1.5 text-right ${dY != null ? trendTone(trendLabel(dY)) : "text-muted-foreground"}`}>
+          {fmtDelta(dY) || "—"}
+        </td>
+        <td className={`py-1.5 text-right ${tone}`}>{fmtDelta(dW) || "—"}</td>
+        <td className={`py-1.5 text-right ${dM != null ? trendTone(trendLabel(dM)) : "text-muted-foreground"}`}>
+          {fmtDelta(dM) || "—"}
+        </td>
+      </tr>
+    );
+  };
+
+  // Positioning summary
+  const supportTrend = trendLabel(diff(live.put_wall, lastWeek?.put_wall));
+  const resistanceTrend = trendLabel(diff(live.call_wall, lastWeek?.call_wall));
+  const oldPut = lastWeek?.put_wall, oldCall = lastWeek?.call_wall;
+  const bias =
+    supportTrend === "Rising" && resistanceTrend === "Rising"
+      ? "bullish positioning is increasing"
+      : supportTrend === "Falling" && resistanceTrend === "Falling"
+        ? "bearish positioning is increasing"
+        : supportTrend === "Rising" || resistanceTrend === "Rising"
+          ? "positioning is mildly bullish"
+          : supportTrend === "Falling" || resistanceTrend === "Falling"
+            ? "positioning is mildly bearish"
+            : "positioning is stable";
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Wall Migration</h2>
+        <div className="flex gap-2 font-mono text-[10px]">
+          <span className={trendTone(supportTrend)}>Support {supportTrend}</span>
+          <span className="text-muted-foreground">·</span>
+          <span className={trendTone(resistanceTrend)}>Resistance {resistanceTrend}</span>
+        </div>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full font-mono text-xs">
+          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            <tr>
+              <th className="text-left">Level</th>
+              <th className="text-right">Current</th>
+              <th className="text-right">vs Yesterday</th>
+              <th className="text-right">vs 5 sessions</th>
+              <th className="text-right">vs 25 sessions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <Row label="Put Wall" key={"put_wall" as const} />
+            <Row label="Call Wall" key={"call_wall" as const} />
+            <Row label="Magnet" key={"oi_magnet" as const} />
+            <Row label="Gamma Wall" key={"gamma_wall" as const} />
+          </tbody>
+        </table>
+      </div>
+      <div className="mt-3 rounded-md border border-border bg-secondary/20 p-2.5 font-mono text-xs leading-relaxed">
+        {oldPut != null && live.put_wall != null && (
+          <p>Support has {supportTrend.toLowerCase()} from {fmt(oldPut)} to {fmt(live.put_wall)} over the past week.</p>
+        )}
+        {oldCall != null && live.call_wall != null && (
+          <p>Resistance has {resistanceTrend.toLowerCase()} from {fmt(oldCall)} to {fmt(live.call_wall)}.</p>
+        )}
+        {live.put_wall != null && live.call_wall != null && (
+          <p>The expected trading range is now {fmt(live.put_wall)}–{fmt(live.call_wall)}.</p>
+        )}
+        <p className="mt-1 text-muted-foreground">This suggests {bias}.</p>
+        {snapshots.length === 0 && (
+          <p className="text-muted-foreground">
+            No historical snapshots yet — save one with "Save snapshot" to start tracking migration.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────── Historical Wall Chart ───────────────────────────
+
+function HistoricalWallChart({
+  data,
+  snapshots,
+}: {
+  data: OptionsData;
+  snapshots: SnapRow[];
+}) {
+  const [range, setRange] = useState<"7d" | "30d" | "90d">("30d");
+  const series = useMemo(() => {
+    const days = range === "7d" ? 7 : range === "30d" ? 30 : 90;
+    const cutoff = Date.now() - days * 86400_000;
+    return snapshots
+      .filter((r) => new Date(r.created_at).getTime() >= cutoff)
+      .slice()
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+      .map((r) => ({
+        t: new Date(r.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+        Price: r.current_price,
+        "Put Wall": r.put_wall,
+        "Call Wall": r.call_wall,
+        Magnet: r.oi_magnet,
+      }));
+  }, [snapshots, range]);
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Historical Walls — {data.ticker}</h2>
+        <div className="flex gap-1">
+          {(["7d", "30d", "90d"] as const).map((r) => (
+            <Chip key={r} active={range === r} onClick={() => setRange(r)}>
+              {r === "7d" ? "Last Week" : r === "30d" ? "Last Month" : "Last 3 Months"}
+            </Chip>
+          ))}
+        </div>
+      </div>
+      {series.length < 2 ? (
+        <div className="py-8 text-center font-mono text-xs text-muted-foreground">
+          Need at least 2 snapshots in this window to draw a trend. Save snapshots over time to build history.
+        </div>
+      ) : (
+        <div className="h-72 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={series} margin={{ top: 5, right: 12, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" />
+              <XAxis dataKey="t" stroke="hsl(var(--muted-foreground))" fontSize={10} />
+              <YAxis
+                stroke="hsl(var(--muted-foreground))"
+                fontSize={10}
+                domain={["auto", "auto"]}
+                tickFormatter={(v) => Number(v).toFixed(0)}
+              />
+              <RTooltip
+                contentStyle={{
+                  background: "hsl(var(--card))",
+                  border: "1px solid hsl(var(--border))",
+                  borderRadius: 6,
+                  fontSize: 12,
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: 11 }} />
+              <Line type="monotone" dataKey="Price" stroke="hsl(var(--primary))" dot={false} strokeWidth={2} />
+              <Line type="monotone" dataKey="Put Wall" stroke="hsl(var(--bull))" dot={false} strokeWidth={2} />
+              <Line type="monotone" dataKey="Call Wall" stroke="hsl(var(--bear))" dot={false} strokeWidth={2} />
+              <Line type="monotone" dataKey="Magnet" stroke="hsl(var(--magnet))" dot={false} strokeDasharray="4 4" strokeWidth={2} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
+  );
+}
+
