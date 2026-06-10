@@ -1488,7 +1488,7 @@ function WallMigration({
   const lastWeek = useMemo(() => snapshotOlderThan(snapshots, 24 * 5), [snapshots]); // ≥5 days
   const lastMonth = useMemo(() => snapshotOlderThan(snapshots, 24 * 25), [snapshots]);
 
-  const Row = ({ label, key }: { label: string; levelKey: LevelKey }) => {
+  const Row = ({ label, levelKey }: { label: string; levelKey: LevelKey }) => {
     const curr = live[levelKey];
     const dY = diff(curr, yesterday?.[levelKey]);
     const dW = diff(curr, lastWeek?.[levelKey]);
