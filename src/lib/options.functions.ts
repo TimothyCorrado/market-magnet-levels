@@ -149,11 +149,9 @@ function buildOptionsData(
   const num = (v: any): number | null => (typeof v === "number" && isFinite(v) ? v : null);
   const regularPrice: number = num(quote.regularMarketPrice) ?? num(quote.regularMarketPreviousClose) ?? 0;
   const previousClose: number | null = num(quote.regularMarketPreviousClose);
-  const preMarketPrice: number | null =
-    typeof quote.preMarketPrice === "number" ? quote.preMarketPrice : null;
-  const postMarketPrice: number | null =
-    typeof quote.postMarketPrice === "number" ? quote.postMarketPrice : null;
-  const rawState: string = quote.marketState ?? "CLOSED";
+  const preMarketPrice: number | null = num(quote.preMarketPrice);
+  const postMarketPrice: number | null = num(quote.postMarketPrice);
+  const rawState: string = typeof quote.marketState === "string" ? quote.marketState : "CLOSED";
   let state: SessionInfo["state"] = "CLOSED";
   if (rawState === "PRE" || rawState === "PREPRE") state = "PRE";
   else if (rawState === "REGULAR") state = "REGULAR";
