@@ -1903,11 +1903,14 @@ function HistoricalIntelligence({ data, levels }: { data: OptionsData; levels: L
 
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-4">
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-baseline justify-between gap-2 flex-wrap">
         <h3 className="text-sm font-semibold">Historical Intelligence</h3>
-        <span className="text-xs text-muted-foreground">
-          {rows.length} snapshots · {withOut.length} with intraday outcomes
-        </span>
+        <div className="flex items-center gap-2">
+          <ConfidenceBadge n={rows.length} />
+          <span className="text-xs text-muted-foreground">
+            {rows.length} snapshots · {withOut.length} with intraday outcomes
+          </span>
+        </div>
       </div>
 
       {/* Most similar */}
