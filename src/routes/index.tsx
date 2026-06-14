@@ -505,6 +505,12 @@ function Dashboard() {
         {data && levels && (
           <>
             <DataStatus data={data} />
+            <AutoSnapshot
+              data={data}
+              levels={levels}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
+              onSaved={() => snapshots.refetch()}
+            />
             <KeyLevels
               data={data}
               levels={levels}
