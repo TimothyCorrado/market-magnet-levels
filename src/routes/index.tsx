@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
+import { fetchHistory, type HistSnap } from "@/lib/history.functions";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -518,6 +519,7 @@ function Dashboard() {
             <MarketStructure data={data} levels={levels} />
             <WallMigration data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <HistoricalWallChart data={data} snapshots={(snapshots.data ?? []) as SnapRow[]} />
+            <HistoricalIntelligence data={data} levels={levels} />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
               <StrikeChart data={data} levels={levels} />
@@ -1766,3 +1768,296 @@ function HistoricalWallChart({
   );
 }
 
+
+// ─────────────────────────── Historical Intelligence ───────────────────────────
+
+type Feats = {
+  m: number | null; // magnet % from price
+  c: number | null; // call wall %
+  p: number | null; // put wall %
+  g: number | null; // gamma wall %
+  w: number | null; // structure width %
+};
+
+function featsOf(s: {
+  price: number;
+  magnet: number | null;
+  call_wall: number | null;
+  put_wall: number | null;
+  gamma_wall: number | null;
+}): Feats {
+  const p = s.price;
+  const f = (v: number | null) => (v == null || !p ? null : ((v - p) / p) * 100);
+  return {
+    m: f(s.magnet),
+    c: f(s.call_wall),
+    p: f(s.put_wall),
+    g: f(s.gamma_wall),
+    w:
+      s.call_wall != null && s.put_wall != null && p
+        ? ((s.call_wall - s.put_wall) / p) * 100
+        : null,
+  };
+}
+
+function similarity(a: Feats, b: Feats): number {
+  const weights: Record<keyof Feats, number> = { m: 2, c: 1.2, p: 1.2, g: 1, w: 0.8 };
+  let total = 0;
+  let wsum = 0;
+  (Object.keys(weights) as (keyof Feats)[]).forEach((k) => {
+    const av = a[k], bv = b[k];
+    if (av == null || bv == null) return;
+    total += Math.abs(av - bv) * weights[k];
+    wsum += weights[k];
+  });
+  if (!wsum) return 0;
+  const weightedAvg = total / wsum; // in %
+  // 0% diff → 100, 2% diff → 0
+  return Math.max(0, Math.min(100, Math.round(100 - weightedAvg * 50)));
+}
+
+function matchTone(score: number) {
+  if (score >= 80) return "text-emerald-300";
+  if (score >= 60) return "text-yellow-300";
+  if (score >= 40) return "text-orange-300";
+  return "text-muted-foreground";
+}
+
+function avgOf(xs: (number | null | undefined)[]): number | null {
+  const v = xs.filter((x): x is number => typeof x === "number" && isFinite(x));
+  if (!v.length) return null;
+  return v.reduce((a, b) => a + b, 0) / v.length;
+}
+
+function HistoricalIntelligence({ data, levels }: { data: OptionsData; levels: Levels }) {
+  const fetchFn = useServerFn(fetchHistory);
+  const q = useQuery<HistSnap[]>({
+    queryKey: ["history", data.ticker],
+    queryFn: () => fetchFn({ data: { ticker: data.ticker } }) as Promise<HistSnap[]>,
+    staleTime: 5 * 60_000,
+  });
+  const rows = q.data ?? [];
+
+  const liveFeats = useMemo(
+    () =>
+      featsOf({
+        price: data.price,
+        magnet: levels.magnet?.strike ?? null,
+        call_wall: levels.callWall?.strike ?? null,
+        put_wall: levels.putWall?.strike ?? null,
+        gamma_wall: levels.gammaWall?.strike ?? null,
+      }),
+    [data, levels],
+  );
+
+  const ranked = useMemo(() => {
+    return rows
+      .map((r) => {
+        const f = featsOf({
+          price: r.current_price,
+          magnet: r.oi_magnet,
+          call_wall: r.call_wall,
+          put_wall: r.put_wall,
+          gamma_wall: r.gamma_wall,
+        });
+        return { row: r, score: similarity(liveFeats, f) };
+      })
+      .sort((a, b) => b.score - a.score);
+  }, [rows, liveFeats]);
+
+  const top5 = ranked.slice(0, 5);
+  const withOut = top5.filter((x) => x.row.outcome);
+
+  const n = withOut.length;
+  const touched = withOut.filter((x) => x.row.outcome!.touchedMagnet === true).length;
+  const up = withOut.filter((x) => x.row.outcome!.movedUpFirst === true).length;
+  const down = withOut.filter((x) => x.row.outcome!.movedUpFirst === false).length;
+  const probTouch = n ? Math.round((touched / n) * 100) : null;
+  const probUp = n ? Math.round((up / n) * 100) : null;
+  const probDown = n ? Math.round((down / n) * 100) : null;
+  const avgMove = avgOf(withOut.map((x) => x.row.outcome!.movePctToMagnet));
+  const avgAdverse = avgOf(withOut.map((x) => x.row.outcome!.adversePctBeforeTouch));
+
+  if (q.isLoading) {
+    return (
+      <div className="rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground">
+        Loading Historical Intelligence…
+      </div>
+    );
+  }
+
+  if (!rows.length) {
+    return (
+      <div className="rounded-lg border border-border bg-card p-4">
+        <h3 className="text-sm font-semibold mb-1">Historical Intelligence</h3>
+        <p className="text-sm text-muted-foreground">
+          No historical snapshots yet. Save snapshots over multiple days to train the
+          similarity engine — the more data you collect, the sharper the probability
+          assessment becomes.
+        </p>
+      </div>
+    );
+  }
+
+  const best = ranked[0];
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4 space-y-4">
+      <div className="flex items-baseline justify-between">
+        <h3 className="text-sm font-semibold">Historical Intelligence</h3>
+        <span className="text-xs text-muted-foreground">
+          {rows.length} snapshots · {withOut.length} with intraday outcomes
+        </span>
+      </div>
+
+      {/* Most similar */}
+      {best && (
+        <div className="rounded-md border border-border bg-background/40 p-3">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-xs uppercase tracking-wide text-muted-foreground">
+              Most Similar Historical Day
+            </span>
+            <span className={`text-lg font-bold ${matchTone(best.score)}`}>
+              {best.score}/100
+            </span>
+          </div>
+          <div className="text-sm">
+            <span className="font-medium">{best.row.date}</span>{" "}
+            <span className="text-muted-foreground">
+              · Price {fmt(best.row.current_price)} · Magnet {fmt(best.row.oi_magnet)} ·
+              PW {fmt(best.row.put_wall)} · CW {fmt(best.row.call_wall)}
+            </span>
+          </div>
+          {best.row.outcome && (
+            <div className="mt-1 text-xs text-muted-foreground">
+              Outcome: H {fmt(best.row.outcome.high)} / L {fmt(best.row.outcome.low)} /
+              Close {fmt(best.row.outcome.close)} ·{" "}
+              {best.row.outcome.touchedMagnet
+                ? "touched magnet"
+                : best.row.outcome.touchedMagnet === false
+                ? "did NOT touch magnet"
+                : "no intraday data"}
+              {best.row.outcome.movedUpFirst != null &&
+                ` · moved ${best.row.outcome.movedUpFirst ? "UP" : "DOWN"} first`}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Probability assessment */}
+      {n > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+          <ProbCell label="Magnet touch" value={probTouch} suffix="%" />
+          <ProbCell label="Up first" value={probUp} suffix="%" tone="bull" />
+          <ProbCell label="Down first" value={probDown} suffix="%" tone="bear" />
+          <ProbCell
+            label="Avg move → magnet"
+            value={avgMove == null ? null : +avgMove.toFixed(2)}
+            suffix="%"
+          />
+          <ProbCell
+            label="Avg adverse move"
+            value={avgAdverse == null ? null : +avgAdverse.toFixed(2)}
+            suffix="%"
+          />
+        </div>
+      )}
+
+      {/* Top 5 table */}
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead className="text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="text-left py-1.5 px-2">Match</th>
+              <th className="text-left py-1.5 px-2">Date</th>
+              <th className="text-right py-1.5 px-2">Price</th>
+              <th className="text-right py-1.5 px-2">Magnet</th>
+              <th className="text-right py-1.5 px-2">PW</th>
+              <th className="text-right py-1.5 px-2">CW</th>
+              <th className="text-right py-1.5 px-2">Dist→Magnet</th>
+              <th className="text-left py-1.5 px-2">Outcome</th>
+            </tr>
+          </thead>
+          <tbody>
+            {top5.map(({ row, score }) => {
+              const distPct =
+                row.oi_magnet != null && row.current_price
+                  ? ((row.oi_magnet - row.current_price) / row.current_price) * 100
+                  : null;
+              const o = row.outcome;
+              return (
+                <tr key={row.id} className="border-b border-border/40">
+                  <td className={`py-1.5 px-2 font-semibold ${matchTone(score)}`}>
+                    {score}
+                  </td>
+                  <td className="py-1.5 px-2">{row.date}</td>
+                  <td className="py-1.5 px-2 text-right">{fmt(row.current_price)}</td>
+                  <td className="py-1.5 px-2 text-right">{fmt(row.oi_magnet)}</td>
+                  <td className="py-1.5 px-2 text-right">{fmt(row.put_wall)}</td>
+                  <td className="py-1.5 px-2 text-right">{fmt(row.call_wall)}</td>
+                  <td className="py-1.5 px-2 text-right">
+                    {distPct == null
+                      ? "—"
+                      : `${distPct >= 0 ? "+" : ""}${distPct.toFixed(2)}%`}
+                  </td>
+                  <td className="py-1.5 px-2 text-muted-foreground">
+                    {!o ? (
+                      "—"
+                    ) : (
+                      <>
+                        H {fmt(o.high)} / L {fmt(o.low)} / C {fmt(o.close)}
+                        {" · "}
+                        {o.touchedMagnet
+                          ? "✓ touched"
+                          : o.touchedMagnet === false
+                          ? "✗ no touch"
+                          : "—"}
+                        {o.movedUpFirst != null && (
+                          <span className={o.movedUpFirst ? "text-bull" : "text-bear"}>
+                            {" · "}
+                            {o.movedUpFirst ? "↑ first" : "↓ first"}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        Similarity weights magnet, walls, and structure width (all measured as % from
+        price). Outcomes come from 5-minute intraday bars (last ~60 days). The engine
+        improves automatically as more snapshots are saved.
+      </p>
+    </div>
+  );
+}
+
+function ProbCell({
+  label,
+  value,
+  suffix = "",
+  tone,
+}: {
+  label: string;
+  value: number | null;
+  suffix?: string;
+  tone?: "bull" | "bear";
+}) {
+  const cls =
+    tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : "text-foreground";
+  return (
+    <div className="rounded-md border border-border bg-background/40 p-2">
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+        {label}
+      </div>
+      <div className={`text-base font-semibold ${cls}`}>
+        {value == null ? "—" : `${value}${suffix}`}
+      </div>
+    </div>
+  );
+}
