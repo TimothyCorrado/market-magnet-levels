@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
+import { fetchHistory, type HistSnap } from "@/lib/history.functions";
 import { toast } from "sonner";
 import {
   Dialog,
