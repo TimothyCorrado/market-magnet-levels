@@ -34,40 +34,55 @@ export type Database = {
       }
       snapshots: {
         Row: {
+          bucket_ts: string | null
           call_wall: number | null
           created_at: string
           current_price: number
+          expected_move: number | null
           expiration: string
           gamma_magnet: number | null
           gamma_wall: number | null
           id: string
           oi_magnet: number | null
           put_wall: number | null
+          resistances: Json | null
+          supports: Json | null
           ticker: string
+          vwap: number | null
         }
         Insert: {
+          bucket_ts?: string | null
           call_wall?: number | null
           created_at?: string
           current_price: number
+          expected_move?: number | null
           expiration: string
           gamma_magnet?: number | null
           gamma_wall?: number | null
           id?: string
           oi_magnet?: number | null
           put_wall?: number | null
+          resistances?: Json | null
+          supports?: Json | null
           ticker: string
+          vwap?: number | null
         }
         Update: {
+          bucket_ts?: string | null
           call_wall?: number | null
           created_at?: string
           current_price?: number
+          expected_move?: number | null
           expiration?: string
           gamma_magnet?: number | null
           gamma_wall?: number | null
           id?: string
           oi_magnet?: number | null
           put_wall?: number | null
+          resistances?: Json | null
+          supports?: Json | null
           ticker?: string
+          vwap?: number | null
         }
         Relationships: []
       }

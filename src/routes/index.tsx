@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, type OptionsData, type StrikeRow } from "@/lib/options.functions";
@@ -505,6 +505,12 @@ function Dashboard() {
         {data && levels && (
           <>
             <DataStatus data={data} />
+            <AutoSnapshot
+              data={data}
+              levels={levels}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
+              onSaved={() => snapshots.refetch()}
+            />
             <KeyLevels
               data={data}
               levels={levels}
@@ -1903,11 +1909,14 @@ function HistoricalIntelligence({ data, levels }: { data: OptionsData; levels: L
 
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-4">
-      <div className="flex items-baseline justify-between">
+      <div className="flex items-baseline justify-between gap-2 flex-wrap">
         <h3 className="text-sm font-semibold">Historical Intelligence</h3>
-        <span className="text-xs text-muted-foreground">
-          {rows.length} snapshots · {withOut.length} with intraday outcomes
-        </span>
+        <div className="flex items-center gap-2">
+          <ConfidenceBadge n={rows.length} />
+          <span className="text-xs text-muted-foreground">
+            {rows.length} snapshots · {withOut.length} with intraday outcomes
+          </span>
+        </div>
       </div>
 
       {/* Most similar */}
@@ -2058,6 +2067,231 @@ function ProbCell({
       <div className={`text-base font-semibold ${cls}`}>
         {value == null ? "—" : `${value}${suffix}`}
       </div>
+    </div>
+  );
+}
+
+// ─────────────────────────── Auto Snapshot ───────────────────────────
+
+function ConfidenceBadge({ n }: { n: number }) {
+  const { label, tone } =
+    n >= 100
+      ? { label: "High confidence", tone: "bg-bull/15 text-bull border-bull/40" }
+      : n >= 20
+        ? {
+            label: "Medium confidence",
+            tone: "bg-[oklch(0.75_0.18_55)]/15 text-[oklch(0.75_0.18_55)] border-[oklch(0.75_0.18_55)]/40",
+          }
+        : { label: "Low confidence", tone: "bg-bear/15 text-bear border-bear/40" };
+  return (
+    <span
+      title={`${n} snapshots collected. <20 = low, 20-100 = medium, 100+ = high.`}
+      className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${tone}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+// Market hours: 8:30 AM CT – 3:00 PM CT, Mon-Fri
+function isRegularMarketCT(d: Date): boolean {
+  // Get parts in America/Chicago
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const parts = fmt.formatToParts(d);
+  const wd = parts.find((p) => p.type === "weekday")?.value ?? "";
+  const hh = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+  const mm = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+  if (["Sat", "Sun"].includes(wd)) return false;
+  const mins = hh * 60 + mm;
+  return mins >= 8 * 60 + 30 && mins < 15 * 60;
+}
+
+function nextBucket(now: number): number {
+  return Math.floor(now / (5 * 60_000)) * 5 * 60_000 + 5 * 60_000;
+}
+
+function AutoSnapshot({
+  data,
+  levels,
+  snapshots,
+  onSaved,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  snapshots: SnapRow[];
+  onSaved: () => void;
+}) {
+  const saveFn = useServerFn(saveSnapshot);
+
+  const [enabled, setEnabled] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("autoSnapshot") === "1";
+  });
+  const [now, setNow] = useState(() => Date.now());
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null);
+  const [savingNow, setSavingNow] = useState(false);
+  const lastBucketRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("autoSnapshot", enabled ? "1" : "0");
+    }
+  }, [enabled]);
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Expected move estimate (ATM straddle mid)
+  const expectedMove = useMemo(() => {
+    const atm = findAtmStrike(data);
+    return atm?.em ?? null;
+  }, [data]);
+
+  const supportsArr = useMemo(
+    () => levels.supports.map((s) => s.strike),
+    [levels.supports],
+  );
+  const resistancesArr = useMemo(
+    () => levels.resistances.map((s) => s.strike),
+    [levels.resistances],
+  );
+
+  // Auto-save loop
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    const tick = async () => {
+      if (cancelled) return;
+      const t = new Date();
+      if (!isRegularMarketCT(t)) return;
+      const bucket = Math.floor(t.getTime() / (5 * 60_000)) * 5 * 60_000;
+      if (lastBucketRef.current === bucket) return;
+      lastBucketRef.current = bucket;
+      try {
+        setSavingNow(true);
+        await saveFn({
+          data: {
+            ticker: data.ticker,
+            expiration: data.expiration,
+            current_price: data.price,
+            call_wall: levels.callWall?.strike ?? null,
+            put_wall: levels.putWall?.strike ?? null,
+            oi_magnet: levels.magnet?.strike ?? null,
+            gamma_wall: levels.gammaWall?.strike ?? null,
+            gamma_magnet: data.gammaMagnet,
+            expected_move: expectedMove,
+            supports: supportsArr,
+            resistances: resistancesArr,
+            vwap: null,
+          },
+        });
+        setLastSavedAt(Date.now());
+        onSaved();
+      } catch (e) {
+        // silent — try again next tick
+      } finally {
+        setSavingNow(false);
+      }
+    };
+    tick();
+    const id = setInterval(tick, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [enabled, data, levels, expectedMove, supportsArr, resistancesArr, saveFn, onSaved]);
+
+  // Stats
+  const totalToday = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const startMs = start.getTime();
+    return snapshots.filter(
+      (s) => s.ticker === undefined || true,
+    ).filter((s) => new Date(s.created_at).getTime() >= startMs).length;
+  }, [snapshots]);
+
+  const inMarket = isRegularMarketCT(new Date(now));
+  const nextMs = nextBucket(now);
+  const lastSnapMs = lastSavedAt ?? (snapshots[0] ? new Date(snapshots[0].created_at).getTime() : null);
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h3 className="text-sm font-semibold">Auto Snapshot</h3>
+          <span
+            className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
+              enabled
+                ? "border-bull/40 bg-bull/15 text-bull"
+                : "border-border bg-muted text-muted-foreground"
+            }`}
+          >
+            {enabled ? "Enabled" : "Disabled"}
+          </span>
+          {enabled && !inMarket && (
+            <span className="rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+              Outside market hours
+            </span>
+          )}
+          {savingNow && (
+            <span className="text-xs text-muted-foreground">Saving…</span>
+          )}
+        </div>
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Auto Snapshots</span>
+          <button
+            type="button"
+            onClick={() => setEnabled((v) => !v)}
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition ${
+              enabled ? "bg-primary" : "bg-muted"
+            }`}
+            aria-pressed={enabled}
+          >
+            <span
+              className={`inline-block h-5 w-5 transform rounded-full bg-background shadow transition ${
+                enabled ? "translate-x-5" : "translate-x-0.5"
+              }`}
+            />
+          </button>
+          <span className="font-mono text-xs">{enabled ? "ON" : "OFF"}</span>
+        </label>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
+        <Stat label="Last snapshot" value={lastSnapMs ? new Date(lastSnapMs).toLocaleTimeString() : "—"} />
+        <Stat
+          label="Next snapshot"
+          value={enabled && inMarket ? new Date(nextMs).toLocaleTimeString() : "—"}
+        />
+        <Stat label="Today's snapshots" value={String(totalToday)} />
+        <Stat label="Schedule" value="8:30a–3:00p CT · Mon–Fri" />
+      </div>
+
+      <p className="mt-2 text-[11px] text-muted-foreground">
+        Saves one snapshot every 5-minute block during regular hours. Duplicate
+        blocks are upserted so each block stores exactly one row per ticker /
+        expiration.
+      </p>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-border bg-background/40 p-2">
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">
+        {label}
+      </div>
+      <div className="font-mono text-sm text-foreground">{value}</div>
     </div>
   );
 }
