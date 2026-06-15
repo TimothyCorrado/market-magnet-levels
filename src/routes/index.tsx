@@ -2609,5 +2609,6 @@ function TradePlanner({ data, levels }: { data: OptionsData; levels: Levels }) {
         {" · "}Magnet touch probability: {probMagnetTouch}%
       </div>
     </div>
+    </>
   );
 }
