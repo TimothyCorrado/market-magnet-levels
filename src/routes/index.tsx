@@ -2214,9 +2214,7 @@ function AutoSnapshot({
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     const startMs = start.getTime();
-    return snapshots.filter(
-      (s) => s.ticker === undefined || true,
-    ).filter((s) => new Date(s.created_at).getTime() >= startMs).length;
+    return snapshots.filter((s) => new Date(s.created_at).getTime() >= startMs).length;
   }, [snapshots]);
 
   const inMarket = isRegularMarketCT(new Date(now));
