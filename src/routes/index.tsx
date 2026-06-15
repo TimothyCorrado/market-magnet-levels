@@ -2519,12 +2519,12 @@ function TradePlanner({ data, levels }: { data: OptionsData; levels: Levels }) {
           </ul>
           {callPlan && (
             <div className="mt-3 grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-              <Cell label="Entry" value={`$${fmt(callPlan.entryLo)} – $${fmt(callPlan.entryHi)}`} />
-              <Cell label="Stop" value={`$${fmt(callPlan.stop)}`} />
-              <Cell label="Target" value={`$${fmt(callPlan.target)}`} />
-              <Cell label="R:R" value={callPlan.rr != null ? `${callPlan.rr.toFixed(2)}x` : "—"} />
-              <Cell label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
-              <Cell label="Dist → Resistance" value={distResistance != null ? `${fmt(distResistance)} pts` : "—"} />
+              <Stat label="Entry" value={`$${fmt(callPlan.entryLo)} – $${fmt(callPlan.entryHi)}`} />
+              <Stat label="Stop" value={`$${fmt(callPlan.stop)}`} />
+              <Stat label="Target" value={`$${fmt(callPlan.target)}`} />
+              <Stat label="R:R" value={callPlan.rr != null ? `${callPlan.rr.toFixed(2)}x` : "—"} />
+              <Stat label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
+              <Stat label="Dist → Resistance" value={distResistance != null ? `${fmt(distResistance)} pts` : "—"} />
             </div>
           )}
         </div>
@@ -2541,12 +2541,12 @@ function TradePlanner({ data, levels }: { data: OptionsData; levels: Levels }) {
           </ul>
           {putPlan && (
             <div className="mt-3 grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-              <Cell label="Entry" value={`$${fmt(putPlan.entryLo)} – $${fmt(putPlan.entryHi)}`} />
-              <Cell label="Stop" value={`$${fmt(putPlan.stop)}`} />
-              <Cell label="Target" value={`$${fmt(putPlan.target)}`} />
-              <Cell label="R:R" value={putPlan.rr != null ? `${putPlan.rr.toFixed(2)}x` : "—"} />
-              <Cell label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
-              <Cell label="Dist → Support" value={distSupport != null ? `${fmt(distSupport)} pts` : "—"} />
+              <Stat label="Entry" value={`$${fmt(putPlan.entryLo)} – $${fmt(putPlan.entryHi)}`} />
+              <Stat label="Stop" value={`$${fmt(putPlan.stop)}`} />
+              <Stat label="Target" value={`$${fmt(putPlan.target)}`} />
+              <Stat label="R:R" value={putPlan.rr != null ? `${putPlan.rr.toFixed(2)}x` : "—"} />
+              <Stat label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
+              <Stat label="Dist → Support" value={distSupport != null ? `${fmt(distSupport)} pts` : "—"} />
             </div>
           )}
         </div>
