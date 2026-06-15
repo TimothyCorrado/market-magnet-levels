@@ -2496,7 +2496,36 @@ function TradePlanner({ data, levels }: { data: OptionsData; levels: Levels }) {
   const distResistance = callWall != null ? Math.abs(callWall - price) : null;
   const distSupport = putWall != null ? Math.abs(price - putWall) : null;
 
+  // Quick Trade Signal
+  const gradeRank = { A: 4, B: 3, C: 2, D: 1 } as const;
+  const cR = gradeRank[callGrade];
+  const pR = gradeRank[putGrade];
+  let signal: "CALLS" | "PUTS" | "NONE" = "NONE";
+  if (cR > pR && cR >= gradeRank.B) signal = "CALLS";
+  else if (pR > cR && pR >= gradeRank.B) signal = "PUTS";
+  if (cR <= gradeRank.C && pR <= gradeRank.C) signal = "NONE";
+  const signalCfg =
+    signal === "CALLS"
+      ? { emoji: "🟢", label: "CALLS FAVORABLE", cls: "border-bull/50 bg-bull/15 text-bull" }
+      : signal === "PUTS"
+        ? { emoji: "🔴", label: "PUTS FAVORABLE", cls: "border-bear/50 bg-bear/15 text-bear" }
+        : { emoji: "🟡", label: "NO TRADE", cls: "border-yellow-500/50 bg-yellow-500/15 text-yellow-300" };
+
   return (
+    <>
+      <div className={`mb-3 rounded-lg border p-4 ${signalCfg.cls}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xl">{signalCfg.emoji}</span>
+            <span className="font-mono text-sm font-bold uppercase tracking-wider">{signalCfg.label}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
+            <span>Call Grade: <b>{callGrade}</b> ({callScore}/8)</span>
+            <span>Put Grade: <b>{putGrade}</b> ({putScore}/8)</span>
+            <span>Confidence: <b>{confidence}</b></span>
+          </div>
+        </div>
+      </div>
     <div className="rounded-lg border border-border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Trade Planner</h2>
