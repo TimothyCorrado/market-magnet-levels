@@ -2558,17 +2558,17 @@ function TradePlanner({ data, levels }: { data: OptionsData; levels: Levels }) {
           Wall Overshoot Statistics
         </div>
         <div className="grid grid-cols-1 gap-2 font-mono text-xs sm:grid-cols-3">
-          <Cell
+          <Stat
             label="Avg Support Overshoot"
-            value={overshoot.avgSup != null ? `${overshoot.avgSup.toFixed(2)}%` : "—"}
+            value={overshoot.avgSup != null ? `${overshoot.avgSup.toFixed(2)}%` : "N/A"}
           />
-          <Cell
+          <Stat
             label="Avg Resistance Overshoot"
-            value={overshoot.avgRes != null ? `${overshoot.avgRes.toFixed(2)}%` : "—"}
+            value={overshoot.avgRes != null ? `${overshoot.avgRes.toFixed(2)}%` : "N/A"}
           />
-          <Cell
+          <Stat
             label="Avg Magnet Reversion"
-            value={overshoot.avgMag != null ? `${overshoot.avgMag.toFixed(2)}%` : "—"}
+            value={overshoot.avgMag != null ? `${overshoot.avgMag.toFixed(2)}%` : "N/A"}
           />
         </div>
       </div>
