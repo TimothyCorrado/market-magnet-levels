@@ -2295,3 +2295,290 @@ function Stat({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+// ─────────────────────────── Trade Planner ───────────────────────────
+
+type CandlePattern = "Hammer" | "Bullish Engulfing" | "Shooting Star" | "Bearish Engulfing" | null;
+
+function detectCandle(bars: DailyBar[]): { bullish: CandlePattern; bearish: CandlePattern } {
+  if (!bars.length) return { bullish: null, bearish: null };
+  const cur = bars[bars.length - 1];
+  const prev = bars.length >= 2 ? bars[bars.length - 2] : null;
+  const body = Math.abs(cur.c - cur.o);
+  const range = Math.max(1e-9, cur.h - cur.l);
+  const upper = cur.h - Math.max(cur.o, cur.c);
+  const lower = Math.min(cur.o, cur.c) - cur.l;
+
+  let bullish: CandlePattern = null;
+  let bearish: CandlePattern = null;
+
+  // Hammer: small body in upper half, lower shadow >= 2x body
+  if (body / range <= 0.35 && lower >= 2 * body && upper <= body) bullish = "Hammer";
+  // Shooting star: small body lower half, upper shadow >= 2x body
+  if (body / range <= 0.35 && upper >= 2 * body && lower <= body) bearish = "Shooting Star";
+
+  if (prev) {
+    const prevRed = prev.c < prev.o;
+    const prevGreen = prev.c > prev.o;
+    const curGreen = cur.c > cur.o;
+    const curRed = cur.c < cur.o;
+    if (prevRed && curGreen && cur.o <= prev.c && cur.c >= prev.o) bullish = "Bullish Engulfing";
+    if (prevGreen && curRed && cur.o >= prev.c && cur.c <= prev.o) bearish = "Bearish Engulfing";
+  }
+  return { bullish, bearish };
+}
+
+function gradeOf(score: number): "A" | "B" | "C" | "D" {
+  if (score >= 7) return "A";
+  if (score >= 5) return "B";
+  if (score >= 3) return "C";
+  return "D";
+}
+
+function gradeTone(g: "A" | "B" | "C" | "D") {
+  if (g === "A") return "border-bull/50 bg-bull/15 text-bull";
+  if (g === "B") return "border-emerald-500/40 bg-emerald-500/10 text-emerald-300";
+  if (g === "C") return "border-yellow-500/40 bg-yellow-500/10 text-yellow-300";
+  return "border-border bg-muted text-muted-foreground";
+}
+
+function TradePlanner({ data, levels }: { data: OptionsData; levels: Levels }) {
+  const histFn = useServerFn(fetchHistory);
+  const dailyFn = useServerFn(fetchRecentDaily);
+  const histQ = useQuery<HistSnap[]>({
+    queryKey: ["history", data.ticker],
+    queryFn: () => histFn({ data: { ticker: data.ticker } }) as Promise<HistSnap[]>,
+    staleTime: 5 * 60_000,
+  });
+  const dailyQ = useQuery<DailyBar[]>({
+    queryKey: ["recent-daily", data.ticker],
+    queryFn: () => dailyFn({ data: { ticker: data.ticker } }) as Promise<DailyBar[]>,
+    staleTime: 10 * 60_000,
+  });
+
+  const price = data.price;
+  const magnet = levels.magnet?.strike ?? null;
+  const callWall = levels.callWall?.strike ?? null;
+  const putWall = levels.putWall?.strike ?? null;
+
+  // Cluster strengths from top 3
+  const supportStrength = levels.supports.slice(0, 3).reduce((a, r) => a + r.strength, 0);
+  const resistanceStrength = levels.resistances.slice(0, 3).reduce((a, r) => a + r.strength, 0);
+
+  // Distance to nearest support/resistance cluster
+  const nearSupport = putWall != null && price > putWall ? (price - putWall) / price : null;
+  const nearResistance = callWall != null && price < callWall ? (callWall - price) / price : null;
+  const nearSupportCluster = nearSupport != null && nearSupport <= 0.012;
+  const nearResistanceCluster = nearResistance != null && nearResistance <= 0.012;
+
+  // Historical match score + magnet touch probability (reuse similarity engine)
+  const rows = histQ.data ?? [];
+  const liveFeats = useMemo(
+    () => featsOf({ price, magnet, call_wall: callWall, put_wall: putWall, gamma_wall: levels.gammaWall?.strike ?? null }),
+    [price, magnet, callWall, putWall, levels.gammaWall],
+  );
+  const ranked = useMemo(
+    () =>
+      rows
+        .map((r) => ({
+          row: r,
+          score: similarity(
+            liveFeats,
+            featsOf({
+              price: r.current_price,
+              magnet: r.oi_magnet,
+              call_wall: r.call_wall,
+              put_wall: r.put_wall,
+              gamma_wall: r.gamma_wall,
+            }),
+          ),
+        }))
+        .sort((a, b) => b.score - a.score),
+    [rows, liveFeats],
+  );
+  const top5 = ranked.slice(0, 5);
+  const topMatch = top5[0]?.score ?? 0;
+  const top5WithOut = top5.filter((x) => x.row.outcome);
+  const touched = top5WithOut.filter((x) => x.row.outcome!.touchedMagnet === true).length;
+  const probMagnetTouch = top5WithOut.length
+    ? Math.round((touched / top5WithOut.length) * 100)
+    : 0;
+
+  // Candle detection
+  const bars = dailyQ.data ?? [];
+  const { bullish, bearish } = useMemo(() => detectCandle(bars), [bars]);
+
+  // Call score
+  let callScore = 0;
+  const callReasons: string[] = [];
+  if (nearSupportCluster) { callScore += 2; callReasons.push("Price near support cluster (+2)"); }
+  if (magnet != null && magnet > price) { callScore += 2; callReasons.push("Magnet above price (+2)"); }
+  if (supportStrength > resistanceStrength) { callScore += 1; callReasons.push("Support strength > resistance (+1)"); }
+  if (topMatch > 80) { callScore += 1; callReasons.push("Historical match >80 (+1)"); }
+  if (probMagnetTouch > 60) { callScore += 1; callReasons.push("Magnet touch prob >60% (+1)"); }
+  if (bullish) { callScore += 1; callReasons.push(`${bullish} (+1)`); }
+
+  // Put score
+  let putScore = 0;
+  const putReasons: string[] = [];
+  if (nearResistanceCluster) { putScore += 2; putReasons.push("Price near resistance cluster (+2)"); }
+  if (magnet != null && magnet < price) { putScore += 2; putReasons.push("Magnet below price (+2)"); }
+  if (resistanceStrength > supportStrength) { putScore += 1; putReasons.push("Resistance strength > support (+1)"); }
+  if (topMatch > 80) { putScore += 1; putReasons.push("Historical match >80 (+1)"); }
+  if (probMagnetTouch > 60) { putScore += 1; putReasons.push("Magnet touch prob >60% (+1)"); }
+  if (bearish) { putScore += 1; putReasons.push(`${bearish} (+1)`); }
+
+  const callGrade = gradeOf(callScore);
+  const putGrade = gradeOf(putScore);
+
+  // Trade plans
+  const callPlan = useMemo(() => {
+    if (putWall == null) return null;
+    const entryLo = putWall;
+    const entryHi = putWall * 1.003;
+    const stop = putWall * 0.996;
+    const target =
+      magnet != null && magnet > price ? magnet : callWall ?? price * 1.01;
+    const risk = entryHi - stop;
+    const reward = target - entryHi;
+    const rr = risk > 0 ? reward / risk : null;
+    return { entryLo, entryHi, stop, target, rr };
+  }, [putWall, callWall, magnet, price]);
+
+  const putPlan = useMemo(() => {
+    if (callWall == null) return null;
+    const entryHi = callWall;
+    const entryLo = callWall * 0.997;
+    const stop = callWall * 1.004;
+    const target =
+      magnet != null && magnet < price ? magnet : putWall ?? price * 0.99;
+    const risk = stop - entryLo;
+    const reward = entryLo - target;
+    const rr = risk > 0 ? reward / risk : null;
+    return { entryLo, entryHi, stop, target, rr };
+  }, [callWall, putWall, magnet, price]);
+
+  // Wall overshoot stats (from history)
+  const overshoot = useMemo(() => {
+    const supOvers: number[] = [];
+    const resOvers: number[] = [];
+    const magReversion: number[] = [];
+    for (const r of rows) {
+      if (!r.outcome || !r.current_price) continue;
+      if (r.put_wall != null && r.outcome.low < r.put_wall) {
+        supOvers.push(((r.put_wall - r.outcome.low) / r.current_price) * 100);
+      }
+      if (r.call_wall != null && r.outcome.high > r.call_wall) {
+        resOvers.push(((r.outcome.high - r.call_wall) / r.current_price) * 100);
+      }
+      if (r.oi_magnet != null && r.outcome.touchedMagnet) {
+        magReversion.push((Math.abs(r.outcome.close - r.oi_magnet) / r.current_price) * 100);
+      }
+    }
+    return {
+      avgSup: avgOf(supOvers),
+      avgRes: avgOf(resOvers),
+      avgMag: avgOf(magReversion),
+      n: rows.length,
+    };
+  }, [rows]);
+
+  const confidence: "Low" | "Medium" | "High" =
+    overshoot.n >= 100 ? "High" : overshoot.n >= 20 ? "Medium" : "Low";
+  const confTone =
+    confidence === "High"
+      ? "border-bull/40 bg-bull/15 text-bull"
+      : confidence === "Medium"
+        ? "border-yellow-500/40 bg-yellow-500/15 text-yellow-300"
+        : "border-border bg-muted text-muted-foreground";
+
+  const distMagnet = magnet != null ? Math.abs(price - magnet) : null;
+  const distResistance = callWall != null ? Math.abs(callWall - price) : null;
+  const distSupport = putWall != null ? Math.abs(price - putWall) : null;
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Trade Planner</h2>
+        <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${confTone}`}>
+          Confidence: {confidence} · n={overshoot.n}
+        </span>
+      </div>
+
+      {/* Grades */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="rounded-md border border-border bg-secondary/30 p-3">
+          <div className="flex items-center justify-between">
+            <div className="text-xs uppercase tracking-wider text-bull">Call Setup</div>
+            <span className={`rounded-md border px-2 py-0.5 font-mono text-sm font-bold ${gradeTone(callGrade)}`}>
+              {callGrade} · {callScore}/8
+            </span>
+          </div>
+          <ul className="mt-2 space-y-0.5 font-mono text-[11px] text-muted-foreground">
+            {callReasons.length ? callReasons.map((r, i) => <li key={i}>+ {r}</li>) : <li>No bullish criteria met</li>}
+          </ul>
+          {callPlan && (
+            <div className="mt-3 grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+              <Cell label="Entry" value={`$${fmt(callPlan.entryLo)} – $${fmt(callPlan.entryHi)}`} />
+              <Cell label="Stop" value={`$${fmt(callPlan.stop)}`} />
+              <Cell label="Target" value={`$${fmt(callPlan.target)}`} />
+              <Cell label="R:R" value={callPlan.rr != null ? `${callPlan.rr.toFixed(2)}x` : "—"} />
+              <Cell label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
+              <Cell label="Dist → Resistance" value={distResistance != null ? `${fmt(distResistance)} pts` : "—"} />
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-md border border-border bg-secondary/30 p-3">
+          <div className="flex items-center justify-between">
+            <div className="text-xs uppercase tracking-wider text-bear">Put Setup</div>
+            <span className={`rounded-md border px-2 py-0.5 font-mono text-sm font-bold ${gradeTone(putGrade)}`}>
+              {putGrade} · {putScore}/8
+            </span>
+          </div>
+          <ul className="mt-2 space-y-0.5 font-mono text-[11px] text-muted-foreground">
+            {putReasons.length ? putReasons.map((r, i) => <li key={i}>+ {r}</li>) : <li>No bearish criteria met</li>}
+          </ul>
+          {putPlan && (
+            <div className="mt-3 grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+              <Cell label="Entry" value={`$${fmt(putPlan.entryLo)} – $${fmt(putPlan.entryHi)}`} />
+              <Cell label="Stop" value={`$${fmt(putPlan.stop)}`} />
+              <Cell label="Target" value={`$${fmt(putPlan.target)}`} />
+              <Cell label="R:R" value={putPlan.rr != null ? `${putPlan.rr.toFixed(2)}x` : "—"} />
+              <Cell label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
+              <Cell label="Dist → Support" value={distSupport != null ? `${fmt(distSupport)} pts` : "—"} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Wall Overshoot stats */}
+      <div className="mt-4">
+        <div className="mb-1.5 text-xs uppercase tracking-wider text-muted-foreground">
+          Wall Overshoot Statistics
+        </div>
+        <div className="grid grid-cols-1 gap-2 font-mono text-xs sm:grid-cols-3">
+          <Cell
+            label="Avg Support Overshoot"
+            value={overshoot.avgSup != null ? `${overshoot.avgSup.toFixed(2)}%` : "—"}
+          />
+          <Cell
+            label="Avg Resistance Overshoot"
+            value={overshoot.avgRes != null ? `${overshoot.avgRes.toFixed(2)}%` : "—"}
+          />
+          <Cell
+            label="Avg Magnet Reversion"
+            value={overshoot.avgMag != null ? `${overshoot.avgMag.toFixed(2)}%` : "—"}
+          />
+        </div>
+      </div>
+
+      {/* Candle context */}
+      <div className="mt-3 font-mono text-[11px] text-muted-foreground">
+        Latest candle: {bullish ? <span className="text-bull">{bullish}</span> : bearish ? <span className="text-bear">{bearish}</span> : "neutral"}
+        {" · "}Top historical match: <span className={matchTone(topMatch)}>{topMatch}</span>
+        {" · "}Magnet touch probability: {probMagnetTouch}%
+      </div>
+    </div>
+  );
+}
