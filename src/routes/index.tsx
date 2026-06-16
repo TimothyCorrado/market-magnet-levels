@@ -1478,6 +1478,155 @@ function liveSnapshot(data: OptionsData, levels: Levels): SnapRow {
   };
 }
 
+// ─────────────────────────── Wall Migration Classification ───────────────────────────
+
+type MigrationClass =
+  | "Strong Bullish Migration"
+  | "Bullish Migration"
+  | "Neutral Migration"
+  | "Bearish Migration"
+  | "Strong Bearish Migration";
+
+export type MigrationResult = {
+  score: number;
+  classification: MigrationClass;
+  reasons: string[];
+  deltas: { call: number | null; put: number | null; gamma: number | null; magnet: number | null };
+  changes: { d1: number | null; d5: number | null; d25: number | null };
+  hasYesterday: boolean;
+};
+
+function classifyMigration(score: number): MigrationClass {
+  if (score >= 5) return "Strong Bullish Migration";
+  if (score >= 2) return "Bullish Migration";
+  if (score >= -1) return "Neutral Migration";
+  if (score >= -4) return "Bearish Migration";
+  return "Strong Bearish Migration";
+}
+
+function scoreFromDeltas(d: { call: number | null; put: number | null; gamma: number | null; magnet: number | null }) {
+  let s = 0;
+  if (d.call != null && Math.abs(d.call) >= 0.5) s += d.call > 0 ? 2 : -2;
+  if (d.put != null && Math.abs(d.put) >= 0.5) s += d.put > 0 ? 2 : -2;
+  if (d.gamma != null && Math.abs(d.gamma) >= 0.5) s += d.gamma > 0 ? 3 : -3;
+  if (d.magnet != null && Math.abs(d.magnet) >= 0.5) s += d.magnet > 0 ? 1 : -1;
+  return s;
+}
+
+function computeMigration(data: OptionsData, levels: Levels, snapshots: SnapRow[]): MigrationResult {
+  const live = liveSnapshot(data, levels);
+  const y = snapshotOlderThan(snapshots, 18);
+  const w = snapshotOlderThan(snapshots, 24 * 5);
+  const m = snapshotOlderThan(snapshots, 24 * 25);
+  const deltas = {
+    call: diff(live.call_wall, y?.call_wall),
+    put: diff(live.put_wall, y?.put_wall),
+    gamma: diff(live.gamma_wall, y?.gamma_wall),
+    magnet: diff(live.oi_magnet, y?.oi_magnet),
+  };
+  const score = scoreFromDeltas(deltas);
+  const classification = classifyMigration(score);
+  const reasons: string[] = [];
+  if (deltas.call != null) reasons.push(`Call Wall ${deltas.call >= 0 ? "moved up" : "moved down"} ${fmtDelta(deltas.call)}`);
+  if (deltas.put != null) reasons.push(`Put Wall ${deltas.put >= 0 ? "moved up" : "moved down"} ${fmtDelta(deltas.put)}`);
+  if (deltas.gamma != null) reasons.push(`Gamma Wall ${deltas.gamma >= 0 ? "moved up" : "moved down"} ${fmtDelta(deltas.gamma)}`);
+  if (deltas.magnet != null) reasons.push(`Magnet ${deltas.magnet >= 0 ? "moved up" : "moved down"} ${fmtDelta(deltas.magnet)}`);
+  const changes = {
+    d1: score,
+    d5: w ? scoreFromDeltas({
+      call: diff(live.call_wall, w.call_wall),
+      put: diff(live.put_wall, w.put_wall),
+      gamma: diff(live.gamma_wall, w.gamma_wall),
+      magnet: diff(live.oi_magnet, w.oi_magnet),
+    }) : null,
+    d25: m ? scoreFromDeltas({
+      call: diff(live.call_wall, m.call_wall),
+      put: diff(live.put_wall, m.put_wall),
+      gamma: diff(live.gamma_wall, m.gamma_wall),
+      magnet: diff(live.oi_magnet, m.oi_magnet),
+    }) : null,
+  };
+  return { score, classification, reasons, deltas, changes, hasYesterday: !!y };
+}
+
+function migrationTone(c: MigrationClass) {
+  switch (c) {
+    case "Strong Bullish Migration": return "border-bull/60 bg-bull/20 text-bull";
+    case "Bullish Migration": return "border-emerald-500/40 bg-emerald-500/10 text-emerald-300";
+    case "Neutral Migration": return "border-yellow-500/40 bg-yellow-500/10 text-yellow-300";
+    case "Bearish Migration": return "border-orange-500/40 bg-orange-500/10 text-orange-300";
+    case "Strong Bearish Migration": return "border-bear/60 bg-bear/20 text-bear";
+  }
+}
+
+function WallMigrationClassification({
+  data,
+  levels,
+  snapshots,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  snapshots: SnapRow[];
+}) {
+  const m = useMemo(() => computeMigration(data, levels, snapshots), [data, levels, snapshots]);
+  const tone = migrationTone(m.classification);
+  const tooltip =
+    "Wall migration measures how large options positioning is shifting over time. Rising walls generally indicate institutions are repositioning higher. Falling walls generally indicate repositioning lower.";
+
+  const ChangeStat = ({ label, v }: { label: string; v: number | null }) => (
+    <div className="rounded-md border border-border bg-secondary/30 p-2">
+      <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
+      <div className={`font-mono text-sm font-bold ${v == null ? "text-muted-foreground" : v > 0 ? "text-bull" : v < 0 ? "text-bear" : "text-muted-foreground"}`}>
+        {v == null ? "—" : v > 0 ? `+${v}` : `${v}`}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className={`rounded-lg border p-4 ${tone}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <h2 className="font-mono text-sm font-bold uppercase tracking-wider">Wall Migration Classification</h2>
+          <span title={tooltip} className="cursor-help rounded border border-border/60 px-1 text-[10px] text-muted-foreground">ⓘ</span>
+        </div>
+        <span className="rounded-md border border-border/40 bg-background/40 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider">
+          Score: {m.score > 0 ? `+${m.score}` : m.score}
+        </span>
+      </div>
+
+      {!m.hasYesterday ? (
+        <p className="font-mono text-xs text-muted-foreground">
+          No prior-session snapshot available yet. Save snapshots over time to enable migration scoring.
+        </p>
+      ) : (
+        <>
+          <div className="mb-3 font-mono text-lg font-bold">{m.classification}</div>
+
+          <div className="mb-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
+            <Stat label="Call Wall Δ" value={m.deltas.call != null ? fmtDelta(m.deltas.call) || "0" : "—"} />
+            <Stat label="Put Wall Δ" value={m.deltas.put != null ? fmtDelta(m.deltas.put) || "0" : "—"} />
+            <Stat label="Gamma Wall Δ" value={m.deltas.gamma != null ? fmtDelta(m.deltas.gamma) || "0" : "—"} />
+            <Stat label="Magnet Δ" value={m.deltas.magnet != null ? fmtDelta(m.deltas.magnet) || "0" : "—"} />
+          </div>
+
+          <div className="mb-3">
+            <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Reasoning</div>
+            <ul className="space-y-0.5 font-mono text-xs">
+              {m.reasons.length ? m.reasons.map((r, i) => <li key={i}>✓ {r}</li>) : <li className="text-muted-foreground">No measurable migration vs. prior session.</li>}
+            </ul>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <ChangeStat label="1 Session" v={m.changes.d1} />
+            <ChangeStat label="5 Session" v={m.changes.d5} />
+            <ChangeStat label="25 Session" v={m.changes.d25} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─────────────────────────── Expected Trading Range ───────────────────────────
 
 function findAtmStrike(data: OptionsData): { row: typeof data.strikes[number]; em: number } | null {
