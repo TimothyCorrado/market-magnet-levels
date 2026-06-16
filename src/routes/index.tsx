@@ -527,6 +527,7 @@ function Dashboard() {
             <WallMigration data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <HistoricalWallChart data={data} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <HistoricalIntelligence data={data} levels={levels} />
+            <DayTypeEngine data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <TradePlanner data={data} levels={levels} />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
@@ -2292,6 +2293,184 @@ function Stat({ label, value }: { label: string; value: string }) {
         {label}
       </div>
       <div className="font-mono text-sm text-foreground">{value}</div>
+    </div>
+  );
+}
+
+// ─────────────────────────── Day Type Engine ───────────────────────────
+
+function classifyDayType(
+  data: OptionsData,
+  levels: Levels,
+  snapshots: SnapRow[],
+): { type: "TREND DAY" | "MAGNET DAY" | "GAMMA DAY" | "RANGE DAY" | "UNDETERMINED"; confidence: number; reasons: string[] } {
+  const price = data.price;
+  const magnet = levels.magnet?.strike ?? null;
+  const callWall = levels.callWall?.strike ?? null;
+  const putWall = levels.putWall?.strike ?? null;
+  const gammaWall = data.gammaAvailable ? levels.gammaWall?.strike ?? null : null;
+
+  const cutoff = Date.now() - 24 * 3600_000;
+  const today = snapshots
+    .filter((s) => new Date(s.created_at).getTime() >= cutoff)
+    .slice()
+    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+  const tol = Math.max(0.5, price * 0.0015);
+  const touched = (level: number | null) =>
+    level == null ? 0 : today.filter((s) => Math.abs(s.current_price - level) <= tol).length;
+
+  const magnetTouches = touched(magnet);
+  const gammaTouches = touched(gammaWall);
+  const callTouches = touched(callWall);
+  const putTouches = touched(putWall);
+
+  let gammaFirst = false;
+  if (gammaWall != null && magnet != null) {
+    const gIdx = today.findIndex((s) => Math.abs(s.current_price - gammaWall) <= tol);
+    const mIdx = today.findIndex((s) => Math.abs(s.current_price - magnet) <= tol);
+    gammaFirst = gIdx >= 0 && (mIdx < 0 || gIdx < mIdx);
+  }
+
+  const first = today[0];
+  const last = today[today.length - 1] ?? null;
+  const mig = (a: number | null | undefined, b: number | null | undefined) =>
+    a != null && b != null ? b - a : 0;
+  const callMig = mig(first?.call_wall, last?.call_wall);
+  const putMig = mig(first?.put_wall, last?.put_wall);
+  const totalMig = Math.abs(callMig) + Math.abs(putMig);
+  const lowMigration = totalMig < tol * 2;
+  const trendMig = Math.sign(callMig) === Math.sign(putMig) && Math.abs(callMig + putMig) > tol;
+
+  const sides = magnet != null ? today.map((s) => Math.sign(s.current_price - magnet)) : [];
+  const sameSide = sides.length > 0 && sides.every((v) => v !== 0 && v === sides[0]);
+  const trendUp = sameSide && sides[0] > 0 && trendMig && callMig > 0 && putMig > 0;
+  const trendDn = sameSide && sides[0] < 0 && trendMig && callMig < 0 && putMig < 0;
+
+  const oscillating = putTouches >= 1 && callTouches >= 1;
+
+  let nearGammaPct = 0;
+  if (gammaWall != null && today.length > 0) {
+    const nearN = today.filter((s) => Math.abs(s.current_price - gammaWall) <= Math.max(2, tol * 2)).length;
+    nearGammaPct = nearN / today.length;
+  }
+
+  const scores: Record<string, number> = { TREND: 0, MAGNET: 0, GAMMA: 0, RANGE: 0 };
+
+  if (sameSide && magnetTouches === 0) scores.TREND += 35;
+  if (trendUp || trendDn) scores.TREND += 30;
+  if (!lowMigration && (trendUp || trendDn)) scores.TREND += 15;
+
+  if (magnet != null && Math.abs(price - magnet) <= tol * 1.5) scores.MAGNET += 30;
+  if (magnetTouches >= 2) scores.MAGNET += 30;
+  if (lowMigration) scores.MAGNET += 15;
+  if (magnet != null && Math.abs(price - magnet) <= price * 0.003) scores.MAGNET += 10;
+
+  if (gammaWall != null) {
+    if (gammaTouches >= 1) scores.GAMMA += 25;
+    if (gammaFirst) scores.GAMMA += 25;
+    if (nearGammaPct >= 0.4) scores.GAMMA += 20;
+    if (gammaTouches > callTouches && gammaTouches > putTouches) scores.GAMMA += 15;
+  }
+
+  if (oscillating) scores.RANGE += 30;
+  if (magnetTouches >= 2) scores.RANGE += 20;
+  if (lowMigration) scores.RANGE += 20;
+  if (callTouches >= 1 && putTouches >= 1 && magnetTouches >= 1) scores.RANGE += 15;
+
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  const [topKey, topScore] = ranked[0];
+  const secondScore = ranked[1]?.[1] ?? 0;
+
+  if (today.length < 2 || topScore < 25) {
+    return {
+      type: "UNDETERMINED",
+      confidence: Math.min(40, today.length * 5),
+      reasons: [
+        today.length < 2
+          ? `Only ${today.length} snapshot(s) today — need more data`
+          : "No dominant pattern detected yet",
+      ],
+    };
+  }
+
+  const sep = topScore - secondScore;
+  const confidence = Math.max(20, Math.min(98, Math.round(topScore * 0.85 + sep * 0.4)));
+
+  const reasons: string[] = [];
+  if (topKey === "TREND") {
+    if (sameSide) reasons.push(sides[0] > 0 ? "Price stayed above Magnet all session" : "Price stayed below Magnet all session");
+    if (magnetTouches === 0) reasons.push("Magnet not touched");
+    if (trendUp) reasons.push("Walls migrated higher");
+    if (trendDn) reasons.push("Walls migrated lower");
+  } else if (topKey === "MAGNET") {
+    if (magnet != null && Math.abs(price - magnet) <= tol * 1.5) reasons.push(`Price within ${tol.toFixed(2)} pts of Magnet ${fmt(magnet)}`);
+    if (magnetTouches >= 2) reasons.push(`Magnet touched ${magnetTouches}× today`);
+    if (lowMigration) reasons.push("Low wall migration");
+    reasons.push("Price reverted toward Magnet");
+  } else if (topKey === "GAMMA") {
+    if (gammaTouches >= 1) reasons.push(`Gamma Wall touched ${gammaTouches}×`);
+    if (gammaFirst) reasons.push("Gamma Wall touched before Magnet");
+    if (magnetTouches === 0) reasons.push("Magnet not touched");
+    if (nearGammaPct >= 0.4) reasons.push(`Price spent ${Math.round(nearGammaPct * 100)}% of session near Gamma Wall`);
+    if (callTouches > 0 && gammaTouches > callTouches) reasons.push("Resistance respected");
+  } else {
+    if (oscillating) reasons.push(`Oscillated between Put Wall ${fmt(putWall)} and Call Wall ${fmt(callWall)}`);
+    if (magnetTouches >= 2) reasons.push(`Magnet touched ${magnetTouches}×`);
+    if (lowMigration) reasons.push("Little wall migration");
+  }
+  if (!reasons.length) reasons.push("Pattern emerging from today's snapshots");
+
+  return {
+    type: (topKey + " DAY") as "TREND DAY" | "MAGNET DAY" | "GAMMA DAY" | "RANGE DAY",
+    confidence,
+    reasons,
+  };
+}
+
+function DayTypeEngine({
+  data,
+  levels,
+  snapshots,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  snapshots: SnapRow[];
+}) {
+  const { type, confidence, reasons } = classifyDayType(data, levels, snapshots);
+  const cfg =
+    type === "TREND DAY"
+      ? { cls: "border-bull/50 bg-bull/10", emoji: "📈" }
+      : type === "MAGNET DAY"
+        ? { cls: "border-magnet/50 bg-magnet/10", emoji: "🧲" }
+        : type === "GAMMA DAY"
+          ? { cls: "border-purple-500/50 bg-purple-500/10", emoji: "🌀" }
+          : type === "RANGE DAY"
+            ? { cls: "border-yellow-500/50 bg-yellow-500/10", emoji: "↔️" }
+            : { cls: "border-border bg-muted", emoji: "❓" };
+  const confTone =
+    confidence >= 75
+      ? "border-bull/40 bg-bull/15 text-bull"
+      : confidence >= 50
+        ? "border-yellow-500/40 bg-yellow-500/15 text-yellow-300"
+        : "border-border bg-muted text-muted-foreground";
+
+  return (
+    <div className={`rounded-lg border p-4 ${cfg.cls}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xl">{cfg.emoji}</span>
+          <h2 className="font-mono text-sm font-bold uppercase tracking-wider">Day Type: {type}</h2>
+        </div>
+        <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${confTone}`}>
+          Confidence: {confidence}%
+        </span>
+      </div>
+      <ul className="space-y-1 font-mono text-xs text-foreground/90">
+        {reasons.map((r, i) => (
+          <li key={i}>✓ {r}</li>
+        ))}
+      </ul>
     </div>
   );
 }
