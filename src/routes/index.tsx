@@ -527,8 +527,18 @@ function Dashboard() {
             <WallMigration data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <HistoricalWallChart data={data} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <HistoricalIntelligence data={data} levels={levels} />
-            <DayTypeEngine data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
-            <TradePlanner data={data} levels={levels} />
+            <WallMigrationClassification data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
+            <DayTypeEngine
+              data={data}
+              levels={levels}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
+              migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
+            />
+            <TradePlanner
+              data={data}
+              levels={levels}
+              migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
+            />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
               <StrikeChart data={data} levels={levels} />
