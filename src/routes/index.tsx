@@ -2771,6 +2771,22 @@ function TradePlanner({ data, levels, migration }: { data: OptionsData; levels: 
   if (probMagnetTouch > 60) { putScore += 1; putReasons.push("Magnet touch prob >60% (+1)"); }
   if (bearish) { putScore += 1; putReasons.push(`${bearish} (+1)`); }
 
+  // Migration bias — confirmation factor only (cannot create an A on its own)
+  const preCall = callScore;
+  const prePut = putScore;
+  if (migration.hasYesterday) {
+    if (migration.score >= 2) {
+      callScore += 1; callReasons.push(`${migration.classification} (+1)`);
+      if (putScore > 0) { putScore -= 1; putReasons.push(`${migration.classification} (-1)`); }
+    } else if (migration.score <= -2) {
+      putScore += 1; putReasons.push(`${migration.classification} (+1)`);
+      if (callScore > 0) { callScore -= 1; callReasons.push(`${migration.classification} (-1)`); }
+    }
+  }
+  // Migration must not single-handedly produce an A grade
+  if (preCall < 7 && callScore >= 7) callScore = 6;
+  if (prePut < 7 && putScore >= 7) putScore = 6;
+
   const callGrade = gradeOf(callScore);
   const putGrade = gradeOf(putScore);
 
