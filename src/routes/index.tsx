@@ -2685,7 +2685,7 @@ function gradeTone(g: "A" | "B" | "C" | "D") {
   return "border-border bg-muted text-muted-foreground";
 }
 
-function TradePlanner({ data, levels }: { data: OptionsData; levels: Levels }) {
+function TradePlanner({ data, levels, migration }: { data: OptionsData; levels: Levels; migration: MigrationResult }) {
   const histFn = useServerFn(fetchHistory);
   const dailyFn = useServerFn(fetchRecentDaily);
   const histQ = useQuery<HistSnap[]>({
