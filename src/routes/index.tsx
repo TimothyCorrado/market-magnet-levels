@@ -2591,12 +2591,17 @@ function DayTypeEngine({
   data,
   levels,
   snapshots,
+  migration,
 }: {
   data: OptionsData;
   levels: Levels;
   snapshots: SnapRow[];
+  migration: MigrationResult;
 }) {
-  const { type, confidence, reasons } = classifyDayType(data, levels, snapshots);
+  const { type, confidence, reasons: baseReasons } = classifyDayType(data, levels, snapshots);
+  const reasons = migration.hasYesterday
+    ? [...baseReasons, `Positioning migration: ${migration.classification} (score ${migration.score > 0 ? "+" : ""}${migration.score})`]
+    : baseReasons;
   const cfg =
     type === "TREND DAY"
       ? { cls: "border-bull/50 bg-bull/10", emoji: "📈" }
