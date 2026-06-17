@@ -387,6 +387,18 @@ function Dashboard() {
     [data, range],
   );
 
+  // Live SPY/ticker spot price — 10s during market hours, 60s otherwise.
+  const marketOpen = data?.session?.state === "REGULAR";
+  const live = useLivePrice(ticker, marketOpen);
+
+  // Regime recompute tick (every 30s) so dashboard-level regime stays in sync
+  // with live intraday series without forcing a new options fetch.
+  const [regimeTick, setRegimeTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setRegimeTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
   const save = useMutation({
     mutationFn: async () => {
       if (!data || !levels) throw new Error("No data");
