@@ -3073,7 +3073,22 @@ function TradePlanner({ data, levels, migration, regime }: { data: OptionsData; 
       if (callScore > 0) { callScore -= 1; callReasons.push(`${migration.classification} (-1)`); }
     }
   }
-  // Migration must not single-handedly produce an A grade
+
+  // Gamma regime bias — confirmation factor only (cannot create A alone)
+  if (regime.type === "GAMMA SUPPORT") {
+    callScore += 2; callReasons.push("Gamma Support regime (+2)");
+  } else if (regime.type === "GAMMA RESISTANCE") {
+    putScore += 2; putReasons.push("Gamma Resistance regime (+2)");
+  } else if (regime.type === "GAMMA PINNING") {
+    if (nearSupportCluster) { callScore += 1; callReasons.push("Gamma Pinning + at support (+1)"); }
+    if (nearResistanceCluster) { putScore += 1; putReasons.push("Gamma Pinning + at resistance (+1)"); }
+  } else if (regime.type === "GAMMA BREAKOUT UP") {
+    callScore += 2; callReasons.push("Gamma Breakout Up (+2)");
+  } else if (regime.type === "GAMMA BREAKOUT DOWN") {
+    putScore += 2; putReasons.push("Gamma Breakout Down (+2)");
+  }
+
+  // Migration/regime must not single-handedly produce an A grade
   if (preCall < 7 && callScore >= 7) callScore = 6;
   if (prePut < 7 && putScore >= 7) putScore = 6;
 
