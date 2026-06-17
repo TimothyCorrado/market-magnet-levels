@@ -2178,6 +2178,9 @@ function HistoricalIntelligence({ data, levels }: { data: OptionsData; levels: L
                       ? "—"
                       : `${distPct >= 0 ? "+" : ""}${distPct.toFixed(2)}%`}
                   </td>
+                  <td className="py-1.5 px-2 font-mono text-[10px] text-muted-foreground">
+                    {regimeOfRow(row.current_price, row.gamma_wall)}
+                  </td>
                   <td className="py-1.5 px-2 text-muted-foreground">
                     {!o ? (
                       "—"
