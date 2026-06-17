@@ -2975,7 +2975,7 @@ function gradeTone(g: "A" | "B" | "C" | "D") {
   return "border-border bg-muted text-muted-foreground";
 }
 
-function TradePlanner({ data, levels, migration }: { data: OptionsData; levels: Levels; migration: MigrationResult }) {
+function TradePlanner({ data, levels, migration, regime }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult }) {
   const histFn = useServerFn(fetchHistory);
   const dailyFn = useServerFn(fetchRecentDaily);
   const histQ = useQuery<HistSnap[]>({
