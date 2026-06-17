@@ -572,17 +572,9 @@ function Dashboard() {
               data={data}
               levels={levels}
               migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
-              regime={useMemo(
-                () =>
-                  computeGammaRegime(data, levels, (snapshots.data ?? []) as SnapRow[], {
-                    price: live.price,
-                    series: live.series,
-                  }),
-                // eslint-disable-next-line react-hooks/exhaustive-deps
-                [data, levels, snapshots.data, live.seriesVersion, regimeTick],
-              )}
+              regime={liveRegime!}
             />
-            <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">{/* keep layout */}
+            <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
               <StrikeChart data={data} levels={levels} />
             </div>
