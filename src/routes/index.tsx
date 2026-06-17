@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, type OptionsData, type StrikeRow } from "@/lib/options.functions";
+import { useLivePrice } from "@/lib/useLivePrice";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
 import { fetchHistory, type HistSnap } from "@/lib/history.functions";
 import { fetchRecentDaily, type DailyBar } from "@/lib/planner.functions";
@@ -386,6 +387,18 @@ function Dashboard() {
     [data, range],
   );
 
+  // Live SPY/ticker spot price — 10s during market hours, 60s otherwise.
+  const marketOpen = data?.session?.state === "REGULAR";
+  const live = useLivePrice(ticker, marketOpen);
+
+  // Regime recompute tick (every 30s) so dashboard-level regime stays in sync
+  // with live intraday series without forcing a new options fetch.
+  const [regimeTick, setRegimeTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setRegimeTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
   const save = useMutation({
     mutationFn: async () => {
       if (!data || !levels) throw new Error("No data");
@@ -415,6 +428,21 @@ function Dashboard() {
     setTicker(t);
     setExpiration(undefined);
   }
+
+  const snapsList = (snapshots.data ?? []) as SnapRow[];
+  const liveRegime = useMemo(
+    () =>
+      data && levels
+        ? computeGammaRegime(data, levels, snapsList, {
+            price: live.price,
+            series: live.series,
+          })
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, levels, snapsList, live.seriesVersion, regimeTick],
+  );
+
+
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -538,12 +566,13 @@ function Dashboard() {
               data={data}
               levels={levels}
               snapshots={(snapshots.data ?? []) as SnapRow[]}
+              live={live}
             />
             <TradePlanner
               data={data}
               levels={levels}
               migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
-              regime={computeGammaRegime(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              regime={liveRegime!}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
@@ -2679,8 +2708,10 @@ function computeGammaRegime(
   data: OptionsData,
   levels: Levels,
   snapshots: SnapRow[],
+  live?: { price?: number | null; series?: { t: number; p: number }[] } | null,
 ): GammaRegimeResult {
-  const price = data.price;
+  const price =
+    live && typeof live.price === "number" && isFinite(live.price) ? live.price : data.price;
   const gamma = data.gammaAvailable ? levels.gammaWall?.strike ?? null : null;
 
   const distancePct =
@@ -2696,6 +2727,11 @@ function computeGammaRegime(
     t: new Date(s.created_at).getTime(),
     p: s.current_price,
   }));
+  // Merge high-frequency live intraday points (kept in memory only)
+  if (live?.series && live.series.length) {
+    for (const pt of live.series) series.push({ t: pt.t, p: pt.p });
+    series.sort((a, b) => a.t - b.t);
+  }
   if (series.length === 0 || series[series.length - 1].t < Date.now() - 5 * 60_000) {
     series.push({ t: Date.now(), p: price });
   }
@@ -2877,12 +2913,29 @@ function GammaRegimeEngine({
   data,
   levels,
   snapshots,
+  live,
 }: {
   data: OptionsData;
   levels: Levels;
   snapshots: SnapRow[];
+  live?: import("@/lib/useLivePrice").LivePrice;
 }) {
-  const r = useMemo(() => computeGammaRegime(data, levels, snapshots), [data, levels, snapshots]);
+  // Recompute regime every 30s using the latest live intraday series.
+  const [regimeTick, setRegimeTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setRegimeTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const r = useMemo(
+    () =>
+      computeGammaRegime(data, levels, snapshots, {
+        price: live?.price ?? null,
+        series: live?.series ?? [],
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, levels, snapshots, regimeTick, live?.seriesVersion],
+  );
   const cfg = gammaRegimeTone(r.type);
   const confTone =
     r.confidence >= 75
@@ -2900,9 +2953,12 @@ function GammaRegimeEngine({
             Gamma Regime: {r.type}
           </h2>
         </div>
-        <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${confTone}`}>
-          Confidence: {r.confidence}%
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {live && <LivePriceBadge live={live} />}
+          <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${confTone}`}>
+            Confidence: {r.confidence}%
+          </span>
+        </div>
       </div>
 
       <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-5">
@@ -2927,6 +2983,42 @@ function GammaRegimeEngine({
         Samples: {r.samples} · Tests: {r.tests} (holds {r.holds} / rejects {r.rejects})
       </p>
     </div>
+  );
+}
+
+function LivePriceBadge({ live }: { live: import("@/lib/useLivePrice").LivePrice }) {
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setNow((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const ageSec =
+    live.lastUpdate != null ? Math.max(0, Math.round((Date.now() - live.lastUpdate) / 1000)) : null;
+  const tone =
+    live.status === "live"
+      ? "border-bull/40 bg-bull/15 text-bull"
+      : live.status === "cached"
+        ? "border-yellow-500/40 bg-yellow-500/15 text-yellow-300"
+        : "border-border bg-muted text-muted-foreground";
+  const label =
+    live.status === "live"
+      ? "Live Price Tracking: ON"
+      : live.status === "cached"
+        ? "Live price delayed / using cached price"
+        : live.status === "error"
+          ? "Live price unavailable"
+          : "Live Price Tracking: connecting…";
+  return (
+    <span
+      className={`flex items-center gap-2 rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${tone}`}
+      title={live.price != null ? `Last price: ${live.price.toFixed(2)}` : ""}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${live.status === "live" ? "bg-bull animate-pulse" : "bg-current opacity-60"}`} />
+      {label}
+      {ageSec != null && (
+        <span className="opacity-80">· Last Price Update: {ageSec}s ago</span>
+      )}
+    </span>
   );
 }
 
