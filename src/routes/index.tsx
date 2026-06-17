@@ -2679,8 +2679,10 @@ function computeGammaRegime(
   data: OptionsData,
   levels: Levels,
   snapshots: SnapRow[],
+  live?: { price?: number | null; series?: { t: number; p: number }[] } | null,
 ): GammaRegimeResult {
-  const price = data.price;
+  const price =
+    live && typeof live.price === "number" && isFinite(live.price) ? live.price : data.price;
   const gamma = data.gammaAvailable ? levels.gammaWall?.strike ?? null : null;
 
   const distancePct =
@@ -2696,6 +2698,11 @@ function computeGammaRegime(
     t: new Date(s.created_at).getTime(),
     p: s.current_price,
   }));
+  // Merge high-frequency live intraday points (kept in memory only)
+  if (live?.series && live.series.length) {
+    for (const pt of live.series) series.push({ t: pt.t, p: pt.p });
+    series.sort((a, b) => a.t - b.t);
+  }
   if (series.length === 0 || series[series.length - 1].t < Date.now() - 5 * 60_000) {
     series.push({ t: Date.now(), p: price });
   }
