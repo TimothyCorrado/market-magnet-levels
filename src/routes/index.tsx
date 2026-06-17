@@ -2152,6 +2152,7 @@ function HistoricalIntelligence({ data, levels }: { data: OptionsData; levels: L
               <th className="text-right py-1.5 px-2">PW</th>
               <th className="text-right py-1.5 px-2">CW</th>
               <th className="text-right py-1.5 px-2">Dist→Magnet</th>
+              <th className="text-left py-1.5 px-2">Regime</th>
               <th className="text-left py-1.5 px-2">Outcome</th>
             </tr>
           </thead>
