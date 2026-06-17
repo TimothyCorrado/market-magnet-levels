@@ -534,10 +534,16 @@ function Dashboard() {
               snapshots={(snapshots.data ?? []) as SnapRow[]}
               migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
             />
+            <GammaRegimeEngine
+              data={data}
+              levels={levels}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
+            />
             <TradePlanner
               data={data}
               levels={levels}
               migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              regime={computeGammaRegime(data, levels, (snapshots.data ?? []) as SnapRow[])}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
