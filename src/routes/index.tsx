@@ -2884,12 +2884,29 @@ function GammaRegimeEngine({
   data,
   levels,
   snapshots,
+  live,
 }: {
   data: OptionsData;
   levels: Levels;
   snapshots: SnapRow[];
+  live?: import("@/lib/useLivePrice").LivePrice;
 }) {
-  const r = useMemo(() => computeGammaRegime(data, levels, snapshots), [data, levels, snapshots]);
+  // Recompute regime every 30s using the latest live intraday series.
+  const [regimeTick, setRegimeTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setRegimeTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const r = useMemo(
+    () =>
+      computeGammaRegime(data, levels, snapshots, {
+        price: live?.price ?? null,
+        series: live?.series ?? [],
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, levels, snapshots, regimeTick, live?.seriesVersion],
+  );
   const cfg = gammaRegimeTone(r.type);
   const confTone =
     r.confidence >= 75
@@ -2907,9 +2924,12 @@ function GammaRegimeEngine({
             Gamma Regime: {r.type}
           </h2>
         </div>
-        <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${confTone}`}>
-          Confidence: {r.confidence}%
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {live && <LivePriceBadge live={live} />}
+          <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${confTone}`}>
+            Confidence: {r.confidence}%
+          </span>
+        </div>
       </div>
 
       <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-5">
@@ -2934,6 +2954,42 @@ function GammaRegimeEngine({
         Samples: {r.samples} · Tests: {r.tests} (holds {r.holds} / rejects {r.rejects})
       </p>
     </div>
+  );
+}
+
+function LivePriceBadge({ live }: { live: import("@/lib/useLivePrice").LivePrice }) {
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setNow((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const ageSec =
+    live.lastUpdate != null ? Math.max(0, Math.round((Date.now() - live.lastUpdate) / 1000)) : null;
+  const tone =
+    live.status === "live"
+      ? "border-bull/40 bg-bull/15 text-bull"
+      : live.status === "cached"
+        ? "border-yellow-500/40 bg-yellow-500/15 text-yellow-300"
+        : "border-border bg-muted text-muted-foreground";
+  const label =
+    live.status === "live"
+      ? "Live Price Tracking: ON"
+      : live.status === "cached"
+        ? "Live price delayed / using cached price"
+        : live.status === "error"
+          ? "Live price unavailable"
+          : "Live Price Tracking: connecting…";
+  return (
+    <span
+      className={`flex items-center gap-2 rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${tone}`}
+      title={live.price != null ? `Last price: ${live.price.toFixed(2)}` : ""}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${live.status === "live" ? "bg-bull animate-pulse" : "bg-current opacity-60"}`} />
+      {label}
+      {ageSec != null && (
+        <span className="opacity-80">· Last Price Update: {ageSec}s ago</span>
+      )}
+    </span>
   );
 }
 
