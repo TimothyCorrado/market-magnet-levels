@@ -429,6 +429,21 @@ function Dashboard() {
     setExpiration(undefined);
   }
 
+  const snapsList = (snapshots.data ?? []) as SnapRow[];
+  const liveRegime = useMemo(
+    () =>
+      data && levels
+        ? computeGammaRegime(data, levels, snapsList, {
+            price: live.price,
+            series: live.series,
+          })
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, levels, snapsList, live.seriesVersion, regimeTick],
+  );
+
+
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border bg-card/40 backdrop-blur">
