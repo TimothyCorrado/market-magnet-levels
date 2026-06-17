@@ -534,10 +534,16 @@ function Dashboard() {
               snapshots={(snapshots.data ?? []) as SnapRow[]}
               migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
             />
+            <GammaRegimeEngine
+              data={data}
+              levels={levels}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
+            />
             <TradePlanner
               data={data}
               levels={levels}
               migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              regime={computeGammaRegime(data, levels, (snapshots.data ?? []) as SnapRow[])}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
@@ -2146,6 +2152,7 @@ function HistoricalIntelligence({ data, levels }: { data: OptionsData; levels: L
               <th className="text-right py-1.5 px-2">PW</th>
               <th className="text-right py-1.5 px-2">CW</th>
               <th className="text-right py-1.5 px-2">Dist→Magnet</th>
+              <th className="text-left py-1.5 px-2">Regime</th>
               <th className="text-left py-1.5 px-2">Outcome</th>
             </tr>
           </thead>
@@ -2170,6 +2177,9 @@ function HistoricalIntelligence({ data, levels }: { data: OptionsData; levels: L
                     {distPct == null
                       ? "—"
                       : `${distPct >= 0 ? "+" : ""}${distPct.toFixed(2)}%`}
+                  </td>
+                  <td className="py-1.5 px-2 font-mono text-[10px] text-muted-foreground">
+                    {regimeOfRow(row.current_price, row.gamma_wall)}
                   </td>
                   <td className="py-1.5 px-2 text-muted-foreground">
                     {!o ? (
@@ -2639,6 +2649,296 @@ function DayTypeEngine({
   );
 }
 
+// ─────────────────────────── Gamma Regime ───────────────────────────
+
+type GammaRegimeType =
+  | "GAMMA SUPPORT"
+  | "GAMMA RESISTANCE"
+  | "GAMMA PINNING"
+  | "GAMMA BREAKOUT UP"
+  | "GAMMA BREAKOUT DOWN"
+  | "UNDETERMINED";
+
+type GammaRegimeResult = {
+  type: GammaRegimeType;
+  confidence: number;
+  crossCount: number;
+  timeNearPct: number;
+  holdRate: number | null;
+  rejectRate: number | null;
+  distancePct: number | null;
+  tests: number;
+  holds: number;
+  rejects: number;
+  reasons: string[];
+  interpretation: string;
+  samples: number;
+};
+
+function computeGammaRegime(
+  data: OptionsData,
+  levels: Levels,
+  snapshots: SnapRow[],
+): GammaRegimeResult {
+  const price = data.price;
+  const gamma = data.gammaAvailable ? levels.gammaWall?.strike ?? null : null;
+
+  const distancePct =
+    gamma != null && price ? +(((price - gamma) / price) * 100).toFixed(2) : null;
+
+  const cutoff = Date.now() - 24 * 3600_000;
+  const today = snapshots
+    .filter((s) => new Date(s.created_at).getTime() >= cutoff)
+    .slice()
+    .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+  const series: { t: number; p: number }[] = today.map((s) => ({
+    t: new Date(s.created_at).getTime(),
+    p: s.current_price,
+  }));
+  if (series.length === 0 || series[series.length - 1].t < Date.now() - 5 * 60_000) {
+    series.push({ t: Date.now(), p: price });
+  }
+
+  if (gamma == null || series.length < 2) {
+    return {
+      type: "UNDETERMINED",
+      confidence: 20,
+      crossCount: 0,
+      timeNearPct: 0,
+      holdRate: null,
+      rejectRate: null,
+      distancePct,
+      tests: 0,
+      holds: 0,
+      rejects: 0,
+      reasons: ["Insufficient data — need Gamma Wall and intraday snapshots."],
+      interpretation: "Not enough data to classify gamma regime.",
+      samples: series.length,
+    };
+  }
+
+  const nearTol = Math.max(0.5, price * 0.005);
+  const nearCount = series.filter((s) => Math.abs(s.p - gamma) <= nearTol).length;
+  const timeNearPct = +((nearCount / series.length) * 100).toFixed(0);
+
+  let crossCount = 0;
+  let tests = 0;
+  let holds = 0;
+  let rejects = 0;
+  let lastTouchIdx = -1;
+  for (let i = 1; i < series.length; i++) {
+    const a = series[i - 1].p - gamma;
+    const b = series[i].p - gamma;
+    if (a !== 0 && b !== 0 && Math.sign(a) !== Math.sign(b)) crossCount++;
+    if (Math.abs(b) <= nearTol) {
+      // touch / test
+      if (lastTouchIdx < 0 || i - lastTouchIdx >= 2) {
+        tests++;
+        lastTouchIdx = i;
+        // look forward up to 3 snapshots for resolution
+        for (let j = i + 1; j < Math.min(series.length, i + 4); j++) {
+          const d = series[j].p - gamma;
+          if (Math.abs(d) > nearTol) {
+            if (d > 0) holds++;
+            else rejects++;
+            break;
+          }
+        }
+      }
+    }
+  }
+  const holdRate = tests ? +((holds / tests) * 100).toFixed(0) : null;
+  const rejectRate = tests ? +((rejects / tests) * 100).toFixed(0) : null;
+
+  // Time since last touch (minutes)
+  let minsSinceTouch = Infinity;
+  for (let i = series.length - 1; i >= 0; i--) {
+    if (Math.abs(series[i].p - gamma) <= nearTol) {
+      minsSinceTouch = (Date.now() - series[i].t) / 60_000;
+      break;
+    }
+  }
+
+  const above = price > gamma;
+  const absDist = Math.abs(distancePct ?? 0);
+
+  // Classification
+  let type: GammaRegimeType = "UNDETERMINED";
+  const reasons: string[] = [];
+
+  if (crossCount >= 3 && timeNearPct > 50 && absDist <= 1) {
+    type = "GAMMA PINNING";
+    reasons.push(`Cross count ${crossCount} (≥3)`);
+    reasons.push(`Time near gamma ${timeNearPct}% (>50%)`);
+    reasons.push(`Price within ${absDist.toFixed(2)}% of gamma`);
+  } else if (above && tests >= 2 && (holdRate ?? 0) > 60) {
+    type = "GAMMA SUPPORT";
+    reasons.push("Price above Gamma");
+    reasons.push(`Gamma tested ${tests}× and held`);
+    reasons.push(`Hold rate ${holdRate}% (>60%)`);
+  } else if (!above && tests >= 2 && (rejectRate ?? 0) > 60) {
+    type = "GAMMA RESISTANCE";
+    reasons.push("Price below Gamma");
+    reasons.push(`Failed reclaim attempts ${tests}×`);
+    reasons.push(`Reject rate ${rejectRate}% (>60%)`);
+  } else if (absDist > 1 && minsSinceTouch >= 30) {
+    type = above ? "GAMMA BREAKOUT UP" : "GAMMA BREAKOUT DOWN";
+    reasons.push(`Price ${absDist.toFixed(2)}% ${above ? "above" : "below"} gamma`);
+    reasons.push(
+      `No retest for ${isFinite(minsSinceTouch) ? Math.round(minsSinceTouch) : "30+"} min`,
+    );
+    reasons.push("Trend continuation present");
+  } else {
+    // Soft fallback
+    if (above && (holdRate ?? 0) > 50) {
+      type = "GAMMA SUPPORT";
+      reasons.push("Price above Gamma");
+      reasons.push(`Hold rate ${holdRate ?? 0}%`);
+    } else if (!above && (rejectRate ?? 0) > 50) {
+      type = "GAMMA RESISTANCE";
+      reasons.push("Price below Gamma");
+      reasons.push(`Reject rate ${rejectRate ?? 0}%`);
+    } else if (timeNearPct > 35) {
+      type = "GAMMA PINNING";
+      reasons.push(`Time near gamma ${timeNearPct}%`);
+    } else if (absDist > 1) {
+      type = above ? "GAMMA BREAKOUT UP" : "GAMMA BREAKOUT DOWN";
+      reasons.push(`${absDist.toFixed(2)}% away from gamma`);
+    } else {
+      reasons.push("No dominant regime signature");
+    }
+  }
+
+  // Confidence: based on samples + signal strength
+  const base = Math.min(70, 30 + series.length * 2);
+  const bonus =
+    type === "GAMMA PINNING"
+      ? Math.min(20, crossCount * 4 + Math.max(0, timeNearPct - 50) / 5)
+      : type === "GAMMA SUPPORT"
+        ? Math.min(20, tests * 5 + Math.max(0, (holdRate ?? 0) - 60) / 4)
+        : type === "GAMMA RESISTANCE"
+          ? Math.min(20, tests * 5 + Math.max(0, (rejectRate ?? 0) - 60) / 4)
+          : type === "GAMMA BREAKOUT UP" || type === "GAMMA BREAKOUT DOWN"
+            ? Math.min(20, absDist * 5 + (isFinite(minsSinceTouch) ? Math.min(10, minsSinceTouch / 6) : 10))
+            : 0;
+  const confidence = Math.max(20, Math.min(98, Math.round(base + bonus)));
+
+  const interpretation =
+    type === "GAMMA PINNING"
+      ? "Price is repeatedly reverting to Gamma. Favor support/resistance trades. Avoid breakout chasing."
+      : type === "GAMMA SUPPORT"
+        ? "Gamma is acting as a floor. Favor long setups on retests of Gamma."
+        : type === "GAMMA RESISTANCE"
+          ? "Gamma is acting as a ceiling. Favor short setups on rejections at Gamma."
+          : type === "GAMMA BREAKOUT UP"
+            ? "Price has cleared Gamma to the upside with no retest. Favor continuation longs; avoid fading."
+            : type === "GAMMA BREAKOUT DOWN"
+              ? "Price has broken below Gamma with no retest. Favor continuation shorts; avoid catching."
+              : "Regime unclear — wait for confirmation.";
+
+  return {
+    type,
+    confidence,
+    crossCount,
+    timeNearPct,
+    holdRate,
+    rejectRate,
+    distancePct,
+    tests,
+    holds,
+    rejects,
+    reasons,
+    interpretation,
+    samples: series.length,
+  };
+}
+
+// Lightweight per-snapshot regime label for Historical Intelligence
+function regimeOfRow(price: number | null, gamma: number | null): string {
+  if (price == null || gamma == null || !isFinite(price) || !isFinite(gamma)) return "—";
+  const distPct = ((price - gamma) / price) * 100;
+  const abs = Math.abs(distPct);
+  if (abs <= 0.3) return "Pin";
+  if (abs > 1) return distPct > 0 ? "B-Up" : "B-Dn";
+  return distPct > 0 ? "Support" : "Resist";
+}
+
+function gammaRegimeTone(t: GammaRegimeType) {
+  if (t === "GAMMA SUPPORT") return { cls: "border-bull/50 bg-bull/10", emoji: "🟢" };
+  if (t === "GAMMA RESISTANCE") return { cls: "border-bear/50 bg-bear/10", emoji: "🔴" };
+  if (t === "GAMMA PINNING") return { cls: "border-purple-500/50 bg-purple-500/10", emoji: "🎯" };
+  if (t === "GAMMA BREAKOUT UP") return { cls: "border-emerald-500/50 bg-emerald-500/10", emoji: "🚀" };
+  if (t === "GAMMA BREAKOUT DOWN") return { cls: "border-rose-500/50 bg-rose-500/10", emoji: "🪂" };
+  return { cls: "border-border bg-muted", emoji: "❓" };
+}
+
+function GammaRegimeEngine({
+  data,
+  levels,
+  snapshots,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  snapshots: SnapRow[];
+}) {
+  const r = useMemo(() => computeGammaRegime(data, levels, snapshots), [data, levels, snapshots]);
+  const cfg = gammaRegimeTone(r.type);
+  const confTone =
+    r.confidence >= 75
+      ? "border-bull/40 bg-bull/15 text-bull"
+      : r.confidence >= 50
+        ? "border-yellow-500/40 bg-yellow-500/15 text-yellow-300"
+        : "border-border bg-muted text-muted-foreground";
+
+  return (
+    <div className={`rounded-lg border p-4 ${cfg.cls}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="text-xl">{cfg.emoji}</span>
+          <h2 className="font-mono text-sm font-bold uppercase tracking-wider">
+            Gamma Regime: {r.type}
+          </h2>
+        </div>
+        <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${confTone}`}>
+          Confidence: {r.confidence}%
+        </span>
+      </div>
+
+      <div className="mb-3 grid grid-cols-2 gap-2 md:grid-cols-5">
+        <Metric label="Cross Count" value={String(r.crossCount)} />
+        <Metric label="Time Near Gamma" value={`${r.timeNearPct}%`} />
+        <Metric label="Hold Rate" value={r.holdRate == null ? "N/A" : `${r.holdRate}%`} />
+        <Metric label="Reject Rate" value={r.rejectRate == null ? "N/A" : `${r.rejectRate}%`} />
+        <Metric
+          label="Distance"
+          value={r.distancePct == null ? "N/A" : `${r.distancePct >= 0 ? "+" : ""}${r.distancePct}%`}
+        />
+      </div>
+
+      <ul className="mb-2 space-y-1 font-mono text-xs text-foreground/90">
+        {r.reasons.map((x, i) => (
+          <li key={i}>✓ {x}</li>
+        ))}
+      </ul>
+
+      <p className="font-mono text-[11px] text-muted-foreground">{r.interpretation}</p>
+      <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+        Samples: {r.samples} · Tests: {r.tests} (holds {r.holds} / rejects {r.rejects})
+      </p>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-border bg-background/40 p-2">
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="font-mono text-sm font-semibold">{value}</div>
+    </div>
+  );
+}
+
 // ─────────────────────────── Trade Planner ───────────────────────────
 
 type CandlePattern = "Hammer" | "Bullish Engulfing" | "Shooting Star" | "Bearish Engulfing" | null;
@@ -2685,7 +2985,7 @@ function gradeTone(g: "A" | "B" | "C" | "D") {
   return "border-border bg-muted text-muted-foreground";
 }
 
-function TradePlanner({ data, levels, migration }: { data: OptionsData; levels: Levels; migration: MigrationResult }) {
+function TradePlanner({ data, levels, migration, regime }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult }) {
   const histFn = useServerFn(fetchHistory);
   const dailyFn = useServerFn(fetchRecentDaily);
   const histQ = useQuery<HistSnap[]>({
@@ -2783,7 +3083,22 @@ function TradePlanner({ data, levels, migration }: { data: OptionsData; levels: 
       if (callScore > 0) { callScore -= 1; callReasons.push(`${migration.classification} (-1)`); }
     }
   }
-  // Migration must not single-handedly produce an A grade
+
+  // Gamma regime bias — confirmation factor only (cannot create A alone)
+  if (regime.type === "GAMMA SUPPORT") {
+    callScore += 2; callReasons.push("Gamma Support regime (+2)");
+  } else if (regime.type === "GAMMA RESISTANCE") {
+    putScore += 2; putReasons.push("Gamma Resistance regime (+2)");
+  } else if (regime.type === "GAMMA PINNING") {
+    if (nearSupportCluster) { callScore += 1; callReasons.push("Gamma Pinning + at support (+1)"); }
+    if (nearResistanceCluster) { putScore += 1; putReasons.push("Gamma Pinning + at resistance (+1)"); }
+  } else if (regime.type === "GAMMA BREAKOUT UP") {
+    callScore += 2; callReasons.push("Gamma Breakout Up (+2)");
+  } else if (regime.type === "GAMMA BREAKOUT DOWN") {
+    putScore += 2; putReasons.push("Gamma Breakout Down (+2)");
+  }
+
+  // Migration/regime must not single-handedly produce an A grade
   if (preCall < 7 && callScore >= 7) callScore = 6;
   if (prePut < 7 && putScore >= 7) putScore = 6;
 
