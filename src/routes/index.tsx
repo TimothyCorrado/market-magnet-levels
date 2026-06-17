@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, type OptionsData, type StrikeRow } from "@/lib/options.functions";
+import { useLivePrice } from "@/lib/useLivePrice";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
 import { fetchHistory, type HistSnap } from "@/lib/history.functions";
 import { fetchRecentDaily, type DailyBar } from "@/lib/planner.functions";
