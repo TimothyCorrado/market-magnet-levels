@@ -359,3 +359,66 @@ export const fetchOptions = createServerFn({ method: "GET" })
       throw new Error(err?.message ?? "Failed to fetch options");
     }
   });
+
+// Lightweight spot price endpoint — for 10s live polling.
+// Does NOT touch options chain or DB. Falls back to options_cache.data.price if Yahoo fails.
+export const fetchSpotPrice = createServerFn({ method: "GET" })
+  .inputValidator((d: { ticker: string }) => ({
+    ticker: d.ticker.toUpperCase().trim(),
+  }))
+  .handler(
+    async ({
+      data,
+    }): Promise<{ ticker: string; price: number; state: SessionInfo["state"]; source: string; ts: string; stale?: boolean }> => {
+      const num = (v: any): number | null =>
+        typeof v === "number" && isFinite(v) ? v : null;
+      try {
+        const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(
+          data.ticker,
+        )}`;
+        const json = await yfFetch(url);
+        const q = json?.quoteResponse?.result?.[0];
+        if (!q) throw new Error("No quote");
+        const regular = num(q.regularMarketPrice);
+        const pre = num(q.preMarketPrice);
+        const post = num(q.postMarketPrice);
+        const rawState: string = typeof q.marketState === "string" ? q.marketState : "CLOSED";
+        let state: SessionInfo["state"] = "CLOSED";
+        let source = "Previous Close";
+        let price = regular ?? num(q.regularMarketPreviousClose) ?? 0;
+        if (rawState === "PRE" || rawState === "PREPRE") {
+          state = "PRE";
+          if (pre) { price = pre; source = "Premarket"; }
+        } else if (rawState === "REGULAR") {
+          state = "REGULAR"; source = "Regular Session";
+        } else if (rawState === "POST" || rawState === "POSTPOST") {
+          state = "POST";
+          if (post) { price = post; source = "After Hours"; }
+        }
+        if (!price || !isFinite(price)) throw new Error("No price");
+        return { ticker: data.ticker, price, state, source, ts: new Date().toISOString() };
+      } catch (err) {
+        // Fallback to cached options data
+        try {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { data: cached } = await supabaseAdmin
+            .from("options_cache" as any)
+            .select("data, updated_at")
+            .eq("cache_key", `${data.ticker}:default`)
+            .maybeSingle();
+          const p = num((cached as any)?.data?.price);
+          if (p != null) {
+            return {
+              ticker: data.ticker,
+              price: p,
+              state: "CLOSED",
+              source: "Cached",
+              ts: (cached as any).updated_at,
+              stale: true,
+            };
+          }
+        } catch {}
+        throw err instanceof Error ? err : new Error(String(err));
+      }
+    },
+  );
