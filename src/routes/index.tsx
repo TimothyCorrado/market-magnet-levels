@@ -572,12 +572,24 @@ function Dashboard() {
               data={data}
               confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
             />
+            <ConfluenceHoldStatistics
+              data={data}
+              confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
+              live={live}
+            />
             <TradePlanner
               data={data}
               levels={levels}
               migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
               regime={liveRegime!}
               confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              holdStats={computeConfluenceHoldStats(
+                data,
+                computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[]),
+                (snapshots.data ?? []) as SnapRow[],
+                { price: live.price, series: live.series },
+              )}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
@@ -3310,7 +3322,346 @@ function InstitutionalConfluenceLevels({
   );
 }
 
-function TradePlanner({ data, levels, migration, regime, confluence }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult; confluence: ConfluenceResult }) {
+// ─────────────────────────── Confluence Hold Statistics ───────────────────────────
+
+export type ConfluenceHoldStat = {
+  strike: number;
+  score: number;                     // confluence score 0..10
+  side: ConfluenceLevel["side"];
+  tests: number;
+  held: number;
+  failed: number;
+  reclaimed: number;
+  magnetTouches: number;
+  magnetOpportunities: number;
+  holdRate: number | null;           // %
+  reclaimRate: number | null;        // %
+  magnetTouchRate: number | null;    // %
+  classification:
+    | "Strong Support"
+    | "Strong Resistance"
+    | "Magnet Level"
+    | "Weak Level"
+    | "Broken Level"
+    | "Low Sample";
+  recentlyBroken: boolean;           // failed in last 60min and not reclaimed
+  interpretation: string;
+  lowSample: boolean;
+};
+
+export type ConfluenceHoldResult = {
+  stats: ConfluenceHoldStat[];
+  windowDays: number;
+  sampleCount: number;
+  strongest: ConfluenceHoldStat | null;
+};
+
+function classifyHoldStat(
+  side: ConfluenceLevel["side"],
+  tests: number,
+  holdRate: number | null,
+  failed: number,
+  held: number,
+  reclaimRate: number | null,
+  magnetTouchRate: number | null,
+): ConfluenceHoldStat["classification"] {
+  if (tests < 5) return "Low Sample";
+  if (failed > held && (reclaimRate ?? 0) < 30) return "Broken Level";
+  if ((magnetTouchRate ?? 0) >= 60 && side === "neutral") return "Magnet Level";
+  if (side === "support" && (holdRate ?? 0) >= 70) return "Strong Support";
+  if (side === "resistance" && (holdRate ?? 0) >= 70) return "Strong Resistance";
+  if ((magnetTouchRate ?? 0) >= 60) return "Magnet Level";
+  return "Weak Level";
+}
+
+function computeConfluenceHoldStats(
+  data: OptionsData,
+  confluence: ConfluenceResult,
+  snapshots: SnapRow[],
+  live?: { price?: number | null; series?: { t: number; p: number }[] } | null,
+): ConfluenceHoldResult {
+  const windowDays = 60;
+  const cutoff = Date.now() - windowDays * 24 * 3600_000;
+
+  // Build a sorted price series from recent snapshots + live intraday points
+  const baseSeries: { t: number; p: number }[] = snapshots
+    .filter((s) => new Date(s.created_at).getTime() >= cutoff && isFinite(s.current_price))
+    .map((s) => ({ t: new Date(s.created_at).getTime(), p: s.current_price }))
+    .sort((a, b) => a.t - b.t);
+
+  if (live?.series?.length) {
+    for (const pt of live.series) if (isFinite(pt.p)) baseSeries.push({ t: pt.t, p: pt.p });
+    baseSeries.sort((a, b) => a.t - b.t);
+  }
+  const livePrice =
+    live && typeof live.price === "number" && isFinite(live.price) ? live.price : data.price;
+  if (baseSeries.length === 0 || baseSeries[baseSeries.length - 1].t < Date.now() - 5 * 60_000) {
+    baseSeries.push({ t: Date.now(), p: livePrice });
+  }
+
+  const top = confluence.levels.slice(0, 5);
+
+  const stats: ConfluenceHoldStat[] = top.map((lvl) => {
+    const level = lvl.strike;
+    const testTol = level * 0.0015; // 0.15%
+    const breakTol = level * 0.002; // 0.20%
+    const holdMove = level * 0.0025; // 0.25%
+    const magnetApproachDist = level * 0.004; // 0.40%
+
+    let tests = 0;
+    let held = 0;
+    let failed = 0;
+    let reclaimed = 0;
+    let magnetTouches = 0;
+    let magnetOpportunities = 0;
+    let recentlyBroken = false;
+
+    let lastTouchIdx = -2;
+    let lastFarIdx = -1;
+    let lastFarDist = 0;
+
+    for (let i = 0; i < baseSeries.length; i++) {
+      const p = baseSeries[i].p;
+      const dist = Math.abs(p - level);
+
+      // Track most-recent "far" point for magnet-approach detection
+      if (dist > magnetApproachDist) {
+        lastFarIdx = i;
+        lastFarDist = dist;
+      }
+
+      const isTouch = dist <= testTol;
+      if (!isTouch) continue;
+      // Debounce: require prior point not in band
+      if (i > 0 && Math.abs(baseSeries[i - 1].p - level) <= testTol) continue;
+      // Also debounce by index spacing
+      if (i - lastTouchIdx < 2) continue;
+      lastTouchIdx = i;
+      tests++;
+
+      // Magnet touch: approached from ≥0.40% away
+      if (lastFarIdx >= 0 && lastFarIdx < i && lastFarDist >= magnetApproachDist) {
+        magnetOpportunities++;
+        magnetTouches++;
+      }
+
+      // Determine original side (prior point's side relative to level)
+      const prior = i > 0 ? baseSeries[i - 1].p : p;
+      const origAbove = prior >= level;
+      const t0 = baseSeries[i].t;
+
+      let crossedAt = -1;
+      let outcome: "held" | "failed" | null = null;
+      let didReclaim = false;
+
+      for (let j = i + 1; j < baseSeries.length; j++) {
+        const dt = (baseSeries[j].t - t0) / 60_000;
+        if (dt > 60) break;
+        const pj = baseSeries[j].p;
+
+        // Held: reversed back to original side by ≥0.25%
+        const reversedMove = origAbove ? pj - level : level - pj;
+        if (reversedMove >= holdMove) {
+          outcome = "held";
+          break;
+        }
+
+        // Failed: crossed by ≥0.20% to opposite side and stayed 10+ min
+        const onFarSide = origAbove ? pj < level - breakTol : pj > level + breakTol;
+        if (onFarSide) {
+          if (crossedAt < 0) crossedAt = baseSeries[j].t;
+          if (baseSeries[j].t - crossedAt >= 10 * 60_000) {
+            outcome = "failed";
+            // Check reclaim within 30 min of cross
+            for (let k = j + 1; k < baseSeries.length; k++) {
+              const dtk = (baseSeries[k].t - crossedAt) / 60_000;
+              if (dtk > 30) break;
+              const reclaim = origAbove ? baseSeries[k].p >= level : baseSeries[k].p <= level;
+              if (reclaim) {
+                didReclaim = true;
+                break;
+              }
+            }
+            break;
+          }
+        } else if (crossedAt >= 0) {
+          crossedAt = -1; // returned before staying 10min
+        }
+      }
+
+      if (outcome === "held") held++;
+      else if (outcome === "failed") {
+        failed++;
+        if (didReclaim) reclaimed++;
+        else if (Date.now() - t0 <= 60 * 60_000) recentlyBroken = true;
+      }
+    }
+
+    const holdRate = tests ? +((held / tests) * 100).toFixed(0) : null;
+    const reclaimRate = failed ? +((reclaimed / failed) * 100).toFixed(0) : null;
+    const magnetTouchRate = magnetOpportunities
+      ? +((magnetTouches / magnetOpportunities) * 100).toFixed(0)
+      : null;
+
+    const classification = classifyHoldStat(
+      lvl.side,
+      tests,
+      holdRate,
+      failed,
+      held,
+      reclaimRate,
+      magnetTouchRate,
+    );
+    const lowSample = tests < 5;
+
+    const interpretation = lowSample
+      ? `Only ${tests} tests recorded — low sample size, reduce confidence.`
+      : classification === "Strong Support"
+        ? `${fmt(level)} has held ${holdRate}% of recent tests — currently the strongest institutional support.`
+        : classification === "Strong Resistance"
+          ? `${fmt(level)} has rejected ${holdRate}% of recent tests — strong institutional resistance.`
+          : classification === "Magnet Level"
+            ? `${fmt(level)} attracts price — touched ${magnetTouchRate}% of approaches from ≥0.40% away.`
+            : classification === "Broken Level"
+              ? `${fmt(level)} failed ${failed}/${tests} tests with only ${reclaimRate ?? 0}% reclaim — structurally broken.`
+              : `${fmt(level)} shows mixed behavior — neither strong support nor magnet.`;
+
+    return {
+      strike: lvl.strike,
+      score: lvl.score,
+      side: lvl.side,
+      tests,
+      held,
+      failed,
+      reclaimed,
+      magnetTouches,
+      magnetOpportunities,
+      holdRate,
+      reclaimRate,
+      magnetTouchRate,
+      classification,
+      recentlyBroken,
+      interpretation,
+      lowSample,
+    };
+  });
+
+  // Strongest = highest holdRate among non-low-sample support/resistance
+  const ranked = stats
+    .filter((s) => !s.lowSample && (s.classification === "Strong Support" || s.classification === "Strong Resistance"))
+    .sort((a, b) => (b.holdRate ?? 0) - (a.holdRate ?? 0));
+
+  return {
+    stats,
+    windowDays,
+    sampleCount: baseSeries.length,
+    strongest: ranked[0] ?? null,
+  };
+}
+
+function holdClassTone(c: ConfluenceHoldStat["classification"]) {
+  if (c === "Strong Support") return "border-bull/50 bg-bull/10 text-bull";
+  if (c === "Strong Resistance") return "border-bear/50 bg-bear/10 text-bear";
+  if (c === "Magnet Level") return "border-magnet/50 bg-magnet/10 text-magnet";
+  if (c === "Broken Level") return "border-rose-500/50 bg-rose-500/10 text-rose-300";
+  if (c === "Low Sample") return "border-border bg-muted text-muted-foreground";
+  return "border-yellow-500/40 bg-yellow-500/10 text-yellow-300";
+}
+
+function ConfluenceHoldStatistics({
+  data,
+  confluence,
+  snapshots,
+  live,
+}: {
+  data: OptionsData;
+  confluence: ConfluenceResult;
+  snapshots: SnapRow[];
+  live?: import("@/lib/useLivePrice").LivePrice;
+}) {
+  // Recompute every 30s with live series
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const result = useMemo(
+    () =>
+      computeConfluenceHoldStats(data, confluence, snapshots, {
+        price: live?.price ?? null,
+        series: live?.series ?? [],
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, confluence, snapshots, tick, live?.seriesVersion],
+  );
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-mono text-sm uppercase tracking-wider text-muted-foreground">
+          Confluence Hold Statistics
+        </h2>
+        <div className="font-mono text-[11px] text-muted-foreground">
+          Window: last {result.windowDays} days · {result.sampleCount} samples
+        </div>
+      </div>
+
+      {result.stats.length === 0 ? (
+        <div className="mt-3 font-mono text-xs text-muted-foreground">
+          No confluence levels available to evaluate.
+        </div>
+      ) : (
+        <div className="mt-3 grid gap-2 md:grid-cols-2 lg:grid-cols-3">
+          {result.stats.map((s) => (
+            <div key={s.strike} className={`rounded-md border p-3 ${holdClassTone(s.classification)}`}>
+              <div className="flex items-baseline justify-between">
+                <div className="font-mono text-xl font-bold">${fmt(s.strike)}</div>
+                <div className="rounded border border-current/30 px-1.5 py-0.5 font-mono text-[10px] uppercase">
+                  {s.classification}
+                </div>
+              </div>
+              <div className="mt-1 font-mono text-[11px] opacity-80">
+                Confluence: {s.score.toFixed(1)}/10
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-1 font-mono text-[11px]">
+                <div>Tests: <b>{s.tests}</b></div>
+                <div>Held: <b>{s.held}</b></div>
+                <div>Failed: <b>{s.failed}</b></div>
+                <div>Hold: <b>{s.holdRate ?? "—"}{s.holdRate != null ? "%" : ""}</b></div>
+                <div>Magnet: <b>{s.magnetTouchRate ?? "—"}{s.magnetTouchRate != null ? "%" : ""}</b></div>
+                <div>Reclaim: <b>{s.reclaimRate ?? "—"}{s.reclaimRate != null ? "%" : ""}</b></div>
+              </div>
+              {s.lowSample && (
+                <div className="mt-1 font-mono text-[10px] uppercase opacity-70">
+                  ⚠ Low sample size (n={s.tests})
+                </div>
+              )}
+              {s.recentlyBroken && !s.lowSample && (
+                <div className="mt-1 font-mono text-[10px] uppercase opacity-90">
+                  ⚡ Recently broken — not reclaimed
+                </div>
+              )}
+              <div className="mt-2 font-mono text-[11px] leading-snug opacity-90">
+                {s.interpretation}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {result.strongest && (
+        <div className="mt-3 rounded-md border border-border bg-muted/30 px-3 py-2 font-mono text-[11px]">
+          Strongest institutional level:{" "}
+          <span className="font-bold text-foreground">${fmt(result.strongest.strike)}</span>{" "}
+          held {result.strongest.holdRate}% of {result.strongest.tests} tests.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TradePlanner({ data, levels, migration, regime, confluence, holdStats }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult; confluence: ConfluenceResult; holdStats: ConfluenceHoldResult }) {
   const histFn = useServerFn(fetchHistory);
   const dailyFn = useServerFn(fetchRecentDaily);
   const histQ = useQuery<HistSnap[]>({
@@ -3448,6 +3799,39 @@ function TradePlanner({ data, levels, migration, regime, confluence }: { data: O
     const note = `Major Institutional Level @ ${fmt(majorLevel.strike)}`;
     if (majorLevel.strike <= price) callReasons.push(`${note} (confirmation)`);
     if (majorLevel.strike >= price) putReasons.push(`${note} (confirmation)`);
+  }
+
+  // Confluence Hold Statistics — confirmation bonuses
+  const holdNearBand = price * 0.005; // 0.5%
+  const strongSupportNearby = holdStats.stats.find(
+    (s) => !s.lowSample && s.classification === "Strong Support" && s.strike <= price && (price - s.strike) <= holdNearBand,
+  );
+  const strongResistanceNearby = holdStats.stats.find(
+    (s) => !s.lowSample && s.classification === "Strong Resistance" && s.strike >= price && (s.strike - price) <= holdNearBand,
+  );
+  if (strongSupportNearby) {
+    callScore += 1;
+    callReasons.push(
+      `Strong support hold @ ${fmt(strongSupportNearby.strike)} (${strongSupportNearby.holdRate}% / n=${strongSupportNearby.tests}) (+1)`,
+    );
+  }
+  if (strongResistanceNearby) {
+    putScore += 1;
+    putReasons.push(
+      `Strong resistance hold @ ${fmt(strongResistanceNearby.strike)} (${strongResistanceNearby.holdRate}% / n=${strongResistanceNearby.tests}) (+1)`,
+    );
+  }
+  // Recently broken & unreclaimed → +1 opposite direction
+  const recentlyBroken = holdStats.stats.find((s) => s.recentlyBroken && !s.lowSample);
+  if (recentlyBroken) {
+    if (recentlyBroken.strike >= price) {
+      // broken resistance above → favor calls
+      callScore += 1;
+      callReasons.push(`Broken & unreclaimed @ ${fmt(recentlyBroken.strike)} (+1)`);
+    } else {
+      putScore += 1;
+      putReasons.push(`Broken & unreclaimed @ ${fmt(recentlyBroken.strike)} (+1)`);
+    }
   }
 
   // Migration/regime must not single-handedly produce an A grade
