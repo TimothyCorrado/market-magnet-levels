@@ -568,11 +568,16 @@ function Dashboard() {
               snapshots={(snapshots.data ?? []) as SnapRow[]}
               live={live}
             />
+            <InstitutionalConfluenceLevels
+              data={data}
+              confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
+            />
             <TradePlanner
               data={data}
               levels={levels}
               migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
               regime={liveRegime!}
+              confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
@@ -3077,7 +3082,235 @@ function gradeTone(g: "A" | "B" | "C" | "D") {
   return "border-border bg-muted text-muted-foreground";
 }
 
-function TradePlanner({ data, levels, migration, regime }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult }) {
+// ─────────────────────────── Institutional Confluence Levels ───────────────────────────
+
+export type ConfluenceLevel = {
+  strike: number;
+  raw: number;          // raw score (max 12)
+  score: number;        // normalized 0..10
+  reasons: string[];
+  side: "support" | "resistance" | "neutral";
+  distPct: number;
+  major: boolean;       // Gamma + Magnet + High OI
+};
+
+export type ConfluenceResult = {
+  levels: ConfluenceLevel[];   // ranked, top 10
+  gravity: number;             // 0..10 nearest-level attraction
+  gravityLabel: "Weak" | "Moderate" | "Strong" | "Very Strong";
+  nearest: ConfluenceLevel | null;
+};
+
+function gravityLabel(g: number): ConfluenceResult["gravityLabel"] {
+  if (g >= 9) return "Very Strong";
+  if (g >= 7) return "Strong";
+  if (g >= 4) return "Moderate";
+  return "Weak";
+}
+
+function computeConfluence(data: OptionsData, levels: Levels, snapshots: SnapRow[]): ConfluenceResult {
+  const pool = levels.pool;
+  if (!pool.length) {
+    return { levels: [], gravity: 0, gravityLabel: "Weak", nearest: null };
+  }
+  const price = data.price;
+  const n = pool.length;
+  const avgOI = pool.reduce((a, s) => a + s.totalOI, 0) / n;
+  const avgVol = pool.reduce((a, s) => a + s.callVol + s.putVol, 0) / n;
+
+  const callStrike = levels.callWall?.strike ?? null;
+  const putStrike = levels.putWall?.strike ?? null;
+  const magnetStrike = levels.magnet?.strike ?? null;
+  const gammaStrike = levels.gammaWall?.strike ?? null;
+
+  // Tolerance for matching strike to historical wall locations (0.25%)
+  const tol = Math.max(0.25, price * 0.0025);
+
+  // All prior snapshots (reaction history) and last 3 sessions
+  const sorted = snapshots.slice().sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+  );
+  const last3 = sorted.slice(0, 3);
+
+  function priorWallNear(strike: number, rows: SnapRow[]): boolean {
+    for (const r of rows) {
+      const ws = [r.call_wall, r.put_wall, r.oi_magnet, r.gamma_wall];
+      for (const w of ws) {
+        if (w != null && Math.abs(w - strike) <= tol) return true;
+      }
+    }
+    return false;
+  }
+
+  const raws: ConfluenceLevel[] = pool.map((s) => {
+    const reasons: string[] = [];
+    let raw = 0;
+    const isGamma = gammaStrike != null && s.strike === gammaStrike && data.gammaAvailable;
+    const isMag = magnetStrike != null && s.strike === magnetStrike;
+    const isCall = callStrike != null && s.strike === callStrike;
+    const isPut = putStrike != null && s.strike === putStrike;
+    const hiOI = s.totalOI > avgOI * 1.25;
+    const hiVol = s.callVol + s.putVol > avgVol * 1.25;
+
+    if (isGamma) { raw += 3; reasons.push("Gamma Wall"); }
+    if (isMag)   { raw += 3; reasons.push("Magnet"); }
+    if (isPut)   { raw += 2; reasons.push("Put Wall"); }
+    if (isCall)  { raw += 2; reasons.push("Call Wall"); }
+    if (hiOI)    { raw += 1; reasons.push("Above-avg OI"); }
+    if (hiVol)   { raw += 1; reasons.push("Above-avg Volume"); }
+    if (priorWallNear(s.strike, sorted))  { raw += 1; reasons.push("Historical reaction level"); }
+    if (priorWallNear(s.strike, last3))   { raw += 1; reasons.push("Prior wall (last 3 sessions)"); }
+
+    const side: ConfluenceLevel["side"] =
+      isMag ? "neutral" : s.strike < price ? "support" : s.strike > price ? "resistance" : "neutral";
+    const major = isGamma && isMag && hiOI;
+
+    return {
+      strike: s.strike,
+      raw,
+      score: +Math.min(10, (raw / 12) * 10).toFixed(2),
+      reasons,
+      side,
+      distPct: ((s.strike - price) / price) * 100,
+      major,
+    };
+  });
+
+  const ranked = raws
+    .filter((r) => r.raw > 0)
+    .sort((a, b) => b.raw - a.raw || Math.abs(a.distPct) - Math.abs(b.distPct))
+    .slice(0, 10);
+
+  // Nearest = smallest |distPct| among top 5 (institutional attractor)
+  const nearest = ranked
+    .slice(0, 5)
+    .slice()
+    .sort((a, b) => Math.abs(a.distPct) - Math.abs(b.distPct))[0] ?? null;
+
+  let gravity = 0;
+  if (nearest) {
+    const proximity = Math.max(0, 1 - Math.min(1, Math.abs(nearest.distPct) / 2)); // within 2%
+    gravity = +Math.min(10, nearest.score * (0.5 + 0.5 * proximity)).toFixed(2);
+  }
+
+  return { levels: ranked, gravity, gravityLabel: gravityLabel(gravity), nearest };
+}
+
+function confluenceTone(side: ConfluenceLevel["side"]) {
+  if (side === "support") return "border-bull/50 bg-bull/10 text-bull";
+  if (side === "resistance") return "border-bear/50 bg-bear/10 text-bear";
+  return "border-magnet/50 bg-magnet/10 text-magnet";
+}
+
+function InstitutionalConfluenceLevels({
+  data,
+  confluence,
+}: {
+  data: OptionsData;
+  confluence: ConfluenceResult;
+}) {
+  const top = confluence.levels.slice(0, 5);
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-mono text-sm uppercase tracking-wider text-muted-foreground">
+          Institutional Confluence Levels
+        </h2>
+        <div className="font-mono text-[11px] text-muted-foreground">
+          Derived from observable positioning · {data.ticker}
+        </div>
+      </div>
+
+      {top.length === 0 ? (
+        <div className="mt-3 font-mono text-xs text-muted-foreground">
+          No confluence data available — using fallback. (Low confidence)
+        </div>
+      ) : (
+        <div className="mt-3 grid gap-2 md:grid-cols-3">
+          {top.slice(0, 3).map((lvl, i) => (
+            <div
+              key={lvl.strike}
+              className={`rounded-md border p-3 ${confluenceTone(lvl.side)}`}
+            >
+              <div className="flex items-baseline justify-between">
+                <div className="font-mono text-[11px] uppercase opacity-80">#{i + 1} Level</div>
+                <div className="font-mono text-[11px]">
+                  {lvl.distPct >= 0 ? "+" : ""}
+                  {lvl.distPct.toFixed(2)}%
+                </div>
+              </div>
+              <div className="mt-1 font-mono text-xl font-bold">${fmt(lvl.strike)}</div>
+              <div className="mt-0.5 font-mono text-[11px] opacity-80">
+                Confluence: {lvl.score.toFixed(1)}/10
+              </div>
+              {lvl.major && (
+                <div className="mt-1 inline-block rounded bg-foreground/10 px-1.5 py-0.5 font-mono text-[10px] uppercase">
+                  ★ Major Institutional Level
+                </div>
+              )}
+              <ul className="mt-2 space-y-0.5 font-mono text-[11px]">
+                {lvl.reasons.map((r) => (
+                  <li key={r}>✓ {r}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {top.length > 3 && (
+        <div className="mt-3 overflow-hidden rounded-md border border-border">
+          <table className="w-full font-mono text-[11px]">
+            <thead className="bg-muted/40 text-muted-foreground">
+              <tr>
+                <th className="px-2 py-1 text-left">#</th>
+                <th className="px-2 py-1 text-left">Strike</th>
+                <th className="px-2 py-1 text-right">Conf.</th>
+                <th className="px-2 py-1 text-right">Dist</th>
+                <th className="px-2 py-1 text-left">Reasons</th>
+              </tr>
+            </thead>
+            <tbody>
+              {top.slice(3).map((lvl, idx) => (
+                <tr key={lvl.strike} className="border-t border-border">
+                  <td className="px-2 py-1">{idx + 4}</td>
+                  <td className={`px-2 py-1 ${
+                    lvl.side === "support" ? "text-bull" :
+                    lvl.side === "resistance" ? "text-bear" : "text-magnet"}`}>
+                    ${fmt(lvl.strike)}
+                  </td>
+                  <td className="px-2 py-1 text-right">{lvl.score.toFixed(1)}/10</td>
+                  <td className="px-2 py-1 text-right">
+                    {lvl.distPct >= 0 ? "+" : ""}{lvl.distPct.toFixed(2)}%
+                  </td>
+                  <td className="px-2 py-1 text-muted-foreground">{lvl.reasons.join(" · ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center gap-3 font-mono text-[11px]">
+        <div className="rounded border border-border bg-muted/30 px-2 py-1">
+          Institutional Gravity Score:{" "}
+          <span className="font-bold text-foreground">{confluence.gravity.toFixed(1)}/10</span>{" "}
+          <span className="text-muted-foreground">({confluence.gravityLabel})</span>
+        </div>
+        {confluence.nearest && (
+          <div className="text-muted-foreground">
+            Most Important Level:{" "}
+            <span className="text-foreground">${fmt(confluence.nearest.strike)}</span>{" "}
+            ({confluence.nearest.distPct >= 0 ? "+" : ""}{confluence.nearest.distPct.toFixed(2)}%)
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TradePlanner({ data, levels, migration, regime, confluence }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult; confluence: ConfluenceResult }) {
   const histFn = useServerFn(fetchHistory);
   const dailyFn = useServerFn(fetchRecentDaily);
   const histQ = useQuery<HistSnap[]>({
@@ -3188,6 +3421,33 @@ function TradePlanner({ data, levels, migration, regime }: { data: OptionsData; 
     callScore += 2; callReasons.push("Gamma Breakout Up (+2)");
   } else if (regime.type === "GAMMA BREAKOUT DOWN") {
     putScore += 2; putReasons.push("Gamma Breakout Down (+2)");
+  }
+
+  // Confluence bonuses — confirmation factor only
+  const nearBand = price * 0.005; // 0.5%
+  const supportConfluence = confluence.levels.find(
+    (l) => l.side === "support" && Math.abs(l.strike - price) <= nearBand && l.score >= 5,
+  );
+  const resistanceConfluence = confluence.levels.find(
+    (l) => l.side === "resistance" && Math.abs(l.strike - price) <= nearBand && l.score >= 5,
+  );
+  if (supportConfluence) {
+    callScore += 1;
+    callReasons.push(
+      `Support Confluence @ ${fmt(supportConfluence.strike)} (${supportConfluence.score.toFixed(1)}/10) (+1)`,
+    );
+  }
+  if (resistanceConfluence) {
+    putScore += 1;
+    putReasons.push(
+      `Resistance Confluence @ ${fmt(resistanceConfluence.strike)} (${resistanceConfluence.score.toFixed(1)}/10) (+1)`,
+    );
+  }
+  const majorLevel = confluence.levels.find((l) => l.major);
+  if (majorLevel) {
+    const note = `Major Institutional Level @ ${fmt(majorLevel.strike)}`;
+    if (majorLevel.strike <= price) callReasons.push(`${note} (confirmation)`);
+    if (majorLevel.strike >= price) putReasons.push(`${note} (confirmation)`);
   }
 
   // Migration/regime must not single-handedly produce an A grade
