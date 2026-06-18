@@ -3423,6 +3423,33 @@ function TradePlanner({ data, levels, migration, regime, confluence }: { data: O
     putScore += 2; putReasons.push("Gamma Breakout Down (+2)");
   }
 
+  // Confluence bonuses — confirmation factor only
+  const nearBand = price * 0.005; // 0.5%
+  const supportConfluence = confluence.levels.find(
+    (l) => l.side === "support" && Math.abs(l.strike - price) <= nearBand && l.score >= 5,
+  );
+  const resistanceConfluence = confluence.levels.find(
+    (l) => l.side === "resistance" && Math.abs(l.strike - price) <= nearBand && l.score >= 5,
+  );
+  if (supportConfluence) {
+    callScore += 1;
+    callReasons.push(
+      `Support Confluence @ ${fmt(supportConfluence.strike)} (${supportConfluence.score.toFixed(1)}/10) (+1)`,
+    );
+  }
+  if (resistanceConfluence) {
+    putScore += 1;
+    putReasons.push(
+      `Resistance Confluence @ ${fmt(resistanceConfluence.strike)} (${resistanceConfluence.score.toFixed(1)}/10) (+1)`,
+    );
+  }
+  const majorLevel = confluence.levels.find((l) => l.major);
+  if (majorLevel) {
+    const note = `Major Institutional Level @ ${fmt(majorLevel.strike)}`;
+    if (majorLevel.strike <= price) callReasons.push(`${note} (confirmation)`);
+    if (majorLevel.strike >= price) putReasons.push(`${note} (confirmation)`);
+  }
+
   // Migration/regime must not single-handedly produce an A grade
   if (preCall < 7 && callScore >= 7) callScore = 6;
   if (prePut < 7 && putScore >= 7) putScore = 6;
