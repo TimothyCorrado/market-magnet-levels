@@ -3789,6 +3789,39 @@ function TradePlanner({ data, levels, migration, regime, confluence, holdStats }
     if (majorLevel.strike >= price) putReasons.push(`${note} (confirmation)`);
   }
 
+  // Confluence Hold Statistics — confirmation bonuses
+  const holdNearBand = price * 0.005; // 0.5%
+  const strongSupportNearby = holdStats.stats.find(
+    (s) => !s.lowSample && s.classification === "Strong Support" && s.strike <= price && (price - s.strike) <= holdNearBand,
+  );
+  const strongResistanceNearby = holdStats.stats.find(
+    (s) => !s.lowSample && s.classification === "Strong Resistance" && s.strike >= price && (s.strike - price) <= holdNearBand,
+  );
+  if (strongSupportNearby) {
+    callScore += 1;
+    callReasons.push(
+      `Strong support hold @ ${fmt(strongSupportNearby.strike)} (${strongSupportNearby.holdRate}% / n=${strongSupportNearby.tests}) (+1)`,
+    );
+  }
+  if (strongResistanceNearby) {
+    putScore += 1;
+    putReasons.push(
+      `Strong resistance hold @ ${fmt(strongResistanceNearby.strike)} (${strongResistanceNearby.holdRate}% / n=${strongResistanceNearby.tests}) (+1)`,
+    );
+  }
+  // Recently broken & unreclaimed → +1 opposite direction
+  const recentlyBroken = holdStats.stats.find((s) => s.recentlyBroken && !s.lowSample);
+  if (recentlyBroken) {
+    if (recentlyBroken.strike >= price) {
+      // broken resistance above → favor calls
+      callScore += 1;
+      callReasons.push(`Broken & unreclaimed @ ${fmt(recentlyBroken.strike)} (+1)`);
+    } else {
+      putScore += 1;
+      putReasons.push(`Broken & unreclaimed @ ${fmt(recentlyBroken.strike)} (+1)`);
+    }
+  }
+
   // Migration/regime must not single-handedly produce an A grade
   if (preCall < 7 && callScore >= 7) callScore = 6;
   if (prePut < 7 && putScore >= 7) putScore = 6;
