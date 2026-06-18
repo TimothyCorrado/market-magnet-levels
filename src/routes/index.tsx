@@ -572,12 +572,24 @@ function Dashboard() {
               data={data}
               confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
             />
+            <ConfluenceHoldStatistics
+              data={data}
+              confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
+              live={live}
+            />
             <TradePlanner
               data={data}
               levels={levels}
               migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
               regime={liveRegime!}
               confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              holdStats={computeConfluenceHoldStats(
+                data,
+                computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[]),
+                (snapshots.data ?? []) as SnapRow[],
+                { price: live.price, series: live.series },
+              )}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
