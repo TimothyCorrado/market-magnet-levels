@@ -1679,6 +1679,329 @@ function WallMigrationClassification({
   );
 }
 
+// ─────────────────────────── Gamma Migration Intelligence ───────────────────────────
+
+type GammaMigrationClass =
+  | "Strong Bullish Migration"
+  | "Bullish Migration"
+  | "Neutral"
+  | "Bearish Migration"
+  | "Strong Bearish Migration";
+
+type GammaDay = { day: string; gamma: number; firstPrice: number; lastPrice: number };
+
+type GammaMigrationOutcome = { day: string; gammaChange: number; pricePct: number };
+
+export type GammaMigrationResult = {
+  current: number | null;
+  previous: number | null;
+  avg5: number | null;
+  avg20: number | null;
+  change1: number | null;
+  change5: number | null;
+  velocity: number | null;
+  acceleration: number | null;
+  score: number;
+  classification: GammaMigrationClass;
+  trail: number[]; // chronological gamma sequence (oldest → newest, incl. current)
+  reasons: string[];
+  outcomes: GammaMigrationOutcome[];
+  upDays: number;
+  downDays: number;
+  avgMovePct: number | null;
+  winRate: number | null;
+  sampleSize: number;
+  lowSample: boolean;
+  hasYesterday: boolean;
+};
+
+function dayKey(iso: string): string {
+  return iso.slice(0, 10);
+}
+
+function buildGammaDays(snapshots: SnapRow[]): GammaDay[] {
+  const byDay = new Map<string, SnapRow[]>();
+  for (const s of snapshots) {
+    if (s.gamma_wall == null || !isFinite(s.gamma_wall)) continue;
+    const k = dayKey(s.created_at);
+    const arr = byDay.get(k) ?? [];
+    arr.push(s);
+    byDay.set(k, arr);
+  }
+  const days: GammaDay[] = [];
+  for (const [day, rows] of byDay) {
+    rows.sort((a, b) => +new Date(a.created_at) - +new Date(b.created_at));
+    const last = rows[rows.length - 1];
+    if (last.gamma_wall == null) continue;
+    days.push({
+      day,
+      gamma: last.gamma_wall,
+      firstPrice: rows[0].current_price,
+      lastPrice: last.current_price,
+    });
+  }
+  days.sort((a, b) => (a.day < b.day ? 1 : -1)); // newest first
+  return days;
+}
+
+function meanOrNull(xs: number[]): number | null {
+  if (!xs.length) return null;
+  return xs.reduce((a, b) => a + b, 0) / xs.length;
+}
+
+function scoreGammaMigration(opts: {
+  change1: number | null;
+  gamma: number | null;
+  avg5: number | null;
+  avg20: number | null;
+}): number {
+  let s = 0;
+  const c = opts.change1;
+  if (c != null) {
+    if (c >= 3) s += 2;
+    else if (c >= 1) s += 1;
+    else if (c <= -3) s -= 2;
+    else if (c <= -1) s -= 1;
+  }
+  if (opts.gamma != null && opts.avg5 != null && opts.gamma > opts.avg5) s += 1;
+  if (opts.gamma != null && opts.avg20 != null && opts.gamma > opts.avg20) s += 1;
+  return s;
+}
+
+function classifyGammaMigration(s: number): GammaMigrationClass {
+  if (s >= 4) return "Strong Bullish Migration";
+  if (s >= 2) return "Bullish Migration";
+  if (s >= -1) return "Neutral";
+  if (s >= -3) return "Bearish Migration";
+  return "Strong Bearish Migration";
+}
+
+function computeGammaMigration(data: OptionsData, levels: Levels, snapshots: SnapRow[]): GammaMigrationResult {
+  const todayKey = dayKey(new Date().toISOString());
+  const liveGamma = levels.gammaWall?.strike ?? null;
+  const allDays = buildGammaDays(snapshots);
+  // Exclude any same-day snapshot — "current" is live gamma
+  const priorDays = allDays.filter((d) => d.day !== todayKey);
+
+  const previous = priorDays[0]?.gamma ?? null;
+  const prior5 = priorDays.slice(0, 5).map((d) => d.gamma);
+  const prior20 = priorDays.slice(0, 20).map((d) => d.gamma);
+  const avg5 = meanOrNull(prior5);
+  const avg20 = meanOrNull(prior20);
+
+  const change1 = liveGamma != null && previous != null ? +(liveGamma - previous).toFixed(2) : null;
+  const fifthBack = priorDays[4]?.gamma ?? null;
+  const change5 = liveGamma != null && fifthBack != null ? +(liveGamma - fifthBack).toFixed(2) : null;
+  const velocity = change1; // 1-day velocity in points
+  const priorChange1 =
+    priorDays[0]?.gamma != null && priorDays[1]?.gamma != null
+      ? priorDays[0].gamma - priorDays[1].gamma
+      : null;
+  const acceleration = change1 != null && priorChange1 != null ? +(change1 - priorChange1).toFixed(2) : null;
+
+  const score = scoreGammaMigration({ change1, gamma: liveGamma, avg5, avg20 });
+  const classification = classifyGammaMigration(score);
+
+  const reasons: string[] = [];
+  if (change1 != null) {
+    if (change1 >= 3) reasons.push(`Gamma moved up ${fmtDelta(change1)} overnight (+2)`);
+    else if (change1 >= 1) reasons.push(`Gamma moved up ${fmtDelta(change1)} overnight (+1)`);
+    else if (change1 <= -3) reasons.push(`Gamma moved down ${fmtDelta(change1)} overnight (-2)`);
+    else if (change1 <= -1) reasons.push(`Gamma moved down ${fmtDelta(change1)} overnight (-1)`);
+    else reasons.push(`Gamma roughly flat vs. prior session`);
+  }
+  if (liveGamma != null && avg5 != null) {
+    reasons.push(`Gamma ${liveGamma > avg5 ? "above" : "below"} 5-day average (${avg5.toFixed(2)})`);
+  }
+  if (liveGamma != null && avg20 != null) {
+    reasons.push(`Gamma ${liveGamma > avg20 ? "above" : "below"} 20-day average (${avg20.toFixed(2)})`);
+  }
+
+  // Trail — last 3 prior days (oldest→newest) plus live
+  const trailDays = priorDays.slice(0, 3).map((d) => d.gamma).reverse();
+  const trail = liveGamma != null ? [...trailDays, liveGamma] : trailDays;
+
+  // Historical outcomes — for each prior day i, recompute its score using the chain behind it
+  const outcomes: GammaMigrationOutcome[] = [];
+  for (let i = 0; i < priorDays.length - 1; i++) {
+    const d = priorDays[i];
+    const prev = priorDays[i + 1];
+    const c1 = d.gamma - prev.gamma;
+    const a5 = meanOrNull(priorDays.slice(i + 1, i + 6).map((x) => x.gamma));
+    const a20 = meanOrNull(priorDays.slice(i + 1, i + 21).map((x) => x.gamma));
+    const s = scoreGammaMigration({ change1: c1, gamma: d.gamma, avg5: a5, avg20: a20 });
+    if (classifyGammaMigration(s) !== classification) continue;
+    if (d.firstPrice <= 0) continue;
+    const pricePct = ((d.lastPrice - d.firstPrice) / d.firstPrice) * 100;
+    outcomes.push({ day: d.day, gammaChange: +c1.toFixed(2), pricePct: +pricePct.toFixed(2) });
+  }
+  const sampleSize = outcomes.length;
+  const upDays = outcomes.filter((o) => o.pricePct > 0).length;
+  const downDays = outcomes.filter((o) => o.pricePct < 0).length;
+  const avgMovePct = sampleSize ? +(outcomes.reduce((a, b) => a + b.pricePct, 0) / sampleSize).toFixed(2) : null;
+  // Win rate = directional accuracy of the migration's bias
+  const bullish = score >= 2;
+  const bearish = score <= -2;
+  const wins = bullish ? upDays : bearish ? downDays : Math.max(upDays, downDays);
+  const winRate = sampleSize ? Math.round((wins / sampleSize) * 100) : null;
+
+  return {
+    current: liveGamma,
+    previous,
+    avg5,
+    avg20,
+    change1,
+    change5,
+    velocity,
+    acceleration,
+    score,
+    classification,
+    trail,
+    reasons,
+    outcomes: outcomes.slice(0, 8),
+    upDays,
+    downDays,
+    avgMovePct,
+    winRate,
+    sampleSize,
+    lowSample: sampleSize < 10,
+    hasYesterday: previous != null && liveGamma != null,
+  };
+}
+
+function gammaMigrationTone(c: GammaMigrationClass) {
+  switch (c) {
+    case "Strong Bullish Migration": return "border-bull/60 bg-bull/20 text-bull";
+    case "Bullish Migration": return "border-emerald-500/40 bg-emerald-500/10 text-emerald-300";
+    case "Neutral": return "border-yellow-500/40 bg-yellow-500/10 text-yellow-300";
+    case "Bearish Migration": return "border-orange-500/40 bg-orange-500/10 text-orange-300";
+    case "Strong Bearish Migration": return "border-bear/60 bg-bear/20 text-bear";
+  }
+}
+
+function GammaMigrationIntelligence({
+  data,
+  levels,
+  snapshots,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  snapshots: SnapRow[];
+}) {
+  const g = useMemo(() => computeGammaMigration(data, levels, snapshots), [data, levels, snapshots]);
+  const tone = gammaMigrationTone(g.classification);
+
+  const arrow = (a: number, b: number) =>
+    b > a ? <span className="text-bull">↑</span> : b < a ? <span className="text-bear">↓</span> : <span className="text-muted-foreground">→</span>;
+
+  return (
+    <div className={`rounded-lg border p-4 ${tone}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-mono text-sm font-bold uppercase tracking-wider">Gamma Migration Intelligence</h2>
+        <span className="rounded-md border border-border/40 bg-background/40 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider">
+          Score: {g.score > 0 ? `+${g.score}` : g.score}
+        </span>
+      </div>
+
+      {!g.hasYesterday ? (
+        <p className="font-mono text-xs text-muted-foreground">
+          No prior-session gamma snapshot available yet. Save snapshots daily to enable gamma migration scoring.
+        </p>
+      ) : (
+        <>
+          <div className="mb-3 font-mono text-lg font-bold">{g.classification}</div>
+
+          <div className="mb-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
+            <Stat label="Current Gamma" value={g.current != null ? fmt(g.current) : "—"} />
+            <Stat label="Yesterday" value={g.previous != null ? fmt(g.previous) : "—"} />
+            <Stat label="5-Day Avg" value={g.avg5 != null ? fmt(g.avg5) : "—"} />
+            <Stat label="20-Day Avg" value={g.avg20 != null ? fmt(g.avg20) : "—"} />
+          </div>
+
+          <div className="mb-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
+            <Stat label="Change (1D)" value={g.change1 != null ? fmtDelta(g.change1) || "0" : "—"} />
+            <Stat label="Change (5D)" value={g.change5 != null ? fmtDelta(g.change5) || "0" : "—"} />
+            <Stat label="Velocity" value={g.velocity != null ? fmtDelta(g.velocity) || "0" : "—"} />
+            <Stat label="Acceleration" value={g.acceleration != null ? fmtDelta(g.acceleration) || "0" : "—"} />
+          </div>
+
+          {g.trail.length >= 2 && (
+            <div className="mb-3 rounded-md border border-border/40 bg-background/40 p-2">
+              <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Migration Trail</div>
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-sm">
+                {g.trail.map((v, i) => (
+                  <span key={i} className="flex items-center gap-1.5">
+                    <span className="font-bold">{fmt(v)}</span>
+                    {i < g.trail.length - 1 && arrow(v, g.trail[i + 1])}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="mb-3">
+            <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Reasoning</div>
+            <ul className="space-y-0.5 font-mono text-xs">
+              {g.reasons.length ? g.reasons.map((r, i) => <li key={i}>✓ {r}</li>) : <li className="text-muted-foreground">No measurable shift vs. recent sessions.</li>}
+            </ul>
+          </div>
+
+          <div className="rounded-md border border-border/40 bg-background/40 p-2">
+            <div className="mb-1 flex items-center justify-between">
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Historical Outcomes — sessions classified "{g.classification}"
+              </div>
+              {g.lowSample && (
+                <span className="rounded border border-yellow-500/50 bg-yellow-500/10 px-1 font-mono text-[10px] text-yellow-300">
+                  Low Sample (n={g.sampleSize})
+                </span>
+              )}
+            </div>
+
+            {g.sampleSize === 0 ? (
+              <div className="font-mono text-xs text-muted-foreground">No matching historical sessions yet.</div>
+            ) : (
+              <>
+                <div className="mb-2 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
+                  <Stat label="Sessions" value={String(g.sampleSize)} />
+                  <Stat label="Up / Down" value={`${g.upDays} / ${g.downDays}`} />
+                  <Stat label="Avg Move" value={g.avgMovePct != null ? `${g.avgMovePct > 0 ? "+" : ""}${g.avgMovePct.toFixed(2)}%` : "—"} />
+                  <Stat label="Win Rate" value={g.winRate != null ? `${g.winRate}%` : "—"} />
+                </div>
+                <div className="mt-2">
+                  <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Most Recent Similar Days</div>
+                  <table className="w-full font-mono text-[11px]">
+                    <thead className="text-muted-foreground">
+                      <tr>
+                        <th className="text-left">Date</th>
+                        <th className="text-right">Gamma Δ</th>
+                        <th className="text-right">Price Δ</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {g.outcomes.slice(0, 5).map((o) => (
+                        <tr key={o.day} className="border-t border-border/30">
+                          <td className="py-0.5">{o.day}</td>
+                          <td className={`py-0.5 text-right ${o.gammaChange > 0 ? "text-bull" : o.gammaChange < 0 ? "text-bear" : ""}`}>
+                            {fmtDelta(o.gammaChange) || "0"}
+                          </td>
+                          <td className={`py-0.5 text-right ${o.pricePct > 0 ? "text-bull" : o.pricePct < 0 ? "text-bear" : ""}`}>
+                            {o.pricePct > 0 ? "+" : ""}{o.pricePct.toFixed(2)}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─────────────────────────── Expected Trading Range ───────────────────────────
 
 function findAtmStrike(data: OptionsData): { row: typeof data.strikes[number]; em: number } | null {
