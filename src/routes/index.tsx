@@ -399,6 +399,17 @@ function Dashboard() {
     return () => clearInterval(id);
   }, []);
 
+  const [liveGrades, setLiveGrades] = useState<{ callGrade: string; putGrade: string; callScore: number; putScore: number } | null>(null);
+  const handleGrades = useMemo(
+    () => (g: { callGrade: string; putGrade: string; callScore: number; putScore: number }) =>
+      setLiveGrades((prev) =>
+        prev && prev.callGrade === g.callGrade && prev.putGrade === g.putGrade && prev.callScore === g.callScore && prev.putScore === g.putScore
+          ? prev
+          : g,
+      ),
+    [],
+  );
+
   const save = useMutation({
     mutationFn: async () => {
       if (!data || !levels) throw new Error("No data");
