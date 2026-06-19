@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { useLivePrice } from "@/lib/useLivePrice";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
+import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/lib/outcomes.functions";
 import { fetchHistory, type HistSnap } from "@/lib/history.functions";
 import { fetchRecentDaily, type DailyBar } from "@/lib/planner.functions";
 import { toast } from "sonner";
