@@ -79,5 +79,5 @@ export const listSetupOutcomes = createServerFn({ method: "GET" })
       .order("trade_date", { ascending: false })
       .limit(500);
     if (error) throw new Error(error.message);
-    return (rows ?? []) as SetupOutcomeRow[];
+    return ((rows ?? []) as unknown) as SetupOutcomeRow[];
   });
