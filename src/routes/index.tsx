@@ -556,6 +556,7 @@ function Dashboard() {
             <HistoricalWallChart data={data} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <HistoricalIntelligence data={data} levels={levels} />
             <WallMigrationClassification data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
+            <GammaMigrationIntelligence data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
             <DayTypeEngine
               data={data}
               levels={levels}
@@ -590,6 +591,7 @@ function Dashboard() {
                 (snapshots.data ?? []) as SnapRow[],
                 { price: live.price, series: live.series },
               )}
+              gammaMigration={computeGammaMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
