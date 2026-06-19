@@ -4175,6 +4175,10 @@ function TradePlanner({ data, levels, migration, regime, confluence, holdStats, 
   const callGrade = gradeOf(callScore);
   const putGrade = gradeOf(putScore);
 
+  useEffect(() => {
+    onGrades?.({ callGrade, putGrade, callScore, putScore });
+  }, [callGrade, putGrade, callScore, putScore, onGrades]);
+
   // Trade plans
   const callPlan = useMemo(() => {
     if (putWall == null) return null;
