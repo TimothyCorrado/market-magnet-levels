@@ -4159,6 +4159,15 @@ function TradePlanner({ data, levels, migration, regime, confluence, holdStats, 
     }
   }
 
+  // Gamma Migration bias — confirmation factor only (cannot create A alone, n>=10)
+  if (gammaMigration.hasYesterday && !gammaMigration.lowSample) {
+    if (gammaMigration.classification === "Strong Bullish Migration") {
+      callScore += 1; callReasons.push(`Strong Bullish Gamma Migration (+1)`);
+    } else if (gammaMigration.classification === "Strong Bearish Migration") {
+      putScore += 1; putReasons.push(`Strong Bearish Gamma Migration (+1)`);
+    }
+  }
+
   // Migration/regime must not single-handedly produce an A grade
   if (preCall < 7 && callScore >= 7) callScore = 6;
   if (prePut < 7 && putScore >= 7) putScore = 6;
