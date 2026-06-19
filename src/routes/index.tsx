@@ -603,6 +603,18 @@ function Dashboard() {
                 { price: live.price, series: live.series },
               )}
               gammaMigration={computeGammaMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              onGrades={handleGrades}
+            />
+            <SetupOutcomeTracker
+              data={data}
+              levels={levels}
+              snapshots={(snapshots.data ?? []) as SnapRow[]}
+              live={live}
+              migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              gammaMigration={computeGammaMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              regime={liveRegime!}
+              confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
+              liveGrades={liveGrades}
             />
             <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
               <SummaryCard data={data} levels={levels} />
