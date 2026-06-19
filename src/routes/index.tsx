@@ -3986,7 +3986,7 @@ function ConfluenceHoldStatistics({
   );
 }
 
-function TradePlanner({ data, levels, migration, regime, confluence, holdStats }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult; confluence: ConfluenceResult; holdStats: ConfluenceHoldResult }) {
+function TradePlanner({ data, levels, migration, regime, confluence, holdStats, gammaMigration }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult; confluence: ConfluenceResult; holdStats: ConfluenceHoldResult; gammaMigration: GammaMigrationResult }) {
   const histFn = useServerFn(fetchHistory);
   const dailyFn = useServerFn(fetchRecentDaily);
   const histQ = useQuery<HistSnap[]>({
