@@ -32,6 +32,96 @@ export type Database = {
         }
         Relationships: []
       }
+      setup_outcomes: {
+        Row: {
+          adverse_excursion_pct: number | null
+          call_grade: string | null
+          call_score: number | null
+          call_success: boolean | null
+          close_price: number
+          created_at: string
+          day_type: string | null
+          favorable_excursion_pct: number | null
+          gamma_migration_class: string | null
+          gamma_migration_score: number | null
+          gamma_regime: string | null
+          high_price: number | null
+          id: string
+          institutional_gravity: number | null
+          low_price: number | null
+          move_pct: number | null
+          open_price: number
+          put_grade: string | null
+          put_score: number | null
+          put_success: boolean | null
+          ticker: string
+          top_confluence_score: number | null
+          top_confluence_strike: number | null
+          trade_date: string
+          updated_at: string
+          wall_migration_class: string | null
+          wall_migration_score: number | null
+        }
+        Insert: {
+          adverse_excursion_pct?: number | null
+          call_grade?: string | null
+          call_score?: number | null
+          call_success?: boolean | null
+          close_price: number
+          created_at?: string
+          day_type?: string | null
+          favorable_excursion_pct?: number | null
+          gamma_migration_class?: string | null
+          gamma_migration_score?: number | null
+          gamma_regime?: string | null
+          high_price?: number | null
+          id?: string
+          institutional_gravity?: number | null
+          low_price?: number | null
+          move_pct?: number | null
+          open_price: number
+          put_grade?: string | null
+          put_score?: number | null
+          put_success?: boolean | null
+          ticker: string
+          top_confluence_score?: number | null
+          top_confluence_strike?: number | null
+          trade_date: string
+          updated_at?: string
+          wall_migration_class?: string | null
+          wall_migration_score?: number | null
+        }
+        Update: {
+          adverse_excursion_pct?: number | null
+          call_grade?: string | null
+          call_score?: number | null
+          call_success?: boolean | null
+          close_price?: number
+          created_at?: string
+          day_type?: string | null
+          favorable_excursion_pct?: number | null
+          gamma_migration_class?: string | null
+          gamma_migration_score?: number | null
+          gamma_regime?: string | null
+          high_price?: number | null
+          id?: string
+          institutional_gravity?: number | null
+          low_price?: number | null
+          move_pct?: number | null
+          open_price?: number
+          put_grade?: string | null
+          put_score?: number | null
+          put_success?: boolean | null
+          ticker?: string
+          top_confluence_score?: number | null
+          top_confluence_strike?: number | null
+          trade_date?: string
+          updated_at?: string
+          wall_migration_class?: string | null
+          wall_migration_score?: number | null
+        }
+        Relationships: []
+      }
       snapshots: {
         Row: {
           bucket_ts: string | null
