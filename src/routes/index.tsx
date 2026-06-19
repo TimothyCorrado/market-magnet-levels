@@ -4384,3 +4384,284 @@ function TradePlanner({ data, levels, migration, regime, confluence, holdStats, 
     </>
   );
 }
+
+// ─────────────────────────── Setup Outcome Tracker ───────────────────────────
+
+type OutcomeDerived = {
+  open: number;
+  close: number;
+  high: number;
+  low: number;
+  callSuccess: boolean | null;
+  putSuccess: boolean | null;
+  favorablePct: number;
+  adversePct: number;
+  movePct: number;
+};
+
+function deriveTodayOutcome(
+  data: OptionsData,
+  snapshots: SnapRow[],
+  live: { price: number | null; series: { t: number; p: number }[] },
+): OutcomeDerived | null {
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const todaysSnaps = snapshots
+    .filter((s) => s.created_at.slice(0, 10) === todayKey)
+    .sort((a, b) => +new Date(a.created_at) - +new Date(b.created_at));
+  // Combined intraday series: snapshots' current_price + live series
+  const points: { t: number; p: number }[] = [];
+  for (const s of todaysSnaps) {
+    if (isFinite(s.current_price)) points.push({ t: +new Date(s.created_at), p: s.current_price });
+  }
+  for (const lp of live.series) {
+    if (lp.t && isFinite(lp.p) && lp.t > (points[0]?.t ?? 0)) points.push({ t: lp.t, p: lp.p });
+  }
+  if (live.price != null && isFinite(live.price)) points.push({ t: Date.now(), p: live.price });
+  points.sort((a, b) => a.t - b.t);
+  if (points.length < 2) return null;
+
+  const open = points[0].p;
+  const close = points[points.length - 1].p;
+  let high = open;
+  let low = open;
+  let callSuccess: boolean | null = null;
+  let putSuccess: boolean | null = null;
+  const upThr = open * 1.005;
+  const dnThr = open * 0.995;
+  for (const pt of points) {
+    if (pt.p > high) high = pt.p;
+    if (pt.p < low) low = pt.p;
+    if (callSuccess === null && putSuccess === null) {
+      if (pt.p >= upThr) { callSuccess = true; putSuccess = false; }
+      else if (pt.p <= dnThr) { putSuccess = true; callSuccess = false; }
+    }
+  }
+  const favorablePct = +(((high - open) / open) * 100).toFixed(2);
+  const adversePct = +(((open - low) / open) * 100).toFixed(2);
+  const movePct = +(((close - open) / open) * 100).toFixed(2);
+  return { open, close, high, low, callSuccess, putSuccess, favorablePct, adversePct, movePct };
+}
+
+type GradeKey = "A" | "B" | "C" | "D";
+
+function aggregateByGrade(rows: SetupOutcomeRow[]) {
+  const buckets: Record<GradeKey, { trades: number; wins: number; losses: number; favSum: number; advSum: number; moveSum: number }> = {
+    A: { trades: 0, wins: 0, losses: 0, favSum: 0, advSum: 0, moveSum: 0 },
+    B: { trades: 0, wins: 0, losses: 0, favSum: 0, advSum: 0, moveSum: 0 },
+    C: { trades: 0, wins: 0, losses: 0, favSum: 0, advSum: 0, moveSum: 0 },
+    D: { trades: 0, wins: 0, losses: 0, favSum: 0, advSum: 0, moveSum: 0 },
+  };
+  const sides: ("call" | "put")[] = ["call", "put"];
+  for (const r of rows) {
+    for (const side of sides) {
+      const grade = side === "call" ? r.call_grade : r.put_grade;
+      const success = side === "call" ? r.call_success : r.put_success;
+      if (!grade || !(grade in buckets) || success === null) continue;
+      const b = buckets[grade as GradeKey];
+      b.trades += 1;
+      if (success) b.wins += 1; else b.losses += 1;
+      b.favSum += r.favorable_excursion_pct ?? 0;
+      b.advSum += r.adverse_excursion_pct ?? 0;
+      b.moveSum += r.move_pct ?? 0;
+    }
+  }
+  return buckets;
+}
+
+function findBestCombo(rows: SetupOutcomeRow[]) {
+  const map = new Map<string, { trades: number; wins: number; tag: string }>();
+  for (const r of rows) {
+    if (r.call_success === null && r.put_success === null) continue;
+    const dayType = r.day_type ?? "—";
+    const mig = r.gamma_migration_class ?? r.wall_migration_class ?? "—";
+    const conf = (r.top_confluence_score ?? 0) >= 8 ? "Confluence > 8" : "Confluence ≤ 8";
+    const key = `${dayType} | ${mig} | ${conf}`;
+    const sides: ("call" | "put")[] = ["call", "put"];
+    for (const side of sides) {
+      const success = side === "call" ? r.call_success : r.put_success;
+      if (success === null) continue;
+      const entry = map.get(key) ?? { trades: 0, wins: 0, tag: key };
+      entry.trades += 1;
+      if (success) entry.wins += 1;
+      map.set(key, entry);
+    }
+  }
+  const eligible = Array.from(map.values()).filter((e) => e.trades >= 5);
+  if (!eligible.length) return null;
+  eligible.sort((a, b) => b.wins / b.trades - a.wins / a.trades);
+  const best = eligible[0];
+  return { tag: best.tag, trades: best.trades, wins: best.wins, winRate: Math.round((best.wins / best.trades) * 100) };
+}
+
+function confidenceFromN(n: number): { label: "Low Confidence" | "Medium Confidence" | "High Confidence"; tone: string } {
+  if (n >= 30) return { label: "High Confidence", tone: "border-bull/40 bg-bull/15 text-bull" };
+  if (n >= 10) return { label: "Medium Confidence", tone: "border-yellow-500/40 bg-yellow-500/15 text-yellow-300" };
+  return { label: "Low Confidence", tone: "border-border bg-muted text-muted-foreground" };
+}
+
+function SetupOutcomeTracker({
+  data,
+  levels,
+  snapshots,
+  live,
+  migration,
+  gammaMigration,
+  regime,
+  confluence,
+  liveGrades,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  snapshots: SnapRow[];
+  live: { price: number | null; series: { t: number; p: number }[] };
+  migration: MigrationResult;
+  gammaMigration: GammaMigrationResult;
+  regime: GammaRegimeResult;
+  confluence: ConfluenceResult;
+  liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null;
+}) {
+  const listFn = useServerFn(listSetupOutcomes);
+  const upsertFn = useServerFn(upsertSetupOutcome);
+  const outcomesQ = useQuery<SetupOutcomeRow[]>({
+    queryKey: ["setup-outcomes", data.ticker],
+    queryFn: () => listFn({ data: { ticker: data.ticker } }) as Promise<SetupOutcomeRow[]>,
+    staleTime: 60_000,
+  });
+
+  const derived = useMemo(() => deriveTodayOutcome(data, snapshots, live), [data, snapshots, live]);
+  const dayType = useMemo(() => classifyDayType(data, levels, snapshots).type, [data, levels, snapshots]);
+  const topConfluence = confluence.levels[0] ?? null;
+
+  const save = useMutation({
+    mutationFn: async () => {
+      if (!derived || !liveGrades) throw new Error("Not enough data to record today's outcome yet.");
+      await upsertFn({
+        data: {
+          trade_date: new Date().toISOString().slice(0, 10),
+          ticker: data.ticker,
+          day_type: dayType,
+          gamma_regime: regime.type,
+          wall_migration_score: migration.score,
+          wall_migration_class: migration.classification,
+          gamma_migration_score: gammaMigration.score,
+          gamma_migration_class: gammaMigration.classification,
+          call_grade: liveGrades.callGrade,
+          put_grade: liveGrades.putGrade,
+          call_score: liveGrades.callScore,
+          put_score: liveGrades.putScore,
+          institutional_gravity: confluence.gravity,
+          top_confluence_strike: topConfluence?.strike ?? null,
+          top_confluence_score: topConfluence?.score ?? null,
+          open_price: derived.open,
+          close_price: derived.close,
+          high_price: derived.high,
+          low_price: derived.low,
+          call_success: derived.callSuccess,
+          put_success: derived.putSuccess,
+          favorable_excursion_pct: derived.favorablePct,
+          adverse_excursion_pct: derived.adversePct,
+          move_pct: derived.movePct,
+        },
+      });
+    },
+    onSuccess: () => {
+      toast.success("Today's outcome recorded.");
+      outcomesQ.refetch();
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to save outcome"),
+  });
+
+  const rows = outcomesQ.data ?? [];
+  const buckets = useMemo(() => aggregateByGrade(rows), [rows]);
+  const totalTrades = (["A", "B", "C", "D"] as GradeKey[]).reduce((a, g) => a + buckets[g].trades, 0);
+  const conf = confidenceFromN(totalTrades);
+  const best = useMemo(() => findBestCombo(rows), [rows]);
+
+  const gradeTone = (g: GradeKey) =>
+    g === "A"
+      ? "border-bull/50 bg-bull/10 text-bull"
+      : g === "B"
+        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+        : g === "C"
+          ? "border-yellow-500/40 bg-yellow-500/10 text-yellow-300"
+          : "border-bear/40 bg-bear/10 text-bear";
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-mono text-sm font-bold uppercase tracking-wider">Setup Outcome Tracker</h2>
+        <div className="flex items-center gap-2">
+          <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${conf.tone}`}>
+            {conf.label} · n={totalTrades}
+          </span>
+          <button
+            onClick={() => save.mutate()}
+            disabled={save.isPending || !derived || !liveGrades}
+            className="rounded-md border border-primary bg-primary/20 px-2 py-1 font-mono text-[11px] uppercase tracking-wider text-primary hover:bg-primary/30 disabled:opacity-40"
+          >
+            {save.isPending ? "Saving…" : "Save Today's Outcome"}
+          </button>
+        </div>
+      </div>
+
+      {derived ? (
+        <div className="mb-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-5">
+          <Stat label="Open" value={`$${fmt(derived.open)}`} />
+          <Stat label="Now/Close" value={`$${fmt(derived.close)}`} />
+          <Stat label="Move" value={`${derived.movePct > 0 ? "+" : ""}${derived.movePct.toFixed(2)}%`} />
+          <Stat label="Call ✓" value={derived.callSuccess === null ? "Pending" : derived.callSuccess ? "Yes" : "No"} />
+          <Stat label="Put ✓" value={derived.putSuccess === null ? "Pending" : derived.putSuccess ? "Yes" : "No"} />
+        </div>
+      ) : (
+        <p className="mb-3 font-mono text-xs text-muted-foreground">
+          Need at least two intraday price points today to derive an outcome. Save a snapshot or wait for live ticks.
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {(["A", "B", "C", "D"] as GradeKey[]).map((g) => {
+          const b = buckets[g];
+          const wr = b.trades ? Math.round((b.wins / b.trades) * 100) : null;
+          const avgMove = b.trades ? +(b.moveSum / b.trades).toFixed(2) : null;
+          const avgFav = b.trades ? +(b.favSum / b.trades).toFixed(2) : null;
+          const avgAdv = b.trades ? +(b.advSum / b.trades).toFixed(2) : null;
+          return (
+            <div key={g} className={`rounded-md border p-2 font-mono text-xs ${gradeTone(g)}`}>
+              <div className="mb-1 flex items-center justify-between">
+                <div className="text-sm font-bold">{g} Setups</div>
+                <div className="text-[10px] opacity-70">n={b.trades}</div>
+              </div>
+              <div>Wins: {b.wins}</div>
+              <div>Losses: {b.losses}</div>
+              <div>Win Rate: {wr != null ? `${wr}%` : "—"}</div>
+              <div className="mt-1 text-[10px] opacity-80">
+                <div>Avg Move: {avgMove != null ? `${avgMove > 0 ? "+" : ""}${avgMove}%` : "—"}</div>
+                <div>Avg Fav Excursion: {avgFav != null ? `${avgFav}%` : "—"}</div>
+                <div>Avg Adv Excursion: {avgAdv != null ? `${avgAdv}%` : "—"}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-3 rounded-md border border-border/60 bg-secondary/30 p-3">
+        <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Best Performing Setup Type</div>
+        {best ? (
+          <div className="font-mono text-xs">
+            <div className="text-sm font-bold text-foreground">{best.tag}</div>
+            <div className="mt-1 text-muted-foreground">
+              Trades: {best.trades} · Wins: {best.wins} · Win Rate: <span className="text-bull">{best.winRate}%</span>
+            </div>
+          </div>
+        ) : (
+          <div className="font-mono text-xs text-muted-foreground">Not enough recorded outcomes yet (need at least 5 in a single combination).</div>
+        )}
+      </div>
+
+      <div className="mt-3 font-mono text-[10px] text-muted-foreground">
+        Outcomes are stored once per ticker per day. Press "Save Today's Outcome" near the close — re-saving updates the same row.
+        Call/Put success: price reached +0.50% / −0.50% from the session open before the opposite threshold.
+      </div>
+    </div>
+  );
+}
