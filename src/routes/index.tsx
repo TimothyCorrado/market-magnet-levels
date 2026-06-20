@@ -4635,7 +4635,7 @@ function SetupOutcomeTracker({
     [derived, liveGrades, upsertFn, targetDateKey, data.ticker, dayType, regime, migration, gammaMigration, confluence, topConfluence],
   );
 
-  const save = useMutation({
+  const save = useMutation<boolean, Error, { auto: boolean }>({
     mutationFn: saveOutcome,
     onSuccess: (wasAuto) => {
       toast.success(wasAuto ? "Auto-saved today's outcome." : "Outcome saved.");
