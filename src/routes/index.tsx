@@ -4406,24 +4406,68 @@ type OutcomeDerived = {
   movePct: number;
 };
 
-function deriveTodayOutcome(
-  data: OptionsData,
+// ET time helpers
+function getEtParts(date: Date = new Date()) {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false, weekday: "short",
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value])) as Record<string, string>;
+  const hour = parts.hour === "24" ? 0 : parseInt(parts.hour, 10);
+  return {
+    dateKey: `${parts.year}-${parts.month}-${parts.day}`,
+    hour,
+    minute: parseInt(parts.minute, 10),
+    weekday: parts.weekday, // "Mon" ... "Sun"
+  };
+}
+function isWeekday(weekday: string) {
+  return ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday);
+}
+type MarketPhase = "pre" | "open" | "closeWindow" | "afterHours" | "closedDay";
+function getMarketPhase(): { phase: MarketPhase; et: ReturnType<typeof getEtParts> } {
+  const et = getEtParts();
+  if (!isWeekday(et.weekday)) return { phase: "closedDay", et };
+  const m = et.hour * 60 + et.minute;
+  if (m < 9 * 60 + 30) return { phase: "pre", et };
+  if (m < 16 * 60) return { phase: "open", et };
+  if (m < 16 * 60 + 15) return { phase: "closeWindow", et };
+  return { phase: "afterHours", et };
+}
+function latestSessionDateKey(snapshots: SnapRow[]): string | null {
+  const keys = new Set<string>();
+  for (const s of snapshots) {
+    const et = getEtParts(new Date(s.created_at));
+    keys.add(et.dateKey);
+  }
+  if (!keys.size) return null;
+  return Array.from(keys).sort().pop()!;
+}
+
+function deriveOutcomeForDate(
+  dateKey: string,
   snapshots: SnapRow[],
   live: { price: number | null; series: { t: number; p: number }[] },
+  includeLive: boolean,
 ): OutcomeDerived | null {
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const todaysSnaps = snapshots
-    .filter((s) => s.created_at.slice(0, 10) === todayKey)
+  const daySnaps = snapshots
+    .filter((s) => getEtParts(new Date(s.created_at)).dateKey === dateKey)
     .sort((a, b) => +new Date(a.created_at) - +new Date(b.created_at));
-  // Combined intraday series: snapshots' current_price + live series
   const points: { t: number; p: number }[] = [];
-  for (const s of todaysSnaps) {
+  for (const s of daySnaps) {
     if (isFinite(s.current_price)) points.push({ t: +new Date(s.created_at), p: s.current_price });
   }
-  for (const lp of live.series) {
-    if (lp.t && isFinite(lp.p) && lp.t > (points[0]?.t ?? 0)) points.push({ t: lp.t, p: lp.p });
+  if (includeLive) {
+    for (const lp of live.series) {
+      if (lp.t && isFinite(lp.p) && getEtParts(new Date(lp.t)).dateKey === dateKey) {
+        points.push({ t: lp.t, p: lp.p });
+      }
+    }
+    if (live.price != null && isFinite(live.price) && getEtParts().dateKey === dateKey) {
+      points.push({ t: Date.now(), p: live.price });
+    }
   }
-  if (live.price != null && isFinite(live.price)) points.push({ t: Date.now(), p: live.price });
   points.sort((a, b) => a.t - b.t);
   if (points.length < 2) return null;
 
