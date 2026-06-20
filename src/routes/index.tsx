@@ -613,6 +613,7 @@ function Dashboard() {
               )}
               gammaMigration={computeGammaMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
               onGrades={handleGrades}
+              spxConfirm={spxConfirm}
             />
             <SPXContractOptimizer
               spyData={data}
@@ -621,6 +622,7 @@ function Dashboard() {
               liveGrades={liveGrades}
               regime={liveRegime!}
             />
+            <SPXConfirmationCard spyData={data} spyLevels={levels} spxConfirm={spxConfirm} />
             <SetupOutcomeTracker
               data={data}
               levels={levels}
