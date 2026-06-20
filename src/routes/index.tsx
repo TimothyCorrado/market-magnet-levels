@@ -4815,18 +4815,22 @@ function SPXContractOptimizer({
   let direction: "Calls" | "Puts" | "No Trade" = "No Trade";
   if (cs - ps >= 2) direction = "Calls";
   else if (ps - cs >= 2) direction = "Puts";
+  // Hypothetical direction used when "No Trade" so we can still preview a contract
+  const hypoDirection: "Calls" | "Puts" =
+    direction !== "No Trade" ? direction : cs >= ps ? "Calls" : "Puts";
+  const activeDirection: "Calls" | "Puts" = hypoDirection;
 
-  // Pick converted SPX target
+  // Pick converted SPX target — uses active (hypothetical or confirmed) direction
   let spxTarget: number | null = null;
   if (spxPrice != null) {
-    if (direction === "Calls") {
+    if (activeDirection === "Calls") {
       spxTarget = spxCallWall ?? spxMagnet ?? (spxPrice * 1.005);
-      if (spxTarget != null && spxTarget <= spxPrice) spxTarget = spxMagnet && spxMagnet > spxPrice ? spxMagnet : spxPrice * 1.005;
-    } else if (direction === "Puts") {
-      spxTarget = spxPutWall ?? spxMagnet ?? (spxPrice * 0.995);
-      if (spxTarget != null && spxTarget >= spxPrice) spxTarget = spxMagnet && spxMagnet < spxPrice ? spxMagnet : spxPrice * 0.995;
+      if (spxTarget != null && spxTarget <= spxPrice)
+        spxTarget = spxMagnet && spxMagnet > spxPrice ? spxMagnet : spxPrice * 1.005;
     } else {
-      spxTarget = spxMagnet ?? spxPrice;
+      spxTarget = spxPutWall ?? spxMagnet ?? (spxPrice * 0.995);
+      if (spxTarget != null && spxTarget >= spxPrice)
+        spxTarget = spxMagnet && spxMagnet < spxPrice ? spxMagnet : spxPrice * 0.995;
     }
   }
 
@@ -4841,7 +4845,7 @@ function SPXContractOptimizer({
     !["A", "B"].includes(chosenGrade);
   const returnMult = lowConfidence ? 0.6 : 1.0;
 
-  // Build SPX candidates
+  // Build SPX candidates — riskMode materially changes filtering, scoring, ranking
   const spxChain = spxChainQ.data;
   const dte = useMemo(() => {
     if (!spxChain?.expiration) return 0;
@@ -4851,10 +4855,10 @@ function SPXContractOptimizer({
   }, [spxChain?.expiration]);
 
   const candidates = useMemo<SpxCandidate[]>(() => {
-    if (!spxChain || spxPrice == null || spxTarget == null || direction === "No Trade") return [];
-    const side: "C" | "P" = direction === "Calls" ? "C" : "P";
+    if (!spxChain || spxPrice == null || spxTarget == null) return [];
+    const side: "C" | "P" = activeDirection === "Calls" ? "C" : "P";
     const T = Math.max(dte, 0.5) / 365;
-    const band = SPX_DELTA_BANDS[risk];
+    const prof = SPX_RISK_PROFILES[risk];
     const rows: SpxCandidate[] = [];
     for (const r of spxChain.strikes) {
       const iv = side === "C" ? r.callIV : r.putIV;
@@ -4863,13 +4867,19 @@ function SPXContractOptimizer({
       const delta = spxBsDelta(side, spxPrice, r.strike, T, iv);
       const absD = Math.abs(delta);
       if (absD < 0.05 || absD > 0.95) continue;
+      const distFromSpot = Math.abs(r.strike - spxPrice);
       const distToTarget = Math.abs(r.strike - spxTarget);
-      const move = spxTarget - spxPrice; // signed
-      // Option PnL estimate using delta
-      const optionMove = delta * move; // signed dollars per share
+      const move = spxTarget - spxPrice;
+      const optionMove = delta * move;
       const expectedReturn = (optionMove / premium) * returnMult;
       const probability = side === "C" ? Math.max(0, delta) : Math.max(0, -delta);
-      const composite = 0.5 * probability + 0.35 * Math.max(-1, Math.min(2, expectedReturn)) + 0.15 * (1 - Math.min(1, distToTarget / Math.max(1, spxPrice * 0.01)));
+      // distance-from-spot penalty centered on the band midpoint
+      const distMid = (prof.minDistance + prof.maxDistance) / 2;
+      const distPenalty = 1 - Math.min(1, Math.abs(distFromSpot - distMid) / Math.max(1, prof.maxDistance));
+      const composite =
+        prof.weights.prob * probability +
+        prof.weights.ret * Math.max(-1, Math.min(2, expectedReturn)) +
+        prof.weights.dist * distPenalty;
       rows.push({
         side,
         strike: r.strike,
@@ -4878,16 +4888,31 @@ function SPXContractOptimizer({
         premium,
         dte,
         distToTarget,
+        distFromSpot,
         expectedReturn,
         probability,
         riskBucket: spxRiskBucket(absD),
         composite,
       });
     }
-    // Prefer candidates inside the delta band, but keep some near-band ones
-    const inBand = rows.filter((c) => c.absDelta >= band[0] && c.absDelta <= band[1]);
-    return (inBand.length ? inBand : rows).sort((a, b) => b.composite - a.composite).slice(0, 12);
-  }, [spxChain, spxPrice, spxTarget, direction, dte, risk, returnMult]);
+    // Hard filter on delta band AND max distance from spot — risk mode is binding
+    const filtered = rows.filter(
+      (c) =>
+        c.absDelta >= SPX_RISK_PROFILES[risk].deltaBand[0] &&
+        c.absDelta <= SPX_RISK_PROFILES[risk].deltaBand[1] &&
+        c.distFromSpot <= SPX_RISK_PROFILES[risk].maxDistance &&
+        c.distFromSpot >= SPX_RISK_PROFILES[risk].minDistance,
+    );
+    // Fallback: relax distance only (keep delta band binding) so the mode still controls strike selection
+    const list = filtered.length
+      ? filtered
+      : rows.filter(
+          (c) =>
+            c.absDelta >= SPX_RISK_PROFILES[risk].deltaBand[0] &&
+            c.absDelta <= SPX_RISK_PROFILES[risk].deltaBand[1],
+        );
+    return list.sort((a, b) => b.composite - a.composite).slice(0, 12);
+  }, [spxChain, spxPrice, spxTarget, activeDirection, dte, risk, returnMult]);
 
   const byProbability = [...candidates].sort((a, b) => b.probability - a.probability);
   const byRiskReward = [...candidates].sort((a, b) => (b.expectedReturn / Math.max(1, ["Low", "Medium", "High"].indexOf(b.riskBucket) + 1)) - (a.expectedReturn / Math.max(1, ["Low", "Medium", "High"].indexOf(a.riskBucket) + 1)));
