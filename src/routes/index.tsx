@@ -4690,10 +4690,48 @@ function spxBsDelta(side: "C" | "P", S: number, K: number, T: number, sigma: num
 }
 
 type SpxRisk = "CONSERVATIVE" | "BALANCED" | "AGGRESSIVE";
-const SPX_DELTA_BANDS: Record<SpxRisk, [number, number]> = {
-  CONSERVATIVE: [0.60, 0.80],
-  BALANCED: [0.35, 0.60],
-  AGGRESSIVE: [0.20, 0.40],
+type SpxRiskProfile = {
+  deltaBand: [number, number];
+  // max absolute distance (SPX points) from current SPX price for an eligible strike
+  maxDistance: number;
+  // min absolute distance (SPX points) — pushes OTM bias in higher-risk modes
+  minDistance: number;
+  // stop loss distance in SPX points from entry
+  stopPoints: number;
+  // expected return display range
+  returnRange: [number, number]; // pct, e.g. [0.20, 0.50] => 20–50%
+  // weights for composite score: probability vs expected return vs distance penalty
+  weights: { prob: number; ret: number; dist: number };
+  description: string;
+};
+const SPX_RISK_PROFILES: Record<SpxRisk, SpxRiskProfile> = {
+  CONSERVATIVE: {
+    deltaBand: [0.60, 0.75],
+    maxDistance: 15,
+    minDistance: 0,
+    stopPoints: 12,
+    returnRange: [0.15, 0.40],
+    weights: { prob: 0.65, ret: 0.20, dist: 0.15 },
+    description: "ATM / slightly ITM. Higher win probability, lower reward, wider stop.",
+  },
+  BALANCED: {
+    deltaBand: [0.45, 0.60],
+    maxDistance: 35,
+    minDistance: 5,
+    stopPoints: 18,
+    returnRange: [0.30, 0.70],
+    weights: { prob: 0.45, ret: 0.40, dist: 0.15 },
+    description: "Near-ATM / slightly OTM. Default mode — balanced probability and reward.",
+  },
+  AGGRESSIVE: {
+    deltaBand: [0.25, 0.45],
+    maxDistance: 75,
+    minDistance: 15,
+    stopPoints: 10,
+    returnRange: [0.60, 1.50],
+    weights: { prob: 0.25, ret: 0.60, dist: 0.15 },
+    description: "Farther OTM. Lower probability, higher reward, tighter stop.",
+  },
 };
 
 type SpxCandidate = {
@@ -4704,7 +4742,8 @@ type SpxCandidate = {
   premium: number;
   dte: number;
   distToTarget: number;
-  expectedReturn: number; // pct, e.g. 0.52 = 52%
+  distFromSpot: number;
+  expectedReturn: number; // pct
   probability: number;    // 0..1
   riskBucket: "Low" | "Medium" | "High";
   composite: number;
@@ -4714,6 +4753,16 @@ function spxRiskBucket(absDelta: number): "Low" | "Medium" | "High" {
   if (absDelta >= 0.6) return "Low";
   if (absDelta >= 0.4) return "Medium";
   return "High";
+}
+
+function spxRiskGrade(c: SpxCandidate, mode: SpxRisk): "A" | "B" | "C" | "D" {
+  const prof = SPX_RISK_PROFILES[mode];
+  const inBand = c.absDelta >= prof.deltaBand[0] && c.absDelta <= prof.deltaBand[1];
+  const inDist = c.distFromSpot >= prof.minDistance && c.distFromSpot <= prof.maxDistance;
+  if (inBand && inDist && c.expectedReturn >= prof.returnRange[0]) return "A";
+  if (inBand && inDist) return "B";
+  if (inBand || inDist) return "C";
+  return "D";
 }
 
 function SPXContractOptimizer({
