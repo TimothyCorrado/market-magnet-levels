@@ -462,6 +462,8 @@ function Dashboard() {
     [data, levels, snapsList, live.seriesVersion, regimeTick],
   );
 
+  const spxConfirm = useSpxConfirmation(data, levels, live.price, RANGE_PCT[range]);
+
 
 
   return (
