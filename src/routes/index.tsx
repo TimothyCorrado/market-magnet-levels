@@ -357,7 +357,14 @@ function Dashboard() {
   const [ticker, setTicker] = useState("SPY");
   const [input, setInput] = useState("SPY");
   const [expiration, setExpiration] = useState<string | undefined>(undefined);
-  const [range, setRange] = useState<RangeKey>("normal");
+  const [range, setRange] = useState<RangeKey>(() => {
+    if (typeof window === "undefined") return "tight";
+    const saved = window.localStorage.getItem("marketWalls_strikeRange");
+    return saved === "tight" || saved === "normal" || saved === "wide" ? saved : "tight";
+  });
+  useEffect(() => {
+    if (typeof window !== "undefined") window.localStorage.setItem("marketWalls_strikeRange", range);
+  }, [range]);
   const [debug, setDebug] = useState(false);
   const [detail, setDetail] = useState<{ kind: LevelKind; row: ScoredRow } | null>(null);
 
