@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { fetchOptions, type OptionsData, type StrikeRow } from "@/lib/options.functions";
+import { fetchOptions, fetchSpotPrice, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { useLivePrice } from "@/lib/useLivePrice";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
 import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/lib/outcomes.functions";
