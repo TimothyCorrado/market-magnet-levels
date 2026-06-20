@@ -4027,7 +4027,7 @@ function ConfluenceHoldStatistics({
   );
 }
 
-function TradePlanner({ data, levels, migration, regime, confluence, holdStats, gammaMigration, onGrades }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult; confluence: ConfluenceResult; holdStats: ConfluenceHoldResult; gammaMigration: GammaMigrationResult; onGrades?: (g: { callGrade: string; putGrade: string; callScore: number; putScore: number }) => void }) {
+function TradePlanner({ data, levels, migration, regime, confluence, holdStats, gammaMigration, onGrades, spxConfirm }: { data: OptionsData; levels: Levels; migration: MigrationResult; regime: GammaRegimeResult; confluence: ConfluenceResult; holdStats: ConfluenceHoldResult; gammaMigration: GammaMigrationResult; onGrades?: (g: { callGrade: string; putGrade: string; callScore: number; putScore: number }) => void; spxConfirm?: SpxConfirmation | null }) {
   const histFn = useServerFn(fetchHistory);
   const dailyFn = useServerFn(fetchRecentDaily);
   const histQ = useQuery<HistSnap[]>({
