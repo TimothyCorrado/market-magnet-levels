@@ -1380,15 +1380,30 @@ function StrikeChart({ data, levels, spxMarks }: { data: OptionsData; levels: Le
                   <div className="h-full bg-bear" style={{ width: `${cw}%` }} />
                 </div>
               </div>
-              {r.tags.length > 0 && (
-                <div className="flex flex-wrap justify-center gap-1 pb-1">
-                  {r.tags.map((t) => (
-                    <span key={t} className="rounded bg-magnet/20 px-1.5 text-[10px] text-magnet">
-                      {t} @ {r.strike}
-                    </span>
-                  ))}
-                </div>
-              )}
+              {(() => {
+                const marks = (spxMarks ?? []).filter((m) => {
+                  const next = rows[idx + 1]?.strike ?? -Infinity;
+                  return m.strike <= r.strike && m.strike > next;
+                });
+                return (
+                  <>
+                    {(r.tags.length > 0 || marks.length > 0) && (
+                      <div className="flex flex-wrap justify-center gap-1 pb-1">
+                        {r.tags.map((t) => (
+                          <span key={t} className="rounded bg-magnet/20 px-1.5 text-[10px] text-magnet">
+                            {t} @ {r.strike}
+                          </span>
+                        ))}
+                        {marks.map((m) => (
+                          <span key={m.label} className="rounded border border-primary/40 bg-primary/10 px-1.5 text-[10px] text-primary">
+                            {m.label} ≈ {fmt(m.strike)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           );
         })}
