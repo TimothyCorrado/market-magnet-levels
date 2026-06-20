@@ -525,6 +525,9 @@ function Dashboard() {
                 {r === "tight" ? "Tight ±1%" : r === "normal" ? "Normal ±3%" : "Wide ±5%"}
               </Chip>
             ))}
+            <span className="basis-full text-[10px] text-muted-foreground sm:basis-auto">
+              Tight ±1% is recommended for intraday trading. Use Normal/Wide for swing trading or broader wall analysis.
+            </span>
             <span className="ml-auto flex items-center gap-2 text-xs">
               <label className="flex cursor-pointer items-center gap-1.5 text-muted-foreground">
                 <input
