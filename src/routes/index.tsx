@@ -556,6 +556,7 @@ function Dashboard() {
         {data && levels && (
           <>
             <DataStatus data={data} />
+            <SnapshotHealthCard ticker={data.ticker} />
             <AutoSnapshot
               data={data}
               levels={levels}
