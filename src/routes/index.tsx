@@ -7,6 +7,7 @@ import { useLivePrice } from "@/lib/useLivePrice";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
 import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/lib/outcomes.functions";
 import { fetchHistory, type HistSnap } from "@/lib/history.functions";
+import { fetchSnapshotHealth, type SnapshotHealth } from "@/lib/snapshot-health.functions";
 import { fetchRecentDaily, type DailyBar } from "@/lib/planner.functions";
 import { toast } from "sonner";
 import {
