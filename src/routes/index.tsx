@@ -4690,10 +4690,48 @@ function spxBsDelta(side: "C" | "P", S: number, K: number, T: number, sigma: num
 }
 
 type SpxRisk = "CONSERVATIVE" | "BALANCED" | "AGGRESSIVE";
-const SPX_DELTA_BANDS: Record<SpxRisk, [number, number]> = {
-  CONSERVATIVE: [0.60, 0.80],
-  BALANCED: [0.35, 0.60],
-  AGGRESSIVE: [0.20, 0.40],
+type SpxRiskProfile = {
+  deltaBand: [number, number];
+  // max absolute distance (SPX points) from current SPX price for an eligible strike
+  maxDistance: number;
+  // min absolute distance (SPX points) — pushes OTM bias in higher-risk modes
+  minDistance: number;
+  // stop loss distance in SPX points from entry
+  stopPoints: number;
+  // expected return display range
+  returnRange: [number, number]; // pct, e.g. [0.20, 0.50] => 20–50%
+  // weights for composite score: probability vs expected return vs distance penalty
+  weights: { prob: number; ret: number; dist: number };
+  description: string;
+};
+const SPX_RISK_PROFILES: Record<SpxRisk, SpxRiskProfile> = {
+  CONSERVATIVE: {
+    deltaBand: [0.60, 0.75],
+    maxDistance: 15,
+    minDistance: 0,
+    stopPoints: 12,
+    returnRange: [0.15, 0.40],
+    weights: { prob: 0.65, ret: 0.20, dist: 0.15 },
+    description: "ATM / slightly ITM. Higher win probability, lower reward, wider stop.",
+  },
+  BALANCED: {
+    deltaBand: [0.45, 0.60],
+    maxDistance: 35,
+    minDistance: 5,
+    stopPoints: 18,
+    returnRange: [0.30, 0.70],
+    weights: { prob: 0.45, ret: 0.40, dist: 0.15 },
+    description: "Near-ATM / slightly OTM. Default mode — balanced probability and reward.",
+  },
+  AGGRESSIVE: {
+    deltaBand: [0.25, 0.45],
+    maxDistance: 75,
+    minDistance: 15,
+    stopPoints: 10,
+    returnRange: [0.60, 1.50],
+    weights: { prob: 0.25, ret: 0.60, dist: 0.15 },
+    description: "Farther OTM. Lower probability, higher reward, tighter stop.",
+  },
 };
 
 type SpxCandidate = {
@@ -4704,7 +4742,8 @@ type SpxCandidate = {
   premium: number;
   dte: number;
   distToTarget: number;
-  expectedReturn: number; // pct, e.g. 0.52 = 52%
+  distFromSpot: number;
+  expectedReturn: number; // pct
   probability: number;    // 0..1
   riskBucket: "Low" | "Medium" | "High";
   composite: number;
@@ -4714,6 +4753,16 @@ function spxRiskBucket(absDelta: number): "Low" | "Medium" | "High" {
   if (absDelta >= 0.6) return "Low";
   if (absDelta >= 0.4) return "Medium";
   return "High";
+}
+
+function spxRiskGrade(c: SpxCandidate, mode: SpxRisk): "A" | "B" | "C" | "D" {
+  const prof = SPX_RISK_PROFILES[mode];
+  const inBand = c.absDelta >= prof.deltaBand[0] && c.absDelta <= prof.deltaBand[1];
+  const inDist = c.distFromSpot >= prof.minDistance && c.distFromSpot <= prof.maxDistance;
+  if (inBand && inDist && c.expectedReturn >= prof.returnRange[0]) return "A";
+  if (inBand && inDist) return "B";
+  if (inBand || inDist) return "C";
+  return "D";
 }
 
 function SPXContractOptimizer({
@@ -4766,18 +4815,22 @@ function SPXContractOptimizer({
   let direction: "Calls" | "Puts" | "No Trade" = "No Trade";
   if (cs - ps >= 2) direction = "Calls";
   else if (ps - cs >= 2) direction = "Puts";
+  // Hypothetical direction used when "No Trade" so we can still preview a contract
+  const hypoDirection: "Calls" | "Puts" =
+    direction !== "No Trade" ? direction : cs >= ps ? "Calls" : "Puts";
+  const activeDirection: "Calls" | "Puts" = hypoDirection;
 
-  // Pick converted SPX target
+  // Pick converted SPX target — uses active (hypothetical or confirmed) direction
   let spxTarget: number | null = null;
   if (spxPrice != null) {
-    if (direction === "Calls") {
+    if (activeDirection === "Calls") {
       spxTarget = spxCallWall ?? spxMagnet ?? (spxPrice * 1.005);
-      if (spxTarget != null && spxTarget <= spxPrice) spxTarget = spxMagnet && spxMagnet > spxPrice ? spxMagnet : spxPrice * 1.005;
-    } else if (direction === "Puts") {
-      spxTarget = spxPutWall ?? spxMagnet ?? (spxPrice * 0.995);
-      if (spxTarget != null && spxTarget >= spxPrice) spxTarget = spxMagnet && spxMagnet < spxPrice ? spxMagnet : spxPrice * 0.995;
+      if (spxTarget != null && spxTarget <= spxPrice)
+        spxTarget = spxMagnet && spxMagnet > spxPrice ? spxMagnet : spxPrice * 1.005;
     } else {
-      spxTarget = spxMagnet ?? spxPrice;
+      spxTarget = spxPutWall ?? spxMagnet ?? (spxPrice * 0.995);
+      if (spxTarget != null && spxTarget >= spxPrice)
+        spxTarget = spxMagnet && spxMagnet < spxPrice ? spxMagnet : spxPrice * 0.995;
     }
   }
 
@@ -4792,7 +4845,7 @@ function SPXContractOptimizer({
     !["A", "B"].includes(chosenGrade);
   const returnMult = lowConfidence ? 0.6 : 1.0;
 
-  // Build SPX candidates
+  // Build SPX candidates — riskMode materially changes filtering, scoring, ranking
   const spxChain = spxChainQ.data;
   const dte = useMemo(() => {
     if (!spxChain?.expiration) return 0;
@@ -4802,10 +4855,10 @@ function SPXContractOptimizer({
   }, [spxChain?.expiration]);
 
   const candidates = useMemo<SpxCandidate[]>(() => {
-    if (!spxChain || spxPrice == null || spxTarget == null || direction === "No Trade") return [];
-    const side: "C" | "P" = direction === "Calls" ? "C" : "P";
+    if (!spxChain || spxPrice == null || spxTarget == null) return [];
+    const side: "C" | "P" = activeDirection === "Calls" ? "C" : "P";
     const T = Math.max(dte, 0.5) / 365;
-    const band = SPX_DELTA_BANDS[risk];
+    const prof = SPX_RISK_PROFILES[risk];
     const rows: SpxCandidate[] = [];
     for (const r of spxChain.strikes) {
       const iv = side === "C" ? r.callIV : r.putIV;
@@ -4814,13 +4867,19 @@ function SPXContractOptimizer({
       const delta = spxBsDelta(side, spxPrice, r.strike, T, iv);
       const absD = Math.abs(delta);
       if (absD < 0.05 || absD > 0.95) continue;
+      const distFromSpot = Math.abs(r.strike - spxPrice);
       const distToTarget = Math.abs(r.strike - spxTarget);
-      const move = spxTarget - spxPrice; // signed
-      // Option PnL estimate using delta
-      const optionMove = delta * move; // signed dollars per share
+      const move = spxTarget - spxPrice;
+      const optionMove = delta * move;
       const expectedReturn = (optionMove / premium) * returnMult;
       const probability = side === "C" ? Math.max(0, delta) : Math.max(0, -delta);
-      const composite = 0.5 * probability + 0.35 * Math.max(-1, Math.min(2, expectedReturn)) + 0.15 * (1 - Math.min(1, distToTarget / Math.max(1, spxPrice * 0.01)));
+      // distance-from-spot penalty centered on the band midpoint
+      const distMid = (prof.minDistance + prof.maxDistance) / 2;
+      const distPenalty = 1 - Math.min(1, Math.abs(distFromSpot - distMid) / Math.max(1, prof.maxDistance));
+      const composite =
+        prof.weights.prob * probability +
+        prof.weights.ret * Math.max(-1, Math.min(2, expectedReturn)) +
+        prof.weights.dist * distPenalty;
       rows.push({
         side,
         strike: r.strike,
@@ -4829,16 +4888,31 @@ function SPXContractOptimizer({
         premium,
         dte,
         distToTarget,
+        distFromSpot,
         expectedReturn,
         probability,
         riskBucket: spxRiskBucket(absD),
         composite,
       });
     }
-    // Prefer candidates inside the delta band, but keep some near-band ones
-    const inBand = rows.filter((c) => c.absDelta >= band[0] && c.absDelta <= band[1]);
-    return (inBand.length ? inBand : rows).sort((a, b) => b.composite - a.composite).slice(0, 12);
-  }, [spxChain, spxPrice, spxTarget, direction, dte, risk, returnMult]);
+    // Hard filter on delta band AND max distance from spot — risk mode is binding
+    const filtered = rows.filter(
+      (c) =>
+        c.absDelta >= SPX_RISK_PROFILES[risk].deltaBand[0] &&
+        c.absDelta <= SPX_RISK_PROFILES[risk].deltaBand[1] &&
+        c.distFromSpot <= SPX_RISK_PROFILES[risk].maxDistance &&
+        c.distFromSpot >= SPX_RISK_PROFILES[risk].minDistance,
+    );
+    // Fallback: relax distance only (keep delta band binding) so the mode still controls strike selection
+    const list = filtered.length
+      ? filtered
+      : rows.filter(
+          (c) =>
+            c.absDelta >= SPX_RISK_PROFILES[risk].deltaBand[0] &&
+            c.absDelta <= SPX_RISK_PROFILES[risk].deltaBand[1],
+        );
+    return list.sort((a, b) => b.composite - a.composite).slice(0, 12);
+  }, [spxChain, spxPrice, spxTarget, activeDirection, dte, risk, returnMult]);
 
   const byProbability = [...candidates].sort((a, b) => b.probability - a.probability);
   const byRiskReward = [...candidates].sort((a, b) => (b.expectedReturn / Math.max(1, ["Low", "Medium", "High"].indexOf(b.riskBucket) + 1)) - (a.expectedReturn / Math.max(1, ["Low", "Medium", "High"].indexOf(a.riskBucket) + 1)));
@@ -4929,30 +5003,58 @@ function SPXContractOptimizer({
             </div>
           )}
 
-          {/* Recommended contract */}
+          {/* Recommended contract — risk-mode aware */}
           <div className="mt-4">
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Recommended Contract</div>
-            {recommended ? (
-              <div className="rounded-md border border-primary/40 bg-primary/5 p-3 font-mono text-xs">
-                <div className="text-sm font-semibold">
-                  SPX {recommended.strike.toFixed(0)} {recommended.side === "C" ? "Call" : "Put"}
-                </div>
-                <div className="mt-1 grid gap-1 sm:grid-cols-2 lg:grid-cols-5">
-                  <div>Delta: <span className="text-foreground">{recommended.delta.toFixed(2)}</span></div>
-                  <div>Premium: <span className="text-foreground">${recommended.premium.toFixed(2)}</span></div>
-                  <div>Probability: <span className="text-foreground">{Math.round(recommended.probability * 100)}%</span></div>
-                  <div>Risk: <span className="text-foreground">{recommended.riskBucket}</span></div>
-                  <div>Est. Return: <span className={recommended.expectedReturn >= 0 ? "text-bull" : "text-bear"}>{(recommended.expectedReturn * 100).toFixed(0)}%</span></div>
-                </div>
-                <div className="mt-1 text-[11px] text-muted-foreground">
-                  Best combination of setup grade, confidence, expected move, wall structure, and risk/reward for the {risk.toLowerCase()} profile.
-                </div>
+            <div className="mb-1 flex items-center justify-between">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Recommended Contract · {direction === "No Trade" ? "Preview (if confirmed)" : "Active"}
               </div>
-            ) : (
-              <div className="font-mono text-xs text-muted-foreground">
-                {direction === "No Trade" ? "No directional edge — Trade Planner is not signaling a call or put setup." : "No SPX contracts matched the current risk profile."}
-              </div>
-            )}
+              <div className="text-[10px] font-mono text-muted-foreground">Risk Mode: {risk.charAt(0) + risk.slice(1).toLowerCase()}</div>
+            </div>
+            {(() => {
+              if (!recommended) {
+                return (
+                  <div className="font-mono text-xs text-muted-foreground">
+                    No SPX contracts matched the {risk.toLowerCase()} risk profile (delta {SPX_RISK_PROFILES[risk].deltaBand[0].toFixed(2)}–
+                    {SPX_RISK_PROFILES[risk].deltaBand[1].toFixed(2)}, ≤{SPX_RISK_PROFILES[risk].maxDistance}pt from SPX).
+                  </div>
+                );
+              }
+              const prof = SPX_RISK_PROFILES[risk];
+              const isCall = recommended.side === "C";
+              const stop = isCall
+                ? spxPrice! - prof.stopPoints
+                : spxPrice! + prof.stopPoints;
+              const target = spxTarget!;
+              const grade = spxRiskGrade(recommended, risk);
+              const retLo = Math.round(prof.returnRange[0] * 100 * returnMult);
+              const retHi = Math.round(prof.returnRange[1] * 100 * returnMult);
+              const bias =
+                direction === "No Trade"
+                  ? `Waiting for ${isCall ? "breakout above" : "breakdown below"} ${isCall ? "Gamma Wall" : "Put Wall"} — no confirmed grade yet`
+                  : `${direction} setup confirmed (Grade ${chosenGrade})`;
+              return (
+                <div className={`rounded-md border p-3 font-mono text-xs ${direction === "No Trade" ? "border-border bg-muted/30" : "border-primary/40 bg-primary/5"}`}>
+                  <div className="mb-1 text-[11px] text-muted-foreground">Directional Bias: {bias}</div>
+                  <div className="text-sm font-semibold">
+                    {direction === "No Trade" ? "If confirmed: " : ""}
+                    SPX {recommended.strike.toFixed(0)}{recommended.side}
+                  </div>
+                  <div className="mt-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>Delta: <span className="text-foreground">{recommended.delta.toFixed(2)}</span></div>
+                    <div>Premium: <span className="text-foreground">${recommended.premium.toFixed(2)}</span></div>
+                    <div>Probability: <span className="text-foreground">{Math.round(recommended.probability * 100)}%</span></div>
+                    <div>Target: <span className="text-foreground">{fmt(target)}</span></div>
+                    <div>Stop: <span className="text-foreground">{fmt(stop)}</span> <span className="text-muted-foreground">({prof.stopPoints}pt)</span></div>
+                    <div>Est. Return: <span className="text-bull">{retLo}–{retHi}%</span></div>
+                    <div>Risk Bucket: <span className="text-foreground">{recommended.riskBucket}</span></div>
+                    <div>Risk Grade: <span className="text-foreground">{grade}</span></div>
+                    <div>Dist. from SPX: <span className="text-foreground">{recommended.distFromSpot.toFixed(1)}pt</span></div>
+                  </div>
+                  <div className="mt-2 text-[11px] text-muted-foreground">{prof.description}</div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Contract comparison */}
