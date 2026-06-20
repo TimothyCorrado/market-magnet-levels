@@ -357,7 +357,14 @@ function Dashboard() {
   const [ticker, setTicker] = useState("SPY");
   const [input, setInput] = useState("SPY");
   const [expiration, setExpiration] = useState<string | undefined>(undefined);
-  const [range, setRange] = useState<RangeKey>("normal");
+  const [range, setRange] = useState<RangeKey>(() => {
+    if (typeof window === "undefined") return "tight";
+    const saved = window.localStorage.getItem("marketWalls_strikeRange");
+    return saved === "tight" || saved === "normal" || saved === "wide" ? saved : "tight";
+  });
+  useEffect(() => {
+    if (typeof window !== "undefined") window.localStorage.setItem("marketWalls_strikeRange", range);
+  }, [range]);
   const [debug, setDebug] = useState(false);
   const [detail, setDetail] = useState<{ kind: LevelKind; row: ScoredRow } | null>(null);
 
@@ -518,6 +525,9 @@ function Dashboard() {
                 {r === "tight" ? "Tight ±1%" : r === "normal" ? "Normal ±3%" : "Wide ±5%"}
               </Chip>
             ))}
+            <span className="basis-full text-[10px] text-muted-foreground sm:basis-auto">
+              Tight ±1% is recommended for intraday trading. Use Normal/Wide for swing trading or broader wall analysis.
+            </span>
             <span className="ml-auto flex items-center gap-2 text-xs">
               <label className="flex cursor-pointer items-center gap-1.5 text-muted-foreground">
                 <input
