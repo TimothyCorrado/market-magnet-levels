@@ -1330,7 +1330,7 @@ function TopLevelsTable({ price, levels }: { price: number; levels: Levels }) {
   );
 }
 
-function StrikeChart({ data, levels }: { data: OptionsData; levels: Levels }) {
+function StrikeChart({ data, levels, spxMarks }: { data: OptionsData; levels: Levels; spxMarks?: { strike: number; label: string }[] }) {
   const rows = levels.visible;
   const max = Math.max(1, ...rows.map((r) => Math.max(r.callOI, r.putOI)));
   const priceRowIdx = (() => {
