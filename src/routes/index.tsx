@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { fetchOptions, type OptionsData, type StrikeRow } from "@/lib/options.functions";
+import { fetchOptions, fetchSpotPrice, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { useLivePrice } from "@/lib/useLivePrice";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
 import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/lib/outcomes.functions";
@@ -605,6 +605,13 @@ function Dashboard() {
               )}
               gammaMigration={computeGammaMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
               onGrades={handleGrades}
+            />
+            <SPXContractOptimizer
+              spyData={data}
+              spyLevels={levels}
+              spyLivePrice={live.price}
+              liveGrades={liveGrades}
+              regime={liveRegime!}
             />
             <SetupOutcomeTracker
               data={data}
@@ -4662,6 +4669,353 @@ function SetupOutcomeTracker({
         Outcomes are stored once per ticker per day. Press "Save Today's Outcome" near the close — re-saving updates the same row.
         Call/Put success: price reached +0.50% / −0.50% from the session open before the opposite threshold.
       </div>
+    </div>
+  );
+}
+
+// ─────────────────────────── SPX Contract Optimizer ───────────────────────────
+function spxErf(x: number) {
+  const a1 = 0.254829592, a2 = -0.284496736, a3 = 1.421413741, a4 = -1.453152027, a5 = 1.061405429, p = 0.3275911;
+  const s = Math.sign(x); x = Math.abs(x);
+  const t = 1 / (1 + p * x);
+  const y = 1 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-x * x);
+  return s * y;
+}
+function spxNormCdf(x: number) { return 0.5 * (1 + spxErf(x / Math.SQRT2)); }
+function spxBsDelta(side: "C" | "P", S: number, K: number, T: number, sigma: number, r = 0.04): number {
+  if (!S || !K || !T || !sigma || sigma <= 0 || T <= 0) return 0;
+  const d1 = (Math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * Math.sqrt(T));
+  const nd1 = spxNormCdf(d1);
+  return side === "C" ? nd1 : nd1 - 1;
+}
+
+type SpxRisk = "CONSERVATIVE" | "BALANCED" | "AGGRESSIVE";
+const SPX_DELTA_BANDS: Record<SpxRisk, [number, number]> = {
+  CONSERVATIVE: [0.60, 0.80],
+  BALANCED: [0.35, 0.60],
+  AGGRESSIVE: [0.20, 0.40],
+};
+
+type SpxCandidate = {
+  side: "C" | "P";
+  strike: number;
+  delta: number;
+  absDelta: number;
+  premium: number;
+  dte: number;
+  distToTarget: number;
+  expectedReturn: number; // pct, e.g. 0.52 = 52%
+  probability: number;    // 0..1
+  riskBucket: "Low" | "Medium" | "High";
+  composite: number;
+};
+
+function spxRiskBucket(absDelta: number): "Low" | "Medium" | "High" {
+  if (absDelta >= 0.6) return "Low";
+  if (absDelta >= 0.4) return "Medium";
+  return "High";
+}
+
+function SPXContractOptimizer({
+  spyData,
+  spyLevels,
+  spyLivePrice,
+  liveGrades,
+  regime,
+}: {
+  spyData: OptionsData;
+  spyLevels: Levels;
+  spyLivePrice: number | null;
+  liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null;
+  regime: GammaRegimeResult;
+}) {
+  const [risk, setRisk] = useState<SpxRisk>("BALANCED");
+  const spotFn = useServerFn(fetchSpotPrice);
+  const chainFn = useServerFn(fetchOptions);
+
+  const spxSpotQ = useQuery({
+    queryKey: ["spx-spot"],
+    queryFn: () => spotFn({ data: { ticker: "^SPX" } }) as Promise<{ price: number; source: string; stale?: boolean }>,
+    refetchInterval: 30_000,
+    staleTime: 25_000,
+  });
+  const spxChainQ = useQuery<OptionsData>({
+    queryKey: ["spx-chain"],
+    queryFn: () => chainFn({ data: { ticker: "^SPX" } }) as Promise<OptionsData>,
+    staleTime: 5 * 60_000,
+  });
+
+  // Only show for SPY-driven setups (the app's predictions are SPY-based)
+  if (spyData.ticker !== "SPY") return null;
+
+  const spyPrice = spyLivePrice ?? spyData.price;
+  const spxPrice = spxSpotQ.data?.price ?? null;
+  const ratio = spxPrice && spyPrice ? spxPrice / spyPrice : null;
+
+  const convert = (lvl: number | null | undefined) =>
+    lvl != null && ratio != null ? lvl * ratio : null;
+
+  const spxPutWall = convert(spyLevels.putWall?.strike ?? null);
+  const spxMagnet = convert(spyLevels.magnet?.strike ?? null);
+  const spxGammaWall = convert(spyLevels.gammaWall?.strike ?? null);
+  const spxCallWall = convert(spyLevels.callWall?.strike ?? null);
+
+  // Direction from live grades
+  const cs = liveGrades?.callScore ?? 0;
+  const ps = liveGrades?.putScore ?? 0;
+  let direction: "Calls" | "Puts" | "No Trade" = "No Trade";
+  if (cs - ps >= 2) direction = "Calls";
+  else if (ps - cs >= 2) direction = "Puts";
+
+  // Pick converted SPX target
+  let spxTarget: number | null = null;
+  if (spxPrice != null) {
+    if (direction === "Calls") {
+      spxTarget = spxCallWall ?? spxMagnet ?? (spxPrice * 1.005);
+      if (spxTarget != null && spxTarget <= spxPrice) spxTarget = spxMagnet && spxMagnet > spxPrice ? spxMagnet : spxPrice * 1.005;
+    } else if (direction === "Puts") {
+      spxTarget = spxPutWall ?? spxMagnet ?? (spxPrice * 0.995);
+      if (spxTarget != null && spxTarget >= spxPrice) spxTarget = spxMagnet && spxMagnet < spxPrice ? spxMagnet : spxPrice * 0.995;
+    } else {
+      spxTarget = spxMagnet ?? spxPrice;
+    }
+  }
+
+  // Confidence reduction
+  const callGrade = liveGrades?.callGrade ?? "—";
+  const putGrade = liveGrades?.putGrade ?? "—";
+  const chosenGrade = direction === "Calls" ? callGrade : direction === "Puts" ? putGrade : "—";
+  const lowConfidence =
+    direction === "No Trade" ||
+    regime.type === "GAMMA PINNING" ||
+    !liveGrades ||
+    !["A", "B"].includes(chosenGrade);
+  const returnMult = lowConfidence ? 0.6 : 1.0;
+
+  // Build SPX candidates
+  const spxChain = spxChainQ.data;
+  const dte = useMemo(() => {
+    if (!spxChain?.expiration) return 0;
+    const exp = new Date(spxChain.expiration + "T16:00:00-04:00").getTime();
+    const days = Math.max(0, (exp - Date.now()) / 86400_000);
+    return days;
+  }, [spxChain?.expiration]);
+
+  const candidates = useMemo<SpxCandidate[]>(() => {
+    if (!spxChain || spxPrice == null || spxTarget == null || direction === "No Trade") return [];
+    const side: "C" | "P" = direction === "Calls" ? "C" : "P";
+    const T = Math.max(dte, 0.5) / 365;
+    const band = SPX_DELTA_BANDS[risk];
+    const rows: SpxCandidate[] = [];
+    for (const r of spxChain.strikes) {
+      const iv = side === "C" ? r.callIV : r.putIV;
+      const premium = side === "C" ? r.callMid : r.putMid;
+      if (!iv || !premium || premium <= 0) continue;
+      const delta = spxBsDelta(side, spxPrice, r.strike, T, iv);
+      const absD = Math.abs(delta);
+      if (absD < 0.05 || absD > 0.95) continue;
+      const distToTarget = Math.abs(r.strike - spxTarget);
+      const move = spxTarget - spxPrice; // signed
+      // Option PnL estimate using delta
+      const optionMove = delta * move; // signed dollars per share
+      const expectedReturn = (optionMove / premium) * returnMult;
+      const probability = side === "C" ? Math.max(0, delta) : Math.max(0, -delta);
+      const composite = 0.5 * probability + 0.35 * Math.max(-1, Math.min(2, expectedReturn)) + 0.15 * (1 - Math.min(1, distToTarget / Math.max(1, spxPrice * 0.01)));
+      rows.push({
+        side,
+        strike: r.strike,
+        delta,
+        absDelta: absD,
+        premium,
+        dte,
+        distToTarget,
+        expectedReturn,
+        probability,
+        riskBucket: spxRiskBucket(absD),
+        composite,
+      });
+    }
+    // Prefer candidates inside the delta band, but keep some near-band ones
+    const inBand = rows.filter((c) => c.absDelta >= band[0] && c.absDelta <= band[1]);
+    return (inBand.length ? inBand : rows).sort((a, b) => b.composite - a.composite).slice(0, 12);
+  }, [spxChain, spxPrice, spxTarget, direction, dte, risk, returnMult]);
+
+  const byProbability = [...candidates].sort((a, b) => b.probability - a.probability);
+  const byRiskReward = [...candidates].sort((a, b) => (b.expectedReturn / Math.max(1, ["Low", "Medium", "High"].indexOf(b.riskBucket) + 1)) - (a.expectedReturn / Math.max(1, ["Low", "Medium", "High"].indexOf(a.riskBucket) + 1)));
+  const byReturn = [...candidates].sort((a, b) => b.expectedReturn - a.expectedReturn);
+  const recommended = candidates[0] ?? null;
+  const top5 = candidates.slice(0, 5);
+
+  const ready = spxPrice != null && ratio != null && spxChain != null;
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold">SPX Contract Optimizer</h2>
+          <div className="text-[11px] text-muted-foreground">Converts SPY-based walls into live SPX levels and ranks SPX option contracts.</div>
+        </div>
+        <div className="flex gap-1 rounded-md border border-border bg-muted p-0.5 text-[10px] font-mono">
+          {(["CONSERVATIVE", "BALANCED", "AGGRESSIVE"] as SpxRisk[]).map((r) => (
+            <button
+              key={r}
+              onClick={() => setRisk(r)}
+              className={`rounded px-2 py-1 ${risk === r ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {r}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!ready && (
+        <div className="font-mono text-xs text-muted-foreground">
+          {spxSpotQ.isLoading || spxChainQ.isLoading ? "Loading live SPX price and chain…" : "Waiting for SPX market data…"}
+        </div>
+      )}
+
+      {ready && (
+        <>
+          {/* Conversion panel */}
+          <div className="grid gap-2 text-[11px] font-mono sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded border border-border bg-muted/40 p-2">
+              <div className="text-muted-foreground">SPY Price</div>
+              <div className="text-sm">{fmt(spyPrice)}</div>
+            </div>
+            <div className="rounded border border-border bg-muted/40 p-2">
+              <div className="text-muted-foreground">SPX Price</div>
+              <div className="text-sm">{fmt(spxPrice!)}</div>
+            </div>
+            <div className="rounded border border-border bg-muted/40 p-2">
+              <div className="text-muted-foreground">Conversion Ratio</div>
+              <div className="text-sm">{ratio!.toFixed(4)}×</div>
+            </div>
+            <div className="rounded border border-border bg-muted/40 p-2">
+              <div className="text-muted-foreground">Direction</div>
+              <div className={`text-sm ${direction === "Calls" ? "text-bull" : direction === "Puts" ? "text-bear" : "text-muted-foreground"}`}>{direction}</div>
+            </div>
+          </div>
+
+          <div className="mt-2 grid gap-2 text-[11px] font-mono sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded border border-border p-2">
+              <div className="text-muted-foreground">SPX Put Wall</div>
+              <div>{fmt(spxPutWall)} <span className="text-muted-foreground">(SPY {fmt(spyLevels.putWall?.strike)})</span></div>
+            </div>
+            <div className="rounded border border-border p-2">
+              <div className="text-muted-foreground">SPX Magnet</div>
+              <div>{fmt(spxMagnet)} <span className="text-muted-foreground">(SPY {fmt(spyLevels.magnet?.strike)})</span></div>
+            </div>
+            <div className="rounded border border-border p-2">
+              <div className="text-muted-foreground">SPX Gamma Wall</div>
+              <div>{fmt(spxGammaWall)} <span className="text-muted-foreground">(SPY {fmt(spyLevels.gammaWall?.strike)})</span></div>
+            </div>
+            <div className="rounded border border-border p-2">
+              <div className="text-muted-foreground">SPX Call Wall</div>
+              <div>{fmt(spxCallWall)} <span className="text-muted-foreground">(SPY {fmt(spyLevels.callWall?.strike)})</span></div>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] font-mono">
+            <span className="rounded border border-border bg-muted px-2 py-0.5">SPX Target: <span className="text-foreground">{fmt(spxTarget)}</span></span>
+            <span className="rounded border border-border bg-muted px-2 py-0.5">DTE: {dte.toFixed(dte < 1 ? 2 : 0)}</span>
+            <span className="rounded border border-border bg-muted px-2 py-0.5">Call Grade: {callGrade}</span>
+            <span className="rounded border border-border bg-muted px-2 py-0.5">Put Grade: {putGrade}</span>
+            <span className="rounded border border-border bg-muted px-2 py-0.5">Regime: {regime.type}</span>
+          </div>
+
+          {lowConfidence && (
+            <div className="mt-2 rounded border border-yellow-500/40 bg-yellow-500/10 p-2 text-[11px] text-yellow-300">
+              Trade quality reduced due to low-confidence conditions. Returns shown are scaled down.
+            </div>
+          )}
+
+          {/* Recommended contract */}
+          <div className="mt-4">
+            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Recommended Contract</div>
+            {recommended ? (
+              <div className="rounded-md border border-primary/40 bg-primary/5 p-3 font-mono text-xs">
+                <div className="text-sm font-semibold">
+                  SPX {recommended.strike.toFixed(0)} {recommended.side === "C" ? "Call" : "Put"}
+                </div>
+                <div className="mt-1 grid gap-1 sm:grid-cols-2 lg:grid-cols-5">
+                  <div>Delta: <span className="text-foreground">{recommended.delta.toFixed(2)}</span></div>
+                  <div>Premium: <span className="text-foreground">${recommended.premium.toFixed(2)}</span></div>
+                  <div>Probability: <span className="text-foreground">{Math.round(recommended.probability * 100)}%</span></div>
+                  <div>Risk: <span className="text-foreground">{recommended.riskBucket}</span></div>
+                  <div>Est. Return: <span className={recommended.expectedReturn >= 0 ? "text-bull" : "text-bear"}>{(recommended.expectedReturn * 100).toFixed(0)}%</span></div>
+                </div>
+                <div className="mt-1 text-[11px] text-muted-foreground">
+                  Best combination of setup grade, confidence, expected move, wall structure, and risk/reward for the {risk.toLowerCase()} profile.
+                </div>
+              </div>
+            ) : (
+              <div className="font-mono text-xs text-muted-foreground">
+                {direction === "No Trade" ? "No directional edge — Trade Planner is not signaling a call or put setup." : "No SPX contracts matched the current risk profile."}
+              </div>
+            )}
+          </div>
+
+          {/* Contract comparison */}
+          {top5.length > 0 && (
+            <div className="mt-4">
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Contract Comparison — Top 5</div>
+              <div className="overflow-x-auto">
+                <table className="w-full font-mono text-[11px]">
+                  <thead className="text-muted-foreground">
+                    <tr className="border-b border-border">
+                      <th className="py-1 text-left">Strike</th>
+                      <th className="text-right">Delta</th>
+                      <th className="text-right">Premium</th>
+                      <th className="text-right">Exp. Return</th>
+                      <th className="text-right">Probability</th>
+                      <th className="text-right">Risk</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {top5.map((c) => (
+                      <tr key={`${c.side}${c.strike}`} className="border-b border-border/40">
+                        <td className="py-1">SPX {c.strike.toFixed(0)} {c.side}</td>
+                        <td className="text-right">{c.delta.toFixed(2)}</td>
+                        <td className="text-right">${c.premium.toFixed(2)}</td>
+                        <td className={`text-right ${c.expectedReturn >= 0 ? "text-bull" : "text-bear"}`}>{(c.expectedReturn * 100).toFixed(0)}%</td>
+                        <td className="text-right">{Math.round(c.probability * 100)}%</td>
+                        <td className="text-right">{c.riskBucket}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Rankings */}
+          {candidates.length > 0 && (
+            <div className="mt-4 grid gap-3 lg:grid-cols-3">
+              {[
+                { title: "Best Probability", list: byProbability.slice(0, 3) },
+                { title: "Best Risk/Reward", list: byRiskReward.slice(0, 3) },
+                { title: "Best Expected Return", list: byReturn.slice(0, 3) },
+              ].map((g) => (
+                <div key={g.title} className="rounded border border-border bg-muted/30 p-2">
+                  <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{g.title}</div>
+                  <div className="space-y-1 font-mono text-[11px]">
+                    {g.list.map((c) => (
+                      <div key={`${g.title}-${c.side}${c.strike}`} className="flex justify-between gap-2">
+                        <span>SPX {c.strike.toFixed(0)} {c.side}</span>
+                        <span className="text-muted-foreground">Δ{c.delta.toFixed(2)} · ${c.premium.toFixed(2)} · {(c.expectedReturn * 100).toFixed(0)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-3 text-[10px] font-mono text-muted-foreground">
+            SPX price refreshes every 30s. Delta and probability are Black-Scholes estimates from chain mids and implied vol; treat as guidance, not execution prices.
+          </div>
+        </>
+      )}
     </div>
   );
 }
