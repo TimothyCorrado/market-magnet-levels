@@ -4209,6 +4209,21 @@ function TradePlanner({ data, levels, migration, regime, confluence, holdStats, 
     }
   }
 
+  // SPX confirmation — boost the side whose key wall is confirmed by SPX positioning.
+  // Strong = +2, Moderate = +1, Weak = +0.5. Capped so it can't single-handedly create A.
+  if (spxConfirm) {
+    if (putWall != null) {
+      const c = spxConfirm.confirm(putWall);
+      const bump = c.strength === "Strong" ? 2 : c.strength === "Moderate" ? 1 : c.strength === "Weak" ? 0.5 : 0;
+      if (bump > 0) { callScore += bump; callReasons.push(`SPX-confirmed put wall (${c.strength}) (+${bump})`); }
+    }
+    if (callWall != null) {
+      const c = spxConfirm.confirm(callWall);
+      const bump = c.strength === "Strong" ? 2 : c.strength === "Moderate" ? 1 : c.strength === "Weak" ? 0.5 : 0;
+      if (bump > 0) { putScore += bump; putReasons.push(`SPX-confirmed call wall (${c.strength}) (+${bump})`); }
+    }
+  }
+
   // Migration/regime must not single-handedly produce an A grade
   if (preCall < 7 && callScore >= 7) callScore = 6;
   if (prePut < 7 && putScore >= 7) putScore = 6;
