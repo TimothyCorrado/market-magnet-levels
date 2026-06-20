@@ -558,12 +558,6 @@ function Dashboard() {
           <>
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
-            <AutoSnapshot
-              data={data}
-              levels={levels}
-              snapshots={(snapshots.data ?? []) as SnapRow[]}
-              onSaved={() => snapshots.refetch()}
-            />
             <KeyLevels
               data={data}
               levels={levels}
