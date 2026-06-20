@@ -606,6 +606,13 @@ function Dashboard() {
               gammaMigration={computeGammaMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
               onGrades={handleGrades}
             />
+            <SPXContractOptimizer
+              spyData={data}
+              spyLevels={levels}
+              spyLivePrice={live.price}
+              liveGrades={liveGrades}
+              regime={liveRegime!}
+            />
             <SetupOutcomeTracker
               data={data}
               levels={levels}
