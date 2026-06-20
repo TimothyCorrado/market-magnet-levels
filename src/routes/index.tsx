@@ -5261,3 +5261,109 @@ function SPXContractOptimizer({
     </div>
   );
 }
+
+// ===== Snapshot Health =====
+function SnapshotHealthCard({ ticker }: { ticker: string }) {
+  const healthQ = useQuery({
+    queryKey: ["snapshot-health", ticker],
+    queryFn: () => fetchSnapshotHealth({ data: { ticker } }),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+
+  const h = healthQ.data as SnapshotHealth | undefined;
+
+  const statusMeta = (() => {
+    switch (h?.status) {
+      case "healthy":
+        return { icon: "🟢", label: "Healthy", cls: "border-bull/40 bg-bull/15 text-bull" };
+      case "delayed":
+        return { icon: "🟡", label: "Delayed", cls: "border-yellow-500/40 bg-yellow-500/15 text-yellow-500" };
+      case "missing":
+        return { icon: "🔴", label: "Missing Blocks", cls: "border-bear/40 bg-bear/15 text-bear" };
+      case "off-hours":
+        return { icon: "⚪", label: "Off-Hours", cls: "border-border bg-muted text-muted-foreground" };
+      default:
+        return { icon: "…", label: "Loading", cls: "border-border bg-muted text-muted-foreground" };
+    }
+  })();
+
+  const lastStr = h?.lastSnapshotAt
+    ? new Date(h.lastSnapshotAt).toLocaleString(undefined, {
+        hour: "2-digit",
+        minute: "2-digit",
+        month: "short",
+        day: "numeric",
+      })
+    : "—";
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h3 className="text-sm font-semibold">Snapshot Health</h3>
+          <span
+            className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${statusMeta.cls}`}
+          >
+            {statusMeta.icon} {statusMeta.label}
+          </span>
+          <span className="font-mono text-[10px] text-muted-foreground">
+            backend cron · every 5 min · 8:30–15:00 CT (Mon–Fri)
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => healthQ.refetch()}
+          className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-muted/70"
+        >
+          Refresh
+        </button>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+        <div>
+          <div className="text-[10px] uppercase text-muted-foreground">Last Snapshot</div>
+          <div className="font-mono">{lastStr}</div>
+          {h?.lastSnapshotMinutesAgo != null && (
+            <div className="text-[10px] text-muted-foreground">{h.lastSnapshotMinutesAgo} min ago</div>
+          )}
+        </div>
+        <div>
+          <div className="text-[10px] uppercase text-muted-foreground">Today</div>
+          <div className="font-mono">
+            {h?.todayCount ?? 0} / {h?.expectedToday ?? 0}
+          </div>
+          <div className="text-[10px] text-muted-foreground">actual / expected</div>
+        </div>
+        <div>
+          <div className="text-[10px] uppercase text-muted-foreground">Missing Blocks</div>
+          <div className="font-mono">{h?.missingBlocks.length ?? 0}</div>
+        </div>
+        <div>
+          <div className="text-[10px] uppercase text-muted-foreground">Ticker</div>
+          <div className="font-mono">{h?.ticker ?? ticker}</div>
+        </div>
+      </div>
+
+      {h && h.missingBlocks.length > 0 && (
+        <details className="mt-3 text-[11px] text-muted-foreground">
+          <summary className="cursor-pointer">Show missing 5-min buckets</summary>
+          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 font-mono sm:grid-cols-4">
+            {h.missingBlocks.map((b) => (
+              <span key={b}>
+                {new Date(b).toLocaleTimeString(undefined, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            ))}
+          </div>
+        </details>
+      )}
+
+      <div className="mt-3 text-[10px] font-mono text-muted-foreground">
+        Snapshots are collected by a backend scheduler — they continue even when this tab is closed, the browser is closed, or your computer is asleep.
+      </div>
+    </div>
+  );
+}
