@@ -5003,30 +5003,58 @@ function SPXContractOptimizer({
             </div>
           )}
 
-          {/* Recommended contract */}
+          {/* Recommended contract — risk-mode aware */}
           <div className="mt-4">
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Recommended Contract</div>
-            {recommended ? (
-              <div className="rounded-md border border-primary/40 bg-primary/5 p-3 font-mono text-xs">
-                <div className="text-sm font-semibold">
-                  SPX {recommended.strike.toFixed(0)} {recommended.side === "C" ? "Call" : "Put"}
-                </div>
-                <div className="mt-1 grid gap-1 sm:grid-cols-2 lg:grid-cols-5">
-                  <div>Delta: <span className="text-foreground">{recommended.delta.toFixed(2)}</span></div>
-                  <div>Premium: <span className="text-foreground">${recommended.premium.toFixed(2)}</span></div>
-                  <div>Probability: <span className="text-foreground">{Math.round(recommended.probability * 100)}%</span></div>
-                  <div>Risk: <span className="text-foreground">{recommended.riskBucket}</span></div>
-                  <div>Est. Return: <span className={recommended.expectedReturn >= 0 ? "text-bull" : "text-bear"}>{(recommended.expectedReturn * 100).toFixed(0)}%</span></div>
-                </div>
-                <div className="mt-1 text-[11px] text-muted-foreground">
-                  Best combination of setup grade, confidence, expected move, wall structure, and risk/reward for the {risk.toLowerCase()} profile.
-                </div>
+            <div className="mb-1 flex items-center justify-between">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Recommended Contract · {direction === "No Trade" ? "Preview (if confirmed)" : "Active"}
               </div>
-            ) : (
-              <div className="font-mono text-xs text-muted-foreground">
-                {direction === "No Trade" ? "No directional edge — Trade Planner is not signaling a call or put setup." : "No SPX contracts matched the current risk profile."}
-              </div>
-            )}
+              <div className="text-[10px] font-mono text-muted-foreground">Risk Mode: {risk.charAt(0) + risk.slice(1).toLowerCase()}</div>
+            </div>
+            {(() => {
+              if (!recommended) {
+                return (
+                  <div className="font-mono text-xs text-muted-foreground">
+                    No SPX contracts matched the {risk.toLowerCase()} risk profile (delta {SPX_RISK_PROFILES[risk].deltaBand[0].toFixed(2)}–
+                    {SPX_RISK_PROFILES[risk].deltaBand[1].toFixed(2)}, ≤{SPX_RISK_PROFILES[risk].maxDistance}pt from SPX).
+                  </div>
+                );
+              }
+              const prof = SPX_RISK_PROFILES[risk];
+              const isCall = recommended.side === "C";
+              const stop = isCall
+                ? spxPrice! - prof.stopPoints
+                : spxPrice! + prof.stopPoints;
+              const target = spxTarget!;
+              const grade = spxRiskGrade(recommended, risk);
+              const retLo = Math.round(prof.returnRange[0] * 100 * returnMult);
+              const retHi = Math.round(prof.returnRange[1] * 100 * returnMult);
+              const bias =
+                direction === "No Trade"
+                  ? `Waiting for ${isCall ? "breakout above" : "breakdown below"} ${isCall ? "Gamma Wall" : "Put Wall"} — no confirmed grade yet`
+                  : `${direction} setup confirmed (Grade ${chosenGrade})`;
+              return (
+                <div className={`rounded-md border p-3 font-mono text-xs ${direction === "No Trade" ? "border-border bg-muted/30" : "border-primary/40 bg-primary/5"}`}>
+                  <div className="mb-1 text-[11px] text-muted-foreground">Directional Bias: {bias}</div>
+                  <div className="text-sm font-semibold">
+                    {direction === "No Trade" ? "If confirmed: " : ""}
+                    SPX {recommended.strike.toFixed(0)}{recommended.side}
+                  </div>
+                  <div className="mt-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>Delta: <span className="text-foreground">{recommended.delta.toFixed(2)}</span></div>
+                    <div>Premium: <span className="text-foreground">${recommended.premium.toFixed(2)}</span></div>
+                    <div>Probability: <span className="text-foreground">{Math.round(recommended.probability * 100)}%</span></div>
+                    <div>Target: <span className="text-foreground">{fmt(target)}</span></div>
+                    <div>Stop: <span className="text-foreground">{fmt(stop)}</span> <span className="text-muted-foreground">({prof.stopPoints}pt)</span></div>
+                    <div>Est. Return: <span className="text-bull">{retLo}–{retHi}%</span></div>
+                    <div>Risk Bucket: <span className="text-foreground">{recommended.riskBucket}</span></div>
+                    <div>Risk Grade: <span className="text-foreground">{grade}</span></div>
+                    <div>Dist. from SPX: <span className="text-foreground">{recommended.distFromSpot.toFixed(1)}pt</span></div>
+                  </div>
+                  <div className="mt-2 text-[11px] text-muted-foreground">{prof.description}</div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Contract comparison */}
