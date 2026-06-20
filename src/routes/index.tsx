@@ -5368,3 +5368,302 @@ function SnapshotHealthCard({ ticker }: { ticker: string }) {
   );
 }
 
+// ─────────────────────── SPX Institutional Confirmation ───────────────────────
+export type SpxStrength = "Strong" | "Moderate" | "Weak" | "None";
+export type SpxConfirmation = {
+  ratio: number;
+  spxPrice: number;
+  spxLevels: Levels;
+  spyEq: {
+    callWall: number | null;
+    putWall: number | null;
+    magnet: number | null;
+    gammaWall: number | null;
+    supports: number[];
+    resistances: number[];
+  };
+  topMarks: { strike: number; label: string }[];
+  confirm: (spyLevel: number) => {
+    nearest: number;
+    distPct: number;
+    strength: SpxStrength;
+    score: number;
+  };
+};
+
+function spxStrengthOf(distPct: number): SpxStrength {
+  if (distPct <= 0.10) return "Strong";
+  if (distPct <= 0.25) return "Moderate";
+  if (distPct <= 0.50) return "Weak";
+  return "None";
+}
+function spxStrengthBonus(s: SpxStrength): number {
+  if (s === "Strong") return 3;
+  if (s === "Moderate") return 1.5;
+  if (s === "Weak") return 0.5;
+  return 0;
+}
+function spxStrengthTone(s: SpxStrength): string {
+  if (s === "Strong") return "bg-bull/20 text-bull border-bull/40";
+  if (s === "Moderate") return "bg-magnet/15 text-magnet border-magnet/40";
+  if (s === "Weak") return "bg-muted/30 text-muted-foreground border-border";
+  return "bg-muted/10 text-muted-foreground border-border";
+}
+
+function useSpxConfirmation(
+  spyData: OptionsData | undefined,
+  spyLevels: Levels | null,
+  spyLivePrice: number | null,
+  rangePct: number,
+): SpxConfirmation | null {
+  const spotFn = useServerFn(fetchSpotPrice);
+  const chainFn = useServerFn(fetchOptions);
+
+  const enabled = !!spyData && spyData.ticker === "SPY";
+  const spxSpotQ = useQuery({
+    queryKey: ["spx-spot"],
+    queryFn: () => spotFn({ data: { ticker: "^SPX" } }) as Promise<{ price: number }>,
+    refetchInterval: 30_000,
+    staleTime: 25_000,
+    enabled,
+  });
+  const spxChainQ = useQuery<OptionsData>({
+    queryKey: ["spx-chain"],
+    queryFn: () => chainFn({ data: { ticker: "^SPX" } }) as Promise<OptionsData>,
+    staleTime: 5 * 60_000,
+    enabled,
+  });
+
+  return useMemo<SpxConfirmation | null>(() => {
+    if (!enabled || !spyData || !spyLevels) return null;
+    const spxPrice = spxSpotQ.data?.price ?? null;
+    const spxChain = spxChainQ.data ?? null;
+    const spyPx = spyLivePrice ?? spyData.price;
+    if (!spxPrice || !spxChain || !spyPx) return null;
+    const ratio = spxPrice / spyPx;
+    if (!isFinite(ratio) || ratio <= 0) return null;
+
+    const spxLevels = computeLevels(spxChain, rangePct);
+    const eq = (s: number | null | undefined) => (s == null ? null : s / ratio);
+    const spyEq = {
+      callWall: eq(spxLevels.callWall?.strike),
+      putWall: eq(spxLevels.putWall?.strike),
+      magnet: eq(spxLevels.magnet?.strike),
+      gammaWall: eq(spxLevels.gammaWall?.strike),
+      supports: spxLevels.supports.map((r) => r.strike / ratio),
+      resistances: spxLevels.resistances.map((r) => r.strike / ratio),
+    };
+
+    const labelled: { strike: number; label: string; strength: number }[] = [];
+    if (spyEq.callWall != null) labelled.push({ strike: spyEq.callWall, label: "SPX Call Wall", strength: spxLevels.callWall?.strength ?? 0 });
+    if (spyEq.putWall != null) labelled.push({ strike: spyEq.putWall, label: "SPX Put Wall", strength: spxLevels.putWall?.strength ?? 0 });
+    if (spyEq.magnet != null) labelled.push({ strike: spyEq.magnet, label: "SPX Magnet", strength: spxLevels.magnet?.strength ?? 0 });
+    if (spyEq.gammaWall != null) labelled.push({ strike: spyEq.gammaWall, label: "SPX Gamma Wall", strength: spxLevels.gammaWall?.strength ?? 0 });
+    spxLevels.supports.forEach((r) => labelled.push({ strike: r.strike / ratio, label: "SPX Support", strength: r.strength }));
+    spxLevels.resistances.forEach((r) => labelled.push({ strike: r.strike / ratio, label: "SPX Resistance", strength: r.strength }));
+
+    const confirm = (spyLevel: number) => {
+      let nearest = labelled[0]?.strike ?? spyLevel;
+      let best = Infinity;
+      for (const l of labelled) {
+        const d = Math.abs(l.strike - spyLevel);
+        if (d < best) { best = d; nearest = l.strike; }
+      }
+      const distPct = spyLevel > 0 ? (best / spyLevel) * 100 : 999;
+      const strength = spxStrengthOf(distPct);
+      return { nearest, distPct, strength, score: spxStrengthBonus(strength) };
+    };
+
+    const topMarks = labelled
+      .filter((l) => Math.abs(l.strike - spyPx) / spyPx <= 0.02)
+      .sort((a, b) => b.strength - a.strength)
+      .slice(0, 3)
+      .map(({ strike, label }) => ({ strike, label }));
+
+    return { ratio, spxPrice, spxLevels, spyEq, topMarks, confirm };
+  }, [enabled, spyData, spyLevels, spyLivePrice, rangePct, spxSpotQ.data, spxChainQ.data]);
+}
+
+function SPXConfirmationCard({
+  spyData,
+  spyLevels,
+  spxConfirm,
+}: {
+  spyData: OptionsData;
+  spyLevels: Levels;
+  spxConfirm: SpxConfirmation | null;
+}) {
+  if (spyData.ticker !== "SPY") return null;
+
+  if (!spxConfirm) {
+    return (
+      <div className="rounded-lg border border-border bg-card p-3">
+        <h2 className="text-sm font-semibold">SPX Institutional Confirmation</h2>
+        <p className="mt-2 text-xs text-muted-foreground">Loading SPX chain for confirmation analysis…</p>
+      </div>
+    );
+  }
+
+  const { ratio, spxPrice, spxLevels, spyEq, confirm } = spxConfirm;
+  const price = spyData.price;
+
+  type Merged = {
+    level: number;
+    type: "Support" | "Resistance";
+    spyStrength: number;
+    spxStrength: number;
+    spxLabel: string;
+    spxDistPct: number;
+    spxConfStrength: SpxStrength;
+    combined: number;
+    reason: string;
+  };
+  const buildMerged = (rows: ScoredRow[], type: "Support" | "Resistance"): Merged[] =>
+    rows.map((r) => {
+      const c = confirm(r.strike);
+      let spxLabel = "—";
+      let spxStrength = 0;
+      const pool = [
+        { v: spyEq.callWall, label: "SPX Call Wall", s: spxLevels.callWall?.strength ?? 0 },
+        { v: spyEq.putWall, label: "SPX Put Wall", s: spxLevels.putWall?.strength ?? 0 },
+        { v: spyEq.magnet, label: "SPX Magnet", s: spxLevels.magnet?.strength ?? 0 },
+        { v: spyEq.gammaWall, label: "SPX Gamma Wall", s: spxLevels.gammaWall?.strength ?? 0 },
+        ...spxLevels.supports.map((sr) => ({ v: sr.strike / ratio, label: "SPX Support", s: sr.strength })),
+        ...spxLevels.resistances.map((sr) => ({ v: sr.strike / ratio, label: "SPX Resistance", s: sr.strength })),
+      ];
+      let best = Infinity;
+      for (const p of pool) {
+        if (p.v == null) continue;
+        const d = Math.abs(p.v - r.strike);
+        if (d < best) { best = d; spxLabel = p.label; spxStrength = p.s; }
+      }
+      const combined = Math.min(10, r.strength + c.score);
+      const reason =
+        c.strength === "Strong" ? `SPY ${type.toLowerCase()} + ${spxLabel} aligned`
+        : c.strength === "Moderate" ? `SPY ${type.toLowerCase()} near ${spxLabel}`
+        : c.strength === "Weak" ? `SPY ${type.toLowerCase()} loosely near ${spxLabel}`
+        : `SPY ${type.toLowerCase()} only (no SPX confluence)`;
+      return {
+        level: r.strike, type,
+        spyStrength: r.strength, spxStrength,
+        spxLabel, spxDistPct: c.distPct, spxConfStrength: c.strength,
+        combined, reason,
+      };
+    });
+  const merged: Merged[] = [
+    ...buildMerged(spyLevels.supports, "Support"),
+    ...buildMerged(spyLevels.resistances, "Resistance"),
+  ].sort((a, b) => b.combined - a.combined);
+
+  return (
+    <div className="space-y-3 rounded-lg border border-border bg-card p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-semibold">SPX Institutional Confirmation</h2>
+        <div className="font-mono text-[11px] text-muted-foreground">
+          SPX <span className="text-foreground">{fmt(spxPrice)}</span> · SPY <span className="text-foreground">{fmt(price)}</span> · Ratio <span className="text-foreground">{ratio.toFixed(3)}</span>
+        </div>
+      </div>
+
+      <p className="text-[11px] text-muted-foreground">
+        SPX confirmation uses SPX options positioning converted into SPY-equivalent levels. Because SPX has deeper
+        institutional options activity, aligned SPY/SPX levels are treated as higher-confidence support/resistance.
+      </p>
+
+      <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+        {([
+          ["SPX Put Wall", spxLevels.putWall?.strike ?? null, spyEq.putWall, "text-bull"],
+          ["SPX Magnet", spxLevels.magnet?.strike ?? null, spyEq.magnet, "text-magnet"],
+          ["SPX Gamma Wall", spxLevels.gammaWall?.strike ?? null, spyEq.gammaWall, "text-primary"],
+          ["SPX Call Wall", spxLevels.callWall?.strike ?? null, spyEq.callWall, "text-bear"],
+        ] as Array<[string, number | null, number | null, string]>).map(([label, spx, spy, tone]) => (
+          <div key={label} className="rounded border border-border bg-muted/20 p-2">
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div>
+            <div className={`font-mono text-sm ${tone}`}>{fmt(spx)}</div>
+            <div className="font-mono text-[10px] text-muted-foreground">≈ SPY {fmt(spy)}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        {(["Support", "Resistance"] as const).map((type) => {
+          const rows = type === "Support" ? spyLevels.supports : spyLevels.resistances;
+          const tone = type === "Support" ? "text-bull" : "text-bear";
+          return (
+            <div key={type} className="rounded border border-border bg-card p-2">
+              <h3 className={`mb-1 text-xs font-semibold ${tone}`}>SPY {type} · SPX Confirmation</h3>
+              <table className="w-full font-mono text-[11px]">
+                <thead className="text-[9px] uppercase tracking-wider text-muted-foreground">
+                  <tr>
+                    <th className="text-left">SPY</th>
+                    <th className="text-right">SPX≈</th>
+                    <th className="text-right">Dist</th>
+                    <th className="text-right">Strength</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r) => {
+                    const c = confirm(r.strike);
+                    return (
+                      <tr key={r.strike} className="border-t border-border/40">
+                        <td className={`py-1 ${tone}`}>${fmt(r.strike)}</td>
+                        <td className="py-1 text-right">${fmt(c.nearest)}</td>
+                        <td className="py-1 text-right text-muted-foreground">{c.distPct.toFixed(2)}%</td>
+                        <td className="py-1 text-right">
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] ${spxStrengthTone(c.strength)}`}>
+                            {c.strength}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {rows.length === 0 && (
+                    <tr><td colSpan={4} className="py-2 text-center text-muted-foreground">None</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="rounded border border-border bg-card p-2">
+        <h3 className="mb-1 text-xs font-semibold">Institutional Confluence Levels (SPY + SPX)</h3>
+        <table className="w-full font-mono text-[11px]">
+          <thead className="text-[9px] uppercase tracking-wider text-muted-foreground">
+            <tr>
+              <th className="text-left">Level</th>
+              <th className="text-left">Type</th>
+              <th className="text-right">SPY Str</th>
+              <th className="text-right">SPX Str</th>
+              <th className="text-right">Combined</th>
+              <th className="text-right">Dist</th>
+              <th className="pl-2 text-left">Reason</th>
+            </tr>
+          </thead>
+          <tbody>
+            {merged.map((m) => (
+              <tr key={`${m.type}-${m.level}`} className="border-t border-border/40">
+                <td className={`py-1 ${m.type === "Support" ? "text-bull" : "text-bear"} font-semibold`}>${fmt(m.level)}</td>
+                <td className="py-1 text-muted-foreground">{m.type}</td>
+                <td className="py-1 text-right">{m.spyStrength.toFixed(1)}</td>
+                <td className="py-1 text-right">{m.spxStrength.toFixed(1)}</td>
+                <td className="py-1 text-right">
+                  <span className={`rounded px-1.5 py-0.5 text-[10px] ${scoreBadge(m.combined)}`}>
+                    {m.combined.toFixed(1)}
+                  </span>
+                </td>
+                <td className="py-1 text-right text-muted-foreground">{pct(price, m.level)}</td>
+                <td className="py-1 pl-2 text-muted-foreground">{m.reason}</td>
+              </tr>
+            ))}
+            {merged.length === 0 && (
+              <tr><td colSpan={7} className="py-2 text-center text-muted-foreground">No levels</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+
