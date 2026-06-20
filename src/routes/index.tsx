@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, fetchSpotPrice, type OptionsData, type StrikeRow } from "@/lib/options.functions";
@@ -4406,24 +4406,68 @@ type OutcomeDerived = {
   movePct: number;
 };
 
-function deriveTodayOutcome(
-  data: OptionsData,
+// ET time helpers
+function getEtParts(date: Date = new Date()) {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false, weekday: "short",
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value])) as Record<string, string>;
+  const hour = parts.hour === "24" ? 0 : parseInt(parts.hour, 10);
+  return {
+    dateKey: `${parts.year}-${parts.month}-${parts.day}`,
+    hour,
+    minute: parseInt(parts.minute, 10),
+    weekday: parts.weekday, // "Mon" ... "Sun"
+  };
+}
+function isWeekday(weekday: string) {
+  return ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday);
+}
+type MarketPhase = "pre" | "open" | "closeWindow" | "afterHours" | "closedDay";
+function getMarketPhase(): { phase: MarketPhase; et: ReturnType<typeof getEtParts> } {
+  const et = getEtParts();
+  if (!isWeekday(et.weekday)) return { phase: "closedDay", et };
+  const m = et.hour * 60 + et.minute;
+  if (m < 9 * 60 + 30) return { phase: "pre", et };
+  if (m < 16 * 60) return { phase: "open", et };
+  if (m < 16 * 60 + 15) return { phase: "closeWindow", et };
+  return { phase: "afterHours", et };
+}
+function latestSessionDateKey(snapshots: SnapRow[]): string | null {
+  const keys = new Set<string>();
+  for (const s of snapshots) {
+    const et = getEtParts(new Date(s.created_at));
+    keys.add(et.dateKey);
+  }
+  if (!keys.size) return null;
+  return Array.from(keys).sort().pop()!;
+}
+
+function deriveOutcomeForDate(
+  dateKey: string,
   snapshots: SnapRow[],
   live: { price: number | null; series: { t: number; p: number }[] },
+  includeLive: boolean,
 ): OutcomeDerived | null {
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const todaysSnaps = snapshots
-    .filter((s) => s.created_at.slice(0, 10) === todayKey)
+  const daySnaps = snapshots
+    .filter((s) => getEtParts(new Date(s.created_at)).dateKey === dateKey)
     .sort((a, b) => +new Date(a.created_at) - +new Date(b.created_at));
-  // Combined intraday series: snapshots' current_price + live series
   const points: { t: number; p: number }[] = [];
-  for (const s of todaysSnaps) {
+  for (const s of daySnaps) {
     if (isFinite(s.current_price)) points.push({ t: +new Date(s.created_at), p: s.current_price });
   }
-  for (const lp of live.series) {
-    if (lp.t && isFinite(lp.p) && lp.t > (points[0]?.t ?? 0)) points.push({ t: lp.t, p: lp.p });
+  if (includeLive) {
+    for (const lp of live.series) {
+      if (lp.t && isFinite(lp.p) && getEtParts(new Date(lp.t)).dateKey === dateKey) {
+        points.push({ t: lp.t, p: lp.p });
+      }
+    }
+    if (live.price != null && isFinite(live.price) && getEtParts().dateKey === dateKey) {
+      points.push({ t: Date.now(), p: live.price });
+    }
   }
-  if (live.price != null && isFinite(live.price)) points.push({ t: Date.now(), p: live.price });
   points.sort((a, b) => a.t - b.t);
   if (points.length < 2) return null;
 
@@ -4535,16 +4579,32 @@ function SetupOutcomeTracker({
     staleTime: 60_000,
   });
 
-  const derived = useMemo(() => deriveTodayOutcome(data, snapshots, live), [data, snapshots, live]);
+  const phaseInfo = useMarketPhaseTick();
+  const targetDateKey = useMemo(() => {
+    if (phaseInfo.phase === "open" || phaseInfo.phase === "pre") return phaseInfo.et.dateKey;
+    // After hours, weekend, or close window → save latest completed session we have data for
+    return latestSessionDateKey(snapshots) ?? phaseInfo.et.dateKey;
+  }, [phaseInfo, snapshots]);
+  const includeLive = targetDateKey === phaseInfo.et.dateKey && phaseInfo.phase !== "closedDay";
+  const derived = useMemo(
+    () => deriveOutcomeForDate(targetDateKey, snapshots, live, includeLive),
+    [targetDateKey, snapshots, live, includeLive],
+  );
   const dayType = useMemo(() => classifyDayType(data, levels, snapshots).type, [data, levels, snapshots]);
   const topConfluence = confluence.levels[0] ?? null;
 
-  const save = useMutation({
-    mutationFn: async () => {
-      if (!derived || !liveGrades) throw new Error("Not enough data to record today's outcome yet.");
+  const rows = outcomesQ.data ?? [];
+  const existingForTarget = useMemo(
+    () => rows.find((r) => r.trade_date === targetDateKey && r.ticker === data.ticker) ?? null,
+    [rows, targetDateKey, data.ticker],
+  );
+
+  const saveOutcome = useCallback(
+    async (opts: { auto: boolean }) => {
+      if (!derived || !liveGrades) throw new Error("Not enough data to record outcome yet.");
       await upsertFn({
         data: {
-          trade_date: new Date().toISOString().slice(0, 10),
+          trade_date: targetDateKey,
           ticker: data.ticker,
           day_type: dayType,
           gamma_regime: regime.type,
@@ -4570,19 +4630,73 @@ function SetupOutcomeTracker({
           move_pct: derived.movePct,
         },
       });
+      return opts.auto;
     },
-    onSuccess: () => {
-      toast.success("Today's outcome recorded.");
+    [derived, liveGrades, upsertFn, targetDateKey, data.ticker, dayType, regime, migration, gammaMigration, confluence, topConfluence],
+  );
+
+  const save = useMutation<boolean, Error, { auto: boolean }>({
+    mutationFn: saveOutcome,
+    onSuccess: (wasAuto) => {
+      toast.success(wasAuto ? "Auto-saved today's outcome." : "Outcome saved.");
       outcomesQ.refetch();
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed to save outcome"),
   });
 
-  const rows = outcomesQ.data ?? [];
+  // Auto-save: try once per render-tick when conditions met. Server upsert is idempotent.
+  const autoAttemptedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!derived || !liveGrades) return;
+    const canAuto =
+      phaseInfo.phase === "closeWindow" ||
+      phaseInfo.phase === "afterHours" ||
+      phaseInfo.phase === "closedDay";
+    if (!canAuto) return;
+    if (existingForTarget) return;
+    const key = `${data.ticker}|${targetDateKey}`;
+    if (autoAttemptedRef.current === key) return;
+    autoAttemptedRef.current = key;
+    save.mutate({ auto: true });
+  }, [phaseInfo.phase, derived, liveGrades, existingForTarget, data.ticker, targetDateKey, save]);
+
+  const handleForceSave = () => {
+    if (existingForTarget) {
+      const ok = window.confirm(`An outcome for ${data.ticker} on ${targetDateKey} already exists. Overwrite it?`);
+      if (!ok) return;
+    }
+    save.mutate({ auto: false });
+  };
+
   const buckets = useMemo(() => aggregateByGrade(rows), [rows]);
   const totalTrades = (["A", "B", "C", "D"] as GradeKey[]).reduce((a, g) => a + buckets[g].trades, 0);
   const conf = confidenceFromN(totalTrades);
   const best = useMemo(() => findBestCombo(rows), [rows]);
+
+  const status = useMemo(() => {
+    const todayKey = phaseInfo.et.dateKey;
+    const todayRow = rows.find((r) => r.trade_date === todayKey && r.ticker === data.ticker);
+    if (todayRow) {
+      return {
+        label: "Auto-saved today's outcome",
+        tone: "border-bull/40 bg-bull/15 text-bull",
+      };
+    }
+    if (phaseInfo.phase === "open") {
+      return { label: "Market open — tracking live outcome", tone: "border-primary/40 bg-primary/15 text-primary" };
+    }
+    if (phaseInfo.phase === "pre") {
+      return { label: "Outcome will auto-save after market close", tone: "border-border bg-muted text-muted-foreground" };
+    }
+    if (phaseInfo.phase === "closeWindow") {
+      return { label: "Saving outcome (post-close window)…", tone: "border-yellow-500/40 bg-yellow-500/15 text-yellow-300" };
+    }
+    // afterHours / closedDay — targeting latest session
+    if (existingForTarget) {
+      return { label: `Already saved for ${targetDateKey}`, tone: "border-bull/40 bg-bull/15 text-bull" };
+    }
+    return { label: `Auto-saving latest session (${targetDateKey})`, tone: "border-yellow-500/40 bg-yellow-500/15 text-yellow-300" };
+  }, [phaseInfo, rows, data.ticker, existingForTarget, targetDateKey]);
 
   const gradeTone = (g: GradeKey) =>
     g === "A"
@@ -4598,15 +4712,19 @@ function SetupOutcomeTracker({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-mono text-sm font-bold uppercase tracking-wider">Setup Outcome Tracker</h2>
         <div className="flex items-center gap-2">
+          <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${status.tone}`}>
+            {status.label}
+          </span>
           <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${conf.tone}`}>
             {conf.label} · n={totalTrades}
           </span>
           <button
-            onClick={() => save.mutate()}
+            onClick={handleForceSave}
             disabled={save.isPending || !derived || !liveGrades}
-            className="rounded-md border border-primary bg-primary/20 px-2 py-1 font-mono text-[11px] uppercase tracking-wider text-primary hover:bg-primary/30 disabled:opacity-40"
+            className="rounded-md border border-border bg-secondary/50 px-2 py-1 font-mono text-[11px] uppercase tracking-wider text-foreground hover:bg-secondary disabled:opacity-40"
+            title="Manual backup — overwrites today's saved row if present."
           >
-            {save.isPending ? "Saving…" : "Save Today's Outcome"}
+            {save.isPending ? "Saving…" : "Force Save Outcome"}
           </button>
         </div>
       </div>
@@ -4616,12 +4734,12 @@ function SetupOutcomeTracker({
           <Stat label="Open" value={`$${fmt(derived.open)}`} />
           <Stat label="Now/Close" value={`$${fmt(derived.close)}`} />
           <Stat label="Move" value={`${derived.movePct > 0 ? "+" : ""}${derived.movePct.toFixed(2)}%`} />
-          <Stat label="Call ✓" value={derived.callSuccess === null ? "Pending" : derived.callSuccess ? "Yes" : "No"} />
-          <Stat label="Put ✓" value={derived.putSuccess === null ? "Pending" : derived.putSuccess ? "Yes" : "No"} />
+          <Stat label="Call ✓" value={derived.callSuccess === null ? "Neutral" : derived.callSuccess ? "Win" : "Loss"} />
+          <Stat label="Put ✓" value={derived.putSuccess === null ? "Neutral" : derived.putSuccess ? "Win" : "Loss"} />
         </div>
       ) : (
         <p className="mb-3 font-mono text-xs text-muted-foreground">
-          Need at least two intraday price points today to derive an outcome. Save a snapshot or wait for live ticks.
+          Need at least two intraday price points for {targetDateKey} to derive an outcome.
         </p>
       )}
 
@@ -4666,11 +4784,21 @@ function SetupOutcomeTracker({
       </div>
 
       <div className="mt-3 font-mono text-[10px] text-muted-foreground">
-        Outcomes are stored once per ticker per day. Press "Save Today's Outcome" near the close — re-saving updates the same row.
-        Call/Put success: price reached +0.50% / −0.50% from the session open before the opposite threshold.
+        Outcomes auto-save in the 4:00–4:15 PM ET post-close window (one row per ticker/date). If the market is already closed when you open the app, the latest completed session is saved automatically.
+        Call/Put success: price reached +0.50% / −0.50% from the session open before the opposite threshold; otherwise marked Neutral.
       </div>
     </div>
   );
+}
+
+// 1-minute tick to re-evaluate the current market phase.
+function useMarketPhaseTick() {
+  const [info, setInfo] = useState(() => getMarketPhase());
+  useEffect(() => {
+    const id = setInterval(() => setInfo(getMarketPhase()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  return info;
 }
 
 // ─────────────────────────── SPX Contract Optimizer ───────────────────────────
