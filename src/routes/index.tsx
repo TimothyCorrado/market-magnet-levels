@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -558,12 +558,6 @@ function Dashboard() {
           <>
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
-            <AutoSnapshot
-              data={data}
-              levels={levels}
-              snapshots={(snapshots.data ?? []) as SnapRow[]}
-              onSaved={() => snapshots.refetch()}
-            />
             <KeyLevels
               data={data}
               levels={levels}
@@ -5276,94 +5270,101 @@ function SnapshotHealthCard({ ticker }: { ticker: string }) {
   const statusMeta = (() => {
     switch (h?.status) {
       case "healthy":
-        return { icon: "🟢", label: "Healthy", cls: "border-bull/40 bg-bull/15 text-bull" };
+        return { icon: "🟢", label: "Active · Healthy", cls: "border-bull/40 bg-bull/15 text-bull" };
       case "delayed":
         return { icon: "🟡", label: "Delayed", cls: "border-yellow-500/40 bg-yellow-500/15 text-yellow-500" };
       case "missing":
-        return { icon: "🔴", label: "Missing Blocks", cls: "border-bear/40 bg-bear/15 text-bear" };
+        return { icon: "🔴", label: "Missing Data", cls: "border-bear/40 bg-bear/15 text-bear" };
       case "off-hours":
-        return { icon: "⚪", label: "Off-Hours", cls: "border-border bg-muted text-muted-foreground" };
+        return { icon: "⚪", label: h?.isHoliday ? "Market Holiday" : "Off-Hours", cls: "border-border bg-muted text-muted-foreground" };
       default:
         return { icon: "…", label: "Loading", cls: "border-border bg-muted text-muted-foreground" };
     }
   })();
 
-  const lastStr = h?.lastSnapshotAt
-    ? new Date(h.lastSnapshotAt).toLocaleString(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-        month: "short",
-        day: "numeric",
-      })
-    : "—";
+  const fmtTime = (iso: string | null | undefined) =>
+    iso
+      ? new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+      : "—";
 
   return (
     <div className="rounded-lg border border-border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <h3 className="text-sm font-semibold">Snapshot Health</h3>
-          <span
-            className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${statusMeta.cls}`}
-          >
+          <h3 className="text-sm font-semibold">Snapshot Status</h3>
+          <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${statusMeta.cls}`}>
             {statusMeta.icon} {statusMeta.label}
           </span>
           <span className="font-mono text-[10px] text-muted-foreground">
-            backend cron · every 5 min · 8:30–15:00 CT (Mon–Fri)
+            backend cron · every 5 min · 8:30 AM – 3:00 PM CT (Mon–Fri, holidays skipped)
           </span>
         </div>
-        <button
-          type="button"
-          onClick={() => healthQ.refetch()}
+        <Link
+          to="/dev"
           className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-muted/70"
         >
-          Refresh
-        </button>
+          Developer Settings →
+        </Link>
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
         <div>
           <div className="text-[10px] uppercase text-muted-foreground">Last Snapshot</div>
-          <div className="font-mono">{lastStr}</div>
+          <div className="font-mono">{fmtTime(h?.lastSnapshotAt)}</div>
           {h?.lastSnapshotMinutesAgo != null && (
             <div className="text-[10px] text-muted-foreground">{h.lastSnapshotMinutesAgo} min ago</div>
           )}
         </div>
         <div>
-          <div className="text-[10px] uppercase text-muted-foreground">Today</div>
-          <div className="font-mono">
-            {h?.todayCount ?? 0} / {h?.expectedToday ?? 0}
+          <div className="text-[10px] uppercase text-muted-foreground">Next Snapshot</div>
+          <div className="font-mono">{fmtTime(h?.nextSnapshotAt)}</div>
+          <div className="text-[10px] text-muted-foreground">
+            {h?.nextSnapshotAt ? "scheduled" : "after next session open"}
           </div>
-          <div className="text-[10px] text-muted-foreground">actual / expected</div>
         </div>
         <div>
-          <div className="text-[10px] uppercase text-muted-foreground">Missing Blocks</div>
-          <div className="font-mono">{h?.missingBlocks.length ?? 0}</div>
+          <div className="text-[10px] uppercase text-muted-foreground">Today's Coverage</div>
+          <div className="font-mono">{h?.todayCount ?? 0} / {h?.expectedToday ?? 0}</div>
+          <div className="text-[10px] text-muted-foreground">
+            {h ? `${h.todayCoveragePct.toFixed(1)}%` : "—"}
+          </div>
         </div>
         <div>
-          <div className="text-[10px] uppercase text-muted-foreground">Ticker</div>
-          <div className="font-mono">{h?.ticker ?? ticker}</div>
+          <div className="text-[10px] uppercase text-muted-foreground">Last 5 Trading Days</div>
+          <div className="font-mono">
+            {h ? `${h.last5Days.totalActual} / ${h.last5Days.totalExpected}` : "—"}
+          </div>
+          <div className="text-[10px] text-muted-foreground">
+            {h ? `${h.last5Days.coveragePct.toFixed(1)}% historical` : "—"}
+          </div>
         </div>
       </div>
 
       {h && h.missingBlocks.length > 0 && (
         <details className="mt-3 text-[11px] text-muted-foreground">
-          <summary className="cursor-pointer">Show missing 5-min buckets</summary>
-          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 font-mono sm:grid-cols-4">
-            {h.missingBlocks.map((b) => (
+          <summary className="cursor-pointer">
+            Missing Blocks ({h.missingBlocks.length})
+            {h.consecutiveMissing > 0 && ` · ${h.consecutiveMissing} consecutive at tail`}
+          </summary>
+          <div className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 font-mono sm:grid-cols-6">
+            {h.missingBlocks.slice(-24).map((b) => (
               <span key={b}>
-                {new Date(b).toLocaleTimeString(undefined, {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {new Date(b).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
               </span>
             ))}
           </div>
         </details>
       )}
 
-      <div className="mt-3 text-[10px] font-mono text-muted-foreground">
-        Snapshots are collected by a backend scheduler — they continue even when this tab is closed, the browser is closed, or your computer is asleep.
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <div className="text-[10px] font-mono text-muted-foreground">
+          Backend-collected — runs even when this tab is closed, you are logged out, or your computer is asleep.
+        </div>
+        <Link to="/snapshot-audit" className="font-mono text-[10px] text-primary hover:underline">
+          View audit →
+        </Link>
       </div>
     </div>
   );
 }
+
