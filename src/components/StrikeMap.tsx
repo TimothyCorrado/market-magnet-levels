@@ -1,0 +1,325 @@
+// StrikeMap v3.6 — Institutional strike map (combined-pressure bars,
+// cluster badges, directional-pull arrows, quick-read header).
+//
+// All scoring lives in src/lib/strike-map.ts so MarketMap / TCC / AI Review
+// can consume the same object.
+
+import { useEffect, useMemo } from "react";
+import {
+  buildInstitutionalStrikeMap,
+  type ScoredLike,
+  type StrikeMapResult,
+} from "@/lib/strike-map";
+import type { WallAgreementResult } from "@/lib/wall-agreement";
+
+function fmt(n: number | null | undefined, d = 2) {
+  if (n == null || !isFinite(n as number)) return "—";
+  return n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+}
+
+type Props = {
+  ticker: string;
+  price: number;
+  visibleRows: ScoredLike[];
+  spyLevels: {
+    callWall: number | null;
+    putWall: number | null;
+    magnet: number | null;
+    gammaWall: number | null;
+  };
+  spxLevelsSpyEq: {
+    callWall: number | null;
+    putWall: number | null;
+    magnet: number | null;
+    gammaWall: number | null;
+  };
+  spxMarks?: { strike: number; label: string }[];
+  esPriceSpyEq: number | null;
+  wallAgreement: WallAgreementResult | null;
+  gammaHitRate: number | null; // 0..100
+  magnetHitRate: number | null; // 0..100
+};
+
+export function StrikeMap(props: Props) {
+  const map: StrikeMapResult = useMemo(
+    () =>
+      buildInstitutionalStrikeMap({
+        price: props.price,
+        visibleRows: props.visibleRows,
+        spyLevels: props.spyLevels,
+        spxLevelsSpyEq: props.spxLevelsSpyEq,
+        spxMarks: props.spxMarks ?? [],
+        esPriceSpyEq: props.esPriceSpyEq,
+        wallAgreement: props.wallAgreement,
+        history: {
+          gammaHitRate: props.gammaHitRate,
+          magnetHitRate: props.magnetHitRate,
+        },
+      }),
+    [
+      props.price,
+      props.visibleRows,
+      props.spyLevels,
+      props.spxLevelsSpyEq,
+      props.spxMarks,
+      props.esPriceSpyEq,
+      props.wallAgreement,
+      props.gammaHitRate,
+      props.magnetHitRate,
+    ],
+  );
+
+  // Publish for consistency-check + AI Review.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    (window as any).__strikeMap = {
+      version: "3.6.0",
+      ticker: props.ticker,
+      price: props.price,
+      primarySupport: map.primarySupport,
+      primaryResistance: map.primaryResistance,
+      magnet: map.magnet,
+      gammaWall: map.gammaWall,
+      pull: map.pull,
+      topSupport: map.topSupport,
+      topResistance: map.topResistance,
+      magnetCluster: map.magnetCluster,
+      topTen: map.diagnostics.topTen,
+      missingLabels: map.diagnostics.missingLabels,
+      weightsUsed: map.diagnostics.weightsUsed,
+      generatedAtUtc: new Date().toISOString(),
+    };
+  }, [map, props.ticker, props.price]);
+
+  // Row at or below current price (price line inserted just above it).
+  const rowsDesc = useMemo(
+    () => [...map.bins].sort((a, b) => b.strike - a.strike),
+    [map.bins],
+  );
+  const priceRowIdx = useMemo(() => {
+    for (let i = 0; i < rowsDesc.length; i++) {
+      if (rowsDesc[i].strike <= props.price) return i;
+    }
+    return rowsDesc.length;
+  }, [rowsDesc, props.price]);
+
+  const pullArrow =
+    map.pull.direction === "Bullish" ? "⬆" : map.pull.direction === "Bearish" ? "⬇" : "·";
+  const pullTone =
+    map.pull.direction === "Bullish"
+      ? "text-bull"
+      : map.pull.direction === "Bearish"
+        ? "text-bear"
+        : "text-muted-foreground";
+
+  const setupLean = (() => {
+    const sup = map.primarySupport;
+    const res = map.primaryResistance;
+    const target = map.pull.target ?? res ?? sup;
+    if (map.pull.direction === "Bullish" && target != null && sup != null) {
+      return `Call scalp toward ${fmt(target)} unless ${fmt(sup)} breaks`;
+    }
+    if (map.pull.direction === "Bearish" && target != null && res != null) {
+      return `Put scalp toward ${fmt(target)} unless ${fmt(res)} breaks`;
+    }
+    return "No clear lean — wait for break of support/resistance";
+  })();
+
+  return (
+    <div className="rounded-lg border border-border bg-card p-3">
+      {/* QUICK-READ HEADER */}
+      <div className="mb-2 grid gap-2 rounded-md border border-primary/30 bg-background/50 p-2 text-xs sm:grid-cols-5">
+        <HeaderCell label="Price" value={fmt(props.price)} tone="text-primary" />
+        <HeaderCell
+          label="Nearest Support"
+          value={map.primarySupport != null ? fmt(map.primarySupport) : "—"}
+          tone="text-bull"
+        />
+        <HeaderCell
+          label={`Pull ${pullArrow}`}
+          value={map.pull.target != null ? fmt(map.pull.target) : "—"}
+          tone={pullTone}
+        />
+        <HeaderCell
+          label="Strongest Resistance"
+          value={map.primaryResistance != null ? fmt(map.primaryResistance) : "—"}
+          tone="text-bear"
+        />
+        <div className="rounded border border-border bg-muted/40 p-1.5">
+          <div className="text-[9px] uppercase text-muted-foreground">Setup Lean</div>
+          <div className="font-mono text-[11px]">{setupLean}</div>
+        </div>
+      </div>
+
+      {/* CLUSTER BADGES */}
+      <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+        {map.topResistance.map((c) => (
+          <span
+            key={`r-${c.strike}`}
+            className="rounded border border-bear/40 bg-bear/10 px-1.5 py-0.5 text-bear"
+            title={c.contributors.map((x) => x.label).join(" · ")}
+          >
+            🔥 Resistance {fmt(c.strike)} · {c.strength.toFixed(1)}/10 ·{" "}
+            {c.contributorCount}
+          </span>
+        ))}
+        {map.magnetCluster && (
+          <span
+            className="rounded border border-magnet/50 bg-magnet/15 px-1.5 py-0.5 text-magnet"
+            title={map.magnetCluster.contributors.map((x) => x.label).join(" · ")}
+          >
+            🧲 Magnet {fmt(map.magnetCluster.strike)} ·{" "}
+            {map.magnetCluster.strength.toFixed(1)}/10 ·{" "}
+            {map.magnetCluster.contributorCount}
+          </span>
+        )}
+        {map.topSupport.map((c) => (
+          <span
+            key={`s-${c.strike}`}
+            className="rounded border border-bull/40 bg-bull/10 px-1.5 py-0.5 text-bull"
+            title={c.contributors.map((x) => x.label).join(" · ")}
+          >
+            🟢 Support {fmt(c.strike)} · {c.strength.toFixed(1)}/10 ·{" "}
+            {c.contributorCount}
+          </span>
+        ))}
+        {map.pull.direction !== "Neutral" && map.pull.target != null && (
+          <span className={`rounded border px-1.5 py-0.5 ${
+            map.pull.direction === "Bullish" ? "border-bull/40 bg-bull/10 text-bull" : "border-bear/40 bg-bear/10 text-bear"
+          }`}>
+            {pullArrow} Pull toward {fmt(map.pull.target)} · {map.pull.strength.toFixed(1)}/10
+          </span>
+        )}
+      </div>
+
+      {/* BARS */}
+      <div className="font-mono text-xs">
+        {rowsDesc.map((b, idx) => {
+          const supW = (b.supportScore / 10) * 100;
+          const resW = (b.resistanceScore / 10) * 100;
+          const isWeak = b.totalScore < 2;
+          const isTopSup = map.topSupport.some((c) => c.strike === b.strike);
+          const isTopRes = map.topResistance.some((c) => c.strike === b.strike);
+          const isMagnet = map.magnetCluster?.strike === b.strike;
+          const ringClass = isTopRes
+            ? "ring-1 ring-bear/60"
+            : isTopSup
+              ? "ring-1 ring-bull/60"
+              : isMagnet
+                ? "ring-1 ring-magnet/60"
+                : "";
+          const tip =
+            `Strike ${fmt(b.strike)}\n` +
+            `Total ${b.totalScore.toFixed(1)}/10 · Sup ${b.supportScore.toFixed(1)}/10 · Res ${b.resistanceScore.toFixed(1)}/10 · Pull ${b.pullScore.toFixed(1)}/10\n` +
+            `Cluster: ${b.clusterType}\n` +
+            `Distance ${b.distancePct >= 0 ? "+" : ""}${b.distancePct.toFixed(2)}%\n` +
+            `Contributors:\n` +
+            b.contributors.map((c) => `  · ${c.label} (w ${c.weight.toFixed(2)})`).join("\n") +
+            `\nWeights: SPY ${(b.weights.spy * 100).toFixed(0)}% · SPX ${(b.weights.spx * 100).toFixed(0)}% · Gamma ${(b.weights.gamma * 100).toFixed(0)}% · Magnet ${(b.weights.magnet * 100).toFixed(0)}% · Futures ${(b.weights.futures * 100).toFixed(0)}% · Wall ${(b.weights.wallAgreement * 100).toFixed(0)}% · Hist ×${b.weights.historical.toFixed(2)}`;
+
+          // Build label chips. Always render — never suppress.
+          const chips = b.contributors.slice(0, 4);
+          const more = b.contributors.length - chips.length;
+
+          return (
+            <div key={b.strike}>
+              {idx === priceRowIdx && <PriceLine price={props.price} pullArrow={pullArrow} pullTone={pullTone} />}
+              <div
+                className={`grid grid-cols-[1fr_92px_1fr] items-center gap-2 rounded py-1 hover:bg-secondary/30 ${ringClass} ${isWeak ? "opacity-40" : ""}`}
+                title={tip}
+              >
+                {/* Support bar (green, right-aligned) */}
+                <div className="flex h-4 items-center justify-end gap-1">
+                  {b.supportScore >= 1 && (
+                    <span className="text-[10px] text-bull">{b.supportScore.toFixed(1)}</span>
+                  )}
+                  <div className="h-full bg-bull/80" style={{ width: `${supW}%` }} />
+                </div>
+                {/* Strike + magnet indicator */}
+                <div className="flex flex-col items-center justify-center">
+                  <span className={`tabular-nums ${isMagnet ? "text-magnet font-bold" : ""}`}>
+                    {fmt(b.strike)}
+                  </span>
+                  {b.pullScore >= 1 && (
+                    <span className="text-[9px] text-magnet">🧲 {b.pullScore.toFixed(1)}</span>
+                  )}
+                </div>
+                {/* Resistance bar (red, left-aligned) */}
+                <div className="flex h-4 items-center gap-1">
+                  <div className="h-full bg-bear/80" style={{ width: `${resW}%` }} />
+                  {b.resistanceScore >= 1 && (
+                    <span className="text-[10px] text-bear">{b.resistanceScore.toFixed(1)}</span>
+                  )}
+                </div>
+              </div>
+              {chips.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-1 pb-1">
+                  {chips.map((c, i) => (
+                    <span
+                      key={`${b.strike}-${i}-${c.label}`}
+                      className={`rounded px-1.5 text-[10px] ${
+                        c.side === "support"
+                          ? "bg-bull/15 text-bull"
+                          : c.side === "resistance"
+                            ? "bg-bear/15 text-bear"
+                            : "bg-magnet/20 text-magnet"
+                      }`}
+                    >
+                      {c.label}
+                    </span>
+                  ))}
+                  {more > 0 && (
+                    <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">
+                      +{more}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {priceRowIdx === rowsDesc.length && (
+          <PriceLine price={props.price} pullArrow={pullArrow} pullTone={pullTone} />
+        )}
+        {rowsDesc.length === 0 && (
+          <div className="py-6 text-center text-muted-foreground">
+            No strikes in selected range.
+          </div>
+        )}
+      </div>
+
+      {/* LEGEND */}
+      <div className="mt-2 flex flex-wrap gap-3 border-t border-border pt-2 text-[10px] uppercase tracking-wider text-muted-foreground">
+        <span className="flex items-center gap-1"><span className="h-2 w-3 bg-bull" /> Support</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-3 bg-bear" /> Resistance</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-3 bg-primary" /> Price</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-3 bg-magnet" /> Magnet/Gamma</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-3 bg-bear/60 ring-1 ring-bear" /> Inst. Resistance</span>
+        <span className="flex items-center gap-1"><span className="h-2 w-3 bg-bull/60 ring-1 ring-bull" /> Inst. Support</span>
+      </div>
+    </div>
+  );
+}
+
+function HeaderCell({ label, value, tone }: { label: string; value: string; tone: string }) {
+  return (
+    <div className="rounded border border-border bg-muted/40 p-1.5">
+      <div className="text-[9px] uppercase text-muted-foreground">{label}</div>
+      <div className={`font-mono text-sm font-bold ${tone}`}>{value}</div>
+    </div>
+  );
+}
+
+function PriceLine({ price, pullArrow, pullTone }: { price: number; pullArrow: string; pullTone: string }) {
+  return (
+    <div className="my-1 flex items-center gap-2">
+      <div className="h-px flex-1 bg-primary/70" />
+      <span className="rounded border border-primary/60 bg-primary/15 px-2 py-0.5 text-[11px] font-bold text-primary">
+        ▶ ${fmt(price)} <span className={`ml-1 ${pullTone}`}>{pullArrow}</span>
+      </span>
+      <div className="h-px flex-1 bg-primary/70" />
+    </div>
+  );
+}
+
+export default StrikeMap;

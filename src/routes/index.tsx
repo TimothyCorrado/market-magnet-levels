@@ -24,6 +24,7 @@ import {
 } from "@/components/SimpleExtras";
 import { SystemHealthCard } from "@/components/SystemHealthCard";
 import { ProfitMaximizerPanel } from "@/components/ProfitMaximizerPanel";
+import { StrikeMap } from "@/components/StrikeMap";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
 import { KNOWN_FEATURES } from "@/lib/known-features";
 
@@ -3091,6 +3092,33 @@ function MarketMap({
   const gammaStrike = levels.gammaWall?.strike ?? null;
   const topSpx = spxConfirm?.topMarks?.[0] ?? null;
   const bias = useMemo(() => computeBias(price, levels), [price, levels]);
+
+  // ── Shared engines for the institutional Strike Map (v3.6) ────────────────
+  // Futures and wall-agreement queries are deduped by react-query, so calling
+  // them here piggybacks on the TCC cache — no duplicate network work.
+  const marketOpen = data.session?.state !== "CLOSED";
+  const futuresQuote = useFuturesQuote("ES=F", marketOpen);
+  const wallAgreementLocal: WallAgreementResult = useMemo(() => {
+    const ratio = spxConfirm?.ratio ?? null;
+    const esLevelEq = futuresQuote.data?.price && ratio ? futuresQuote.data.price / ratio : null;
+    const contributors = buildStandardContributors({
+      spyPutWall: levels.putWall?.strike ?? null,
+      spyCallWall: levels.callWall?.strike ?? null,
+      spyGammaWall: levels.gammaWall?.strike ?? null,
+      spyMagnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+      spxPutWallEq: spxConfirm?.spyEq.putWall ?? null,
+      spxCallWallEq: spxConfirm?.spyEq.callWall ?? null,
+      spxGammaWallEq: spxConfirm?.spyEq.gammaWall ?? null,
+      spxMagnetEq: spxConfirm?.spyEq.magnet ?? null,
+      esLevelEq,
+    });
+    return computeWallAgreement(price, contributors);
+  }, [price, levels, spxConfirm, futuresQuote.data]);
+
+  // Live target hit rates from the TCC snapshot, when available.
+  const liveHistory = (typeof window !== "undefined"
+    ? (window as any).__marketWallsTCC?.history
+    : null) as { targets?: { gammaWall?: { hitRate: number | null }; magnet?: { hitRate: number | null } } } | null;
   const rangeMid =
     primarySupport != null && primaryResistance != null
       ? (primarySupport + primaryResistance) / 2
@@ -3229,7 +3257,32 @@ function MarketMap({
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
         <SummaryCard data={data} levels={levels} />
-        <StrikeChart data={data} levels={levels} spxMarks={spxConfirm?.topMarks ?? []} />
+        <StrikeMap
+          ticker={data.ticker}
+          price={price}
+          visibleRows={levels.visible}
+          spyLevels={{
+            callWall: levels.callWall?.strike ?? null,
+            putWall: levels.putWall?.strike ?? null,
+            magnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+            gammaWall: levels.gammaWall?.strike ?? null,
+          }}
+          spxLevelsSpyEq={{
+            callWall: spxConfirm?.spyEq.callWall ?? null,
+            putWall: spxConfirm?.spyEq.putWall ?? null,
+            magnet: spxConfirm?.spyEq.magnet ?? null,
+            gammaWall: spxConfirm?.spyEq.gammaWall ?? null,
+          }}
+          spxMarks={spxConfirm?.topMarks ?? []}
+          esPriceSpyEq={
+            futuresQuote.data?.price && spxConfirm?.ratio
+              ? futuresQuote.data.price / spxConfirm.ratio
+              : null
+          }
+          wallAgreement={wallAgreementLocal}
+          gammaHitRate={liveHistory?.targets?.gammaWall?.hitRate ?? null}
+          magnetHitRate={liveHistory?.targets?.magnet?.hitRate ?? null}
+        />
       </div>
       <div className="mt-4">
         <TopLevelsTable price={price} levels={levels} />

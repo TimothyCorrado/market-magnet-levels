@@ -1,0 +1,363 @@
+/**
+ * Institutional Strike Map v3.6
+ *
+ * Combines SPY OI, SPX-converted levels, gamma, magnet, ES futures, and the
+ * Wall Agreement Engine into a single per-strike Support / Resistance / Pull
+ * scoring grid. Consumed by the dashboard StrikeMap component, the Market Map,
+ * and the AI Review diagnostics — never recomputed in multiple places.
+ */
+
+import type { StrikeRow } from "@/lib/options.functions";
+import type { WallAgreementResult } from "@/lib/wall-agreement";
+import {
+  computeDirectionalPull,
+  type DirectionalPull,
+} from "@/lib/directional-pull";
+
+export type LabelKind =
+  | "SPY Put Wall"
+  | "SPY Call Wall"
+  | "SPY Gamma Wall"
+  | "SPY Magnet"
+  | "SPX Put Wall"
+  | "SPX Call Wall"
+  | "SPX Gamma Wall"
+  | "SPX Magnet"
+  | "ES Futures"
+  | "Wall Cluster"
+  | "Historical Hit"
+  | "Price";
+
+export type Contributor = {
+  label: LabelKind | string;
+  /** Weight as a 0..1 fraction of the strike's total score contribution. */
+  weight: number;
+  /** Optional originating level (e.g. spy-equivalent strike). */
+  level?: number;
+  side: "support" | "resistance" | "magnet";
+};
+
+export type StrikeBin = {
+  strike: number;
+  distancePct: number; // signed, % from spot
+  supportScore: number; // 0..10
+  resistanceScore: number; // 0..10
+  pullScore: number; // 0..10 absolute pull pressure
+  totalScore: number; // 0..10
+  contributors: Contributor[];
+  /** Per-source weight breakdown (already normalised to fractions). */
+  weights: {
+    spy: number;
+    spx: number;
+    gamma: number;
+    magnet: number;
+    futures: number;
+    wallAgreement: number;
+    historical: number;
+  };
+  clusterType: "Support" | "Resistance" | "Magnet" | "Neutral";
+};
+
+export type StrikeCluster = {
+  strike: number;
+  type: "Support" | "Resistance" | "Magnet";
+  strength: number; // 0..10
+  contributorCount: number;
+  contributors: Contributor[];
+};
+
+export type MissingLabelAudit = {
+  label: LabelKind;
+  expectedLevel: number | null;
+  rendered: boolean;
+};
+
+export type StrikeMapResult = {
+  bins: StrikeBin[];
+  topSupport: StrikeCluster[];
+  topResistance: StrikeCluster[];
+  magnetCluster: StrikeCluster | null;
+  primarySupport: number | null;
+  primaryResistance: number | null;
+  magnet: number | null;
+  gammaWall: number | null;
+  pull: DirectionalPull;
+  diagnostics: {
+    topTen: StrikeBin[];
+    missingLabels: MissingLabelAudit[];
+    weightsUsed: Record<string, number>;
+  };
+};
+
+const SOURCE_WEIGHTS = {
+  spy: 0.25,
+  spx: 0.20,
+  gamma: 0.15,
+  magnet: 0.10,
+  futures: 0.05,
+  wallAgreement: 0.15,
+  historical: 0.10,
+};
+
+function bandTolerance(price: number): number {
+  // Match wall-agreement.ts band so cluster output stays consistent.
+  return 0.0035 * price;
+}
+
+function roleFor(strike: number, price: number, tol: number): "support" | "resistance" | "magnet" {
+  if (Math.abs(strike - price) <= tol) return "magnet";
+  return strike < price ? "support" : "resistance";
+}
+
+function clamp(n: number, lo: number, hi: number) {
+  return Math.max(lo, Math.min(hi, n));
+}
+
+export function buildInstitutionalStrikeMap(args: {
+  price: number;
+  visibleRows: ScoredLike[];
+  spyLevels: {
+    callWall: number | null;
+    putWall: number | null;
+    magnet: number | null;
+    gammaWall: number | null;
+  };
+  spxLevelsSpyEq: {
+    callWall: number | null;
+    putWall: number | null;
+    magnet: number | null;
+    gammaWall: number | null;
+  };
+  spxMarks?: { strike: number; label: string }[];
+  esPriceSpyEq: number | null;
+  wallAgreement: WallAgreementResult | null;
+  history?: {
+    gammaHitRate: number | null; // 0..100
+    magnetHitRate: number | null; // 0..100
+  };
+}): StrikeMapResult {
+  const { price, visibleRows, spyLevels, spxLevelsSpyEq, spxMarks = [], esPriceSpyEq, wallAgreement, history } = args;
+  const tol = bandTolerance(price);
+
+  // ── Normalisation references (per visible window) ──────────────────────────
+  const maxCallOI = Math.max(1, ...visibleRows.map((r) => r.callOI));
+  const maxPutOI = Math.max(1, ...visibleRows.map((r) => r.putOI));
+  const maxGamma = Math.max(1e-9, ...visibleRows.map((r) => r.combinedGammaScore || 0));
+
+  const gammaHit = history?.gammaHitRate != null ? history.gammaHitRate / 100 : 0.929;
+  const magnetHit = history?.magnetHitRate != null ? history.magnetHitRate / 100 : 0.929;
+  const histMultiplier = (gammaHit + magnetHit) / 2;
+
+  // Pre-resolve SPX top-mark roles using bandTolerance grouping
+  const bins: StrikeBin[] = visibleRows.map((r) => {
+    const role0 = roleFor(r.strike, price, tol);
+    const distancePct = ((r.strike - price) / price) * 100;
+    const contributors: Contributor[] = [];
+    let support = 0;
+    let resistance = 0;
+    let pull = 0;
+
+    const addSupport = (label: string, w: number, side: "support" | "resistance" | "magnet" = "support", level?: number) => {
+      support += w;
+      contributors.push({ label, weight: w, side, level });
+    };
+    const addResist = (label: string, w: number, side: "support" | "resistance" | "magnet" = "resistance", level?: number) => {
+      resistance += w;
+      contributors.push({ label, weight: w, side, level });
+    };
+    const addMagnet = (label: string, w: number, level?: number) => {
+      pull += w;
+      contributors.push({ label, weight: w, side: "magnet", level });
+    };
+
+    // ── SPY OI ────────────────────────────────────────────────────────────
+    const spyPutComp = (r.putOI / maxPutOI) * 10 * SOURCE_WEIGHTS.spy * 4;
+    const spyCallComp = (r.callOI / maxCallOI) * 10 * SOURCE_WEIGHTS.spy * 4;
+    if (spyPutComp > 0.1) addSupport("SPY Put OI", spyPutComp);
+    if (spyCallComp > 0.1) addResist("SPY Call OI", spyCallComp);
+
+    // ── SPY Gamma (combined) ──────────────────────────────────────────────
+    const gammaRaw = (r.combinedGammaScore / maxGamma) * 10 * SOURCE_WEIGHTS.gamma * 4 * histMultiplier;
+    if (gammaRaw > 0.1) {
+      if (role0 === "resistance") addResist("SPY Gamma", gammaRaw);
+      else if (role0 === "support") addSupport("SPY Gamma", gammaRaw);
+      else addMagnet("SPY Gamma", gammaRaw);
+    }
+
+    // ── Membership badges (binary, large) ─────────────────────────────────
+    const near = (lvl: number | null | undefined) =>
+      lvl != null && Math.abs(r.strike - lvl) <= tol;
+
+    if (near(spyLevels.callWall)) addResist("SPY Call Wall", 3, "resistance", spyLevels.callWall!);
+    if (near(spyLevels.putWall)) addSupport("SPY Put Wall", 3, "support", spyLevels.putWall!);
+    if (near(spyLevels.gammaWall)) {
+      const w = 3 * histMultiplier;
+      if (role0 === "support") addSupport("SPY Gamma Wall", w, "support", spyLevels.gammaWall!);
+      else if (role0 === "resistance") addResist("SPY Gamma Wall", w, "resistance", spyLevels.gammaWall!);
+      else addMagnet("SPY Gamma Wall", w, spyLevels.gammaWall!);
+    }
+    if (near(spyLevels.magnet)) addMagnet("SPY Magnet", 2 * histMultiplier, spyLevels.magnet!);
+
+    if (near(spxLevelsSpyEq.callWall)) addResist("SPX Call Wall", 3 * SOURCE_WEIGHTS.spx * 6, "resistance", spxLevelsSpyEq.callWall!);
+    if (near(spxLevelsSpyEq.putWall)) addSupport("SPX Put Wall", 3 * SOURCE_WEIGHTS.spx * 6, "support", spxLevelsSpyEq.putWall!);
+    if (near(spxLevelsSpyEq.gammaWall)) {
+      const w = 3 * SOURCE_WEIGHTS.spx * 6 * histMultiplier;
+      if (role0 === "support") addSupport("SPX Gamma Wall", w, "support", spxLevelsSpyEq.gammaWall!);
+      else if (role0 === "resistance") addResist("SPX Gamma Wall", w, "resistance", spxLevelsSpyEq.gammaWall!);
+      else addMagnet("SPX Gamma Wall", w, spxLevelsSpyEq.gammaWall!);
+    }
+    if (near(spxLevelsSpyEq.magnet)) addMagnet("SPX Magnet", 2 * SOURCE_WEIGHTS.spx * 6 * histMultiplier, spxLevelsSpyEq.magnet!);
+
+    // ── SPX top marks (other confirmation strikes) ────────────────────────
+    for (const m of spxMarks) {
+      if (Math.abs(r.strike - m.strike) <= tol) {
+        const role = roleFor(m.strike, price, tol);
+        const w = 1.2;
+        if (role === "support") addSupport(`SPX · ${m.label}`, w, "support", m.strike);
+        else if (role === "resistance") addResist(`SPX · ${m.label}`, w, "resistance", m.strike);
+        else addMagnet(`SPX · ${m.label}`, w, m.strike);
+      }
+    }
+
+    // ── ES futures level ──────────────────────────────────────────────────
+    if (esPriceSpyEq != null && Math.abs(r.strike - esPriceSpyEq) <= tol) {
+      const w = 2 * SOURCE_WEIGHTS.futures * 12;
+      if (role0 === "support") addSupport("ES Futures", w, "support", esPriceSpyEq);
+      else if (role0 === "resistance") addResist("ES Futures", w, "resistance", esPriceSpyEq);
+      else addMagnet("ES Futures", w, esPriceSpyEq);
+    }
+
+    // ── Wall Agreement clusters ───────────────────────────────────────────
+    if (wallAgreement) {
+      for (const c of wallAgreement.clusters) {
+        if (Math.abs(r.strike - c.strike) <= tol) {
+          const w = c.strength * SOURCE_WEIGHTS.wallAgreement;
+          if (c.role === "support") addSupport(`Wall Cluster ×${c.contributors.length}`, w, "support", c.strike);
+          else if (c.role === "resistance") addResist(`Wall Cluster ×${c.contributors.length}`, w, "resistance", c.strike);
+          else addMagnet(`Wall Cluster ×${c.contributors.length}`, w, c.strike);
+        }
+      }
+    }
+
+    const supportScore = clamp(support, 0, 10);
+    const resistanceScore = clamp(resistance, 0, 10);
+    const pullScore = clamp(pull, 0, 10);
+    const totalScore = clamp(supportScore + resistanceScore + pullScore, 0, 10);
+
+    // Per-source weights for the tooltip — normalised to fractions of total.
+    const sumW = contributors.reduce((a, c) => a + c.weight, 0) || 1;
+    const wOf = (matcher: (l: string) => boolean) =>
+      contributors.filter((c) => matcher(c.label as string)).reduce((a, c) => a + c.weight, 0) / sumW;
+    const weights = {
+      spy: wOf((l) => l.startsWith("SPY ")),
+      spx: wOf((l) => l.startsWith("SPX ")),
+      gamma: wOf((l) => l.includes("Gamma")),
+      magnet: wOf((l) => l.includes("Magnet")),
+      futures: wOf((l) => l.startsWith("ES ")),
+      wallAgreement: wOf((l) => l.startsWith("Wall Cluster")),
+      historical: histMultiplier,
+    };
+
+    let clusterType: StrikeBin["clusterType"] = "Neutral";
+    if (pullScore >= Math.max(supportScore, resistanceScore) && pullScore > 1) clusterType = "Magnet";
+    else if (resistanceScore > supportScore && resistanceScore > 1) clusterType = "Resistance";
+    else if (supportScore > 1) clusterType = "Support";
+
+    return {
+      strike: r.strike,
+      distancePct,
+      supportScore,
+      resistanceScore,
+      pullScore,
+      totalScore,
+      contributors,
+      weights,
+      clusterType,
+    };
+  });
+
+  // ── Cluster grouping (already pre-grouped per strike row) ─────────────────
+  const supportBins = [...bins].filter((b) => b.clusterType === "Support").sort((a, b) => b.supportScore - a.supportScore);
+  const resistanceBins = [...bins].filter((b) => b.clusterType === "Resistance").sort((a, b) => b.resistanceScore - a.resistanceScore);
+  const magnetBins = [...bins].filter((b) => b.clusterType === "Magnet").sort((a, b) => b.pullScore - a.pullScore);
+
+  const toCluster = (b: StrikeBin, type: StrikeCluster["type"], strength: number): StrikeCluster => ({
+    strike: b.strike,
+    type,
+    strength: Math.round(strength * 10) / 10,
+    contributorCount: b.contributors.length,
+    contributors: b.contributors,
+  });
+
+  const topSupport = supportBins.slice(0, 3).map((b) => toCluster(b, "Support", b.supportScore));
+  const topResistance = resistanceBins.slice(0, 3).map((b) => toCluster(b, "Resistance", b.resistanceScore));
+  const magnetCluster = magnetBins[0] ? toCluster(magnetBins[0], "Magnet", magnetBins[0].pullScore) : null;
+
+  const primarySupport = topSupport[0]?.strike ?? spyLevels.putWall ?? null;
+  const primaryResistance = topResistance[0]?.strike ?? spyLevels.callWall ?? null;
+
+  // ── Directional Pull (single source of truth via existing lib) ────────────
+  const pull = computeDirectionalPull({
+    price,
+    magnet: spyLevels.magnet ?? spxLevelsSpyEq.magnet ?? null,
+    gammaWall: spyLevels.gammaWall ?? spxLevelsSpyEq.gammaWall ?? null,
+    rangeMid:
+      primarySupport != null && primaryResistance != null
+        ? (primarySupport + primaryResistance) / 2
+        : null,
+    magnetHitRate: magnetHit,
+    gammaHitRate: gammaHit,
+  });
+
+  // ── Missing-label audit ───────────────────────────────────────────────────
+  const renderedLabels = new Set<string>();
+  for (const b of bins) for (const c of b.contributors) renderedLabels.add(String(c.label));
+  const expected: Array<{ label: LabelKind; expectedLevel: number | null }> = [
+    { label: "SPY Put Wall", expectedLevel: spyLevels.putWall ?? null },
+    { label: "SPY Call Wall", expectedLevel: spyLevels.callWall ?? null },
+    { label: "SPY Gamma Wall", expectedLevel: spyLevels.gammaWall ?? null },
+    { label: "SPY Magnet", expectedLevel: spyLevels.magnet ?? null },
+    { label: "SPX Put Wall", expectedLevel: spxLevelsSpyEq.putWall ?? null },
+    { label: "SPX Call Wall", expectedLevel: spxLevelsSpyEq.callWall ?? null },
+    { label: "SPX Gamma Wall", expectedLevel: spxLevelsSpyEq.gammaWall ?? null },
+    { label: "SPX Magnet", expectedLevel: spxLevelsSpyEq.magnet ?? null },
+    { label: "ES Futures", expectedLevel: esPriceSpyEq },
+    { label: "Price", expectedLevel: price },
+  ];
+  const missingLabels: MissingLabelAudit[] = expected.map((e) => ({
+    label: e.label,
+    expectedLevel: e.expectedLevel,
+    // "Price" is always rendered separately by the component
+    rendered:
+      e.label === "Price"
+        ? true
+        : e.expectedLevel == null
+          ? false
+          : renderedLabels.has(e.label),
+  }));
+
+  const topTen = [...bins].sort((a, b) => b.totalScore - a.totalScore).slice(0, 10);
+
+  return {
+    bins,
+    topSupport,
+    topResistance,
+    magnetCluster,
+    primarySupport,
+    primaryResistance,
+    magnet: spyLevels.magnet ?? spxLevelsSpyEq.magnet ?? null,
+    gammaWall: spyLevels.gammaWall ?? spxLevelsSpyEq.gammaWall ?? null,
+    pull,
+    diagnostics: {
+      topTen,
+      missingLabels,
+      weightsUsed: SOURCE_WEIGHTS,
+    },
+  };
+}
+
+// Loose row shape — we only need OI + gamma fields.
+export type ScoredLike = Pick<
+  StrikeRow,
+  "strike" | "callOI" | "putOI" | "combinedGammaScore"
+>;
