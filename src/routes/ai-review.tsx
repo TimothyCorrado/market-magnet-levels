@@ -646,6 +646,10 @@ function buildReport(d: {
   coverageTrend: CoverageTrend;
   regimeConfidence: ReturnType<typeof computeAllRegimeConfidence>;
   tsAudit: TimestampAudit;
+  reliability: ReliabilityStatus;
+  regimeExplanation: ReturnType<typeof explainRegime>;
+  postTarget: ReturnType<typeof decidePostTarget> | null;
+  outcomeAudit: OutcomeAuditResult | null;
 }): string {
 
   const generatedCT = fmtCT(d.generatedAt, true);
