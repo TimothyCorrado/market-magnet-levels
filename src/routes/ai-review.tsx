@@ -1247,6 +1247,24 @@ ${d.outcomeAudit.failingChecks.length ? d.outcomeAudit.failingChecks.map((c) => 
 
 ---
 
+## v3.0.0 — Trade Budget Optimizer Status
+
+${(() => {
+  const budget = typeof window !== "undefined"
+    ? parseFloat(window.localStorage.getItem("tradeBudgetUsd") ?? "500") || 500
+    : 500;
+  return `- **Trade Budget**: $${budget.toLocaleString()} (user-selected; persisted in localStorage)
+- **Model**: Affordability-first — filters SPX chain to contracts whose cost (premium × 100) ≤ Trade Budget, then ranks Best ROI / Best Balanced / Best Affordable.
+- **Sizing**: Contracts = floor(budget / contractCost); recomputes Capital Required, Expected Gain, and Expected ROI on every budget change.
+- **TP Ladder**: TP1 = entry + 33% × projectedGain, TP2 = +66%, TP3 = estimated premium at target. Sell-limit defaults to TP3 with dollar-gain per ladder rung.
+- **Advanced (opt-in)**: Account Size · Max Risk % · Max Contracts override the budget when stricter.`;
+})()}
+
+---
+
+
+
+
 
 
 
