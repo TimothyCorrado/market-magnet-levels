@@ -251,6 +251,10 @@ function AIReviewPage() {
         </CardContent>
       </Card>
 
+      <HistoricalBackfillCard
+        runBackfill={runBackfill}
+        getBackfillStatus={getBackfillStatus}
+      />
       <MissingChangesCard />
       <RecentChangesCard />
 
