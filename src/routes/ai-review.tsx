@@ -29,7 +29,7 @@ export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
 });
 
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.2.0";
 const BUILD_DATE = "2026-06-21";
 
 /**
@@ -81,6 +81,10 @@ const KNOWN_FEATURES: KnownFeature[] = [
   { feature: "Strike Range Sync", description: "AI Review Package now reports the LIVE strike range (Tight ±1% / Normal ±3% / Wide ±5%) from the running app rather than the historical default.", category: "Bug Fix", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:40:00Z" },
   { feature: "ES Futures Reliability & Yahoo 401 Fix", description: "Switched ES=F fetch to Yahoo v8/chart (no crumb required), eliminating the 401 that disabled futures confirmation. Added data-age and reliability (High/Medium/Low) to the Confirmation object and AI Review.", category: "Bug Fix", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:55:00Z" },
   { feature: "Decision-First Redesign (Simple/Advanced Modes)", description: "New Simple Mode shows only TCC, Market Summary, Why-This-Plan, Data-Quality Warning and snapshot health. Advanced Mode reveals all detailed sections. Mode persists in localStorage. AI Review Package still includes every backend calculation (Hidden Backend Details).", category: "UI Improvement", version: "2.1.0", entry_date: "2026-06-21", entry_at: "2026-06-21T20:10:00Z" },
+  { feature: "Signal Attribution Engine v1", description: "Itemised confidence and trade-quality breakdowns, bias attribution, reliability penalties, Trust Score (data reliability 0-100), and confidence calibration cap based on historical sample size. Replaces black-box scoring with explainable contributors fed into TCC, Why-This-Plan, and AI Review.", category: "New Feature", version: "2.2.0", entry_date: "2026-06-21", entry_at: "2026-06-21T20:40:00Z" },
+  { feature: "Confidence Calibration", description: "Hard caps on confidence based on historical sample size (n<20 → 75%, n<50 → 85%, n<100 → 95%). Prevents unrealistically high confidence when there is little historical validation.", category: "Calculation Change", version: "2.2.0", entry_date: "2026-06-21", entry_at: "2026-06-21T20:42:00Z" },
+  { feature: "Trust Score", description: "0-100 score quantifying confidence in the DATA (sample size, snapshot coverage, ES freshness, SPX proxy, magnet quality). Surfaced in TCC, Market Summary, and AI Review so users can tell setup confidence from data confidence.", category: "New Feature", version: "2.2.0", entry_date: "2026-06-21", entry_at: "2026-06-21T20:44:00Z" },
+  { feature: "Wall Agreement Score", description: "Already implemented as part of Wall Agreement Engine v1 — listed explicitly so roadmap auto-sync moves it from Planned to Implemented.", category: "New Feature", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:31:00Z" },
 ];
 
 const CATEGORY_BADGE: Record<string, string> = {
@@ -693,6 +697,32 @@ ${tcc.wallAgreement ? `- **Agreement Score**: ${tcc.wallAgreement.agreementScore
 ${tcc.wallAgreement.clusters.map((c: any) => `  - ${c.role === "support" ? "↑ support" : c.role === "resistance" ? "↓ resistance" : "• magnet"} $${c.strike.toFixed(2)} — strength ${c.strength}/10, ${c.contributors.length} contributors (${c.contributors.map((m: any) => m.label).join(" + ")})`).join("\n") || "  - _(no clusters)_"}
 - **Reasoning**: ${tcc.wallAgreement.reasons.join("; ")}
 - **Historical Performance by Agreement Score**: _(tracking begins next session — wall_agreement_score will be persisted with each setup outcome)_` : "- _(wall agreement engine not initialised)_"}
+
+### Signal Attribution
+${tcc.attribution ? `- **Final Confidence**: ${tcc.attribution.finalConfidence}%${tcc.attribution.confidenceCap != null ? ` (cap ${tcc.attribution.confidenceCap}%)` : ""}
+- **Final Trade Quality**: ${tcc.attribution.finalTradeQuality}/100
+- **Trust Score**: ${tcc.attribution.trustScore}% (${tcc.attribution.trustLabel}) — ${tcc.attribution.trustReason}
+- **Confidence Cap Reason**: ${tcc.attribution.confidenceCapReason ?? "_no cap — sufficient historical sample_"}
+
+**Confidence Breakdown** (sum → ${tcc.attribution.finalConfidence}%):
+${tcc.attribution.confidenceContributors.map((c: any) => `  - ${c.label}: ${c.points >= 0 ? "+" : ""}${c.points} — ${c.detail}`).join("\n")}
+
+**Trade Quality Breakdown** (sum → ${tcc.attribution.finalTradeQuality}/100):
+${tcc.attribution.tradeQualityContributors.map((c: any) => `  - ${c.label}: ${c.points >= 0 ? "+" : ""}${c.points} — ${c.detail}`).join("\n")}
+
+**Top Positive Contributors**:
+${tcc.attribution.topPositives.length ? tcc.attribution.topPositives.map((c: any) => `  - ${c.label} +${c.points} — ${c.detail}`).join("\n") : "  - _(none)_"}
+
+**Top Negative Contributors**:
+${tcc.attribution.topNegatives.length ? tcc.attribution.topNegatives.map((c: any) => `  - ${c.label} ${c.points} — ${c.detail}`).join("\n") : "  - _(none)_"}
+
+**Reliability Penalties**:
+${tcc.attribution.reliabilityPenalties.length ? tcc.attribution.reliabilityPenalties.map((c: any) => `  - ${c.label} ${c.points} — ${c.detail}`).join("\n") : "  - _(none — data quality healthy)_"}
+
+**Why ${tcc.bias}?**
+${tcc.attribution.biasReasons.map((r: string) => `  - ${r}`).join("\n")}
+
+**Snapshot Coverage (used by attribution)**: ${tcc.snapshotCoveragePct != null ? tcc.snapshotCoveragePct.toFixed(1) + "%" : "—"}` : "- _(signal attribution not initialised)_"}
 
 ---
 

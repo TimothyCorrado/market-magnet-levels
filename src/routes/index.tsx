@@ -14,6 +14,7 @@ import { buildSetupFingerprint, describeFingerprint, positionVs } from "@/lib/se
 import { useFuturesQuote } from "@/lib/useFuturesQuote";
 import { computeFuturesConfirmation, shiftGrade, adjustBias, type Confirmation } from "@/lib/confirmation-engine";
 import { buildStandardContributors, computeWallAgreement, type WallAgreementResult } from "@/lib/wall-agreement";
+import { computeSignalAttribution, type SignalAttribution } from "@/lib/signal-attribution";
 import {
   MarketSummaryCard,
   WhyThisPlanCard,
@@ -800,19 +801,54 @@ function TradeCommandCenter({
     return computeWallAgreement(livePrice ?? data.price, contributors);
   }, [data, levels, livePrice, spxConfirm, futuresQ.data]);
 
-  // Apply confirmation adjustments post-hoc.
+  // ── Snapshot coverage (used by Signal Attribution penalties) ─────────────
+  const snapHealthQ = useQuery({
+    queryKey: ["snapshot-health", data.ticker, "for-attribution"],
+    queryFn: () => fetchSnapshotHealth({ data: { ticker: data.ticker } }),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const snapshotCoveragePct = snapHealthQ.data?.todayCoveragePct ?? null;
+
+  // ── Signal Attribution Engine ────────────────────────────────────────────
+  // Compute base bias from futures-adjusted score so attribution explains
+  // the final user-facing direction, not the pre-adjustment one.
+  const attribution: SignalAttribution = useMemo(() => {
+    const adjustedBias = futuresConf.available
+      ? adjustBias(baseTcc.bias, futuresConf)
+      : baseTcc.bias;
+    const spxStrong = (() => {
+      if (!spxConfirm) return false;
+      const refs = [levels.callWall?.strike, levels.putWall?.strike].filter(
+        (x): x is number => x != null,
+      );
+      return refs.some((s) => spxConfirm.confirm(s).strength === "Strong");
+    })();
+    return computeSignalAttribution({
+      bias: adjustedBias,
+      baseConfidence: baseTcc.confidence,
+      baseTradeQuality: baseTcc.tradeQuality,
+      futures: futuresConf,
+      wallAgreement,
+      history,
+      spxConfirmAvailable: !!spxConfirm,
+      spxStrong,
+      ticker: data.ticker,
+      snapshotCoveragePct,
+      price: livePrice ?? data.price,
+      gammaWall: levels.gammaWall?.strike ?? null,
+      callWall: levels.callWall?.strike ?? null,
+      putWall: levels.putWall?.strike ?? null,
+      magnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+      magnetQuality: levels.magnetQuality,
+    });
+  }, [baseTcc, futuresConf, wallAgreement, history, spxConfirm, levels, data, livePrice, snapshotCoveragePct]);
+
+  // Apply attribution-derived final scores + futures bias/grade shifts.
   const tcc = useMemo(() => {
     let next = baseTcc;
     if (futuresConf.available) {
       const adjustedBias = adjustBias(baseTcc.bias, futuresConf);
-      const adjConfidence = Math.min(
-        100,
-        Math.max(0, baseTcc.confidence + futuresConf.confidenceImpact),
-      );
-      const adjTradeQuality = Math.min(
-        100,
-        Math.max(0, baseTcc.tradeQuality + futuresConf.tradeQualityImpact),
-      );
       const adjBestCall = baseTcc.bestCall
         ? { ...baseTcc.bestCall, grade: shiftGrade(baseTcc.bestCall.grade, futuresConf.gradeShift) }
         : null;
@@ -822,24 +858,26 @@ function TradeCommandCenter({
       next = {
         ...baseTcc,
         bias: adjustedBias,
-        confidence: adjConfidence,
-        tradeQuality: adjTradeQuality,
         bestCall: adjBestCall,
         bestPut: adjBestPut,
       };
     }
-    // Wall Agreement boost — applied after futures so the strongest signal stacks.
     if (wallAgreement.contributorCount >= 3) {
       next = {
         ...next,
-        confidence: Math.min(100, Math.max(0, next.confidence + wallAgreement.confidenceImpact)),
-        tradeQuality: Math.min(100, Math.max(0, next.tradeQuality + wallAgreement.tradeQualityImpact)),
         primarySupport: wallAgreement.primarySupport?.strike ?? next.primarySupport,
         primaryResistance: wallAgreement.primaryResistance?.strike ?? next.primaryResistance,
       };
     }
-    return next;
-  }, [baseTcc, futuresConf, wallAgreement]);
+    // Final confidence + trade quality come from the attribution engine, which
+    // applies all positive contributors, all penalties, and the historical
+    // sample-size cap (Confidence Calibration).
+    return {
+      ...next,
+      confidence: attribution.finalConfidence,
+      tradeQuality: attribution.finalTradeQuality,
+    };
+  }, [baseTcc, futuresConf, wallAgreement, attribution]);
 
   // Expose to window for AI Review aggregation.
   useEffect(() => {
@@ -857,8 +895,10 @@ function TradeCommandCenter({
       wallAgreement,
       strikeRange,
       strikeRangePct: RANGE_PCT[strikeRange],
+      attribution,
+      snapshotCoveragePct,
     };
-  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange]);
+  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange, attribution, snapshotCoveragePct]);
 
   return (
     <section className="rounded-xl border-2 border-primary/40 bg-gradient-to-br from-primary/5 to-card p-4 sm:p-5 shadow-lg">
@@ -957,6 +997,11 @@ function TradeCommandCenter({
 
       {/* SECTION A3 — WALL AGREEMENT ENGINE */}
       <WallAgreementPanel agreement={wallAgreement} price={livePrice ?? data.price} />
+
+      {/* SECTION A4 — SIGNAL ATTRIBUTION (Confidence / Trade Quality / Trust) */}
+      <SignalAttributionPanel attribution={attribution} bias={tcc.bias} />
+
+
 
 
 
@@ -1324,6 +1369,129 @@ function WallAgreementPanel({
 }
 
 
+
+
+function trustTone(label: SignalAttribution["trustLabel"]) {
+  return label === "High"
+    ? "border-bull/40 bg-bull/15 text-bull"
+    : label === "Moderate"
+      ? "border-magnet/40 bg-magnet/15 text-magnet"
+      : "border-bear/40 bg-bear/15 text-bear";
+}
+
+function SignalAttributionPanel({
+  attribution,
+  bias,
+}: {
+  attribution: SignalAttribution;
+  bias: "Bullish" | "Bearish" | "Neutral";
+}) {
+  const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+  const itemTone = (n: number) =>
+    n > 0 ? "text-bull" : n < 0 ? "text-bear" : "text-muted-foreground";
+  return (
+    <div className="mb-4 rounded-lg border border-border bg-background/40 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            A4 · Signal Attribution
+          </div>
+          <div className="text-sm font-bold">
+            Why this score?{" "}
+            <span className="ml-2 font-mono">{attribution.finalConfidence}%</span>
+            <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+              confidence · {attribution.finalTradeQuality}/100 trade quality
+            </span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className={`rounded border px-1.5 py-0.5 font-semibold ${trustTone(attribution.trustLabel)}`}>
+            Trust {attribution.trustScore}% · {attribution.trustLabel}
+          </span>
+          {attribution.confidenceCap != null && (
+            <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-amber-500">
+              cap {attribution.confidenceCap}%
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-2 lg:grid-cols-2 text-[11px]">
+        {/* Confidence breakdown */}
+        <div className="rounded border border-border/60 bg-background/60 p-2">
+          <div className="mb-1 flex items-baseline justify-between">
+            <div className="text-[10px] uppercase text-muted-foreground">Confidence Breakdown</div>
+            <div className="font-mono text-sm font-bold">{attribution.finalConfidence}%</div>
+          </div>
+          <ul className="space-y-0.5">
+            {attribution.confidenceContributors.map((c, idx) => (
+              <li key={idx} className="flex items-baseline justify-between gap-2">
+                <span className="text-foreground">{c.label}</span>
+                <span className={`font-mono font-semibold ${itemTone(c.points)}`}>
+                  {sign(c.points)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {attribution.confidenceCapReason && (
+            <div className="mt-1 text-[10px] text-amber-500">⚠ {attribution.confidenceCapReason}</div>
+          )}
+        </div>
+
+        {/* Trade Quality breakdown */}
+        <div className="rounded border border-border/60 bg-background/60 p-2">
+          <div className="mb-1 flex items-baseline justify-between">
+            <div className="text-[10px] uppercase text-muted-foreground">Trade Quality Breakdown</div>
+            <div className="font-mono text-sm font-bold">{attribution.finalTradeQuality}/100</div>
+          </div>
+          <ul className="space-y-0.5">
+            {attribution.tradeQualityContributors.map((c, idx) => (
+              <li key={idx} className="flex items-baseline justify-between gap-2">
+                <span className="text-foreground">{c.label}</span>
+                <span className={`font-mono font-semibold ${itemTone(c.points)}`}>
+                  {sign(c.points)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* Bias attribution */}
+      <div className="mt-2 rounded border border-border/60 bg-background/60 p-2 text-[11px]">
+        <div className="mb-1 text-[10px] uppercase text-muted-foreground">
+          Why {bias}?
+        </div>
+        <ul className="space-y-0.5">
+          {attribution.biasReasons.map((r, idx) => (
+            <li key={idx} className="text-foreground">
+              <span className="mr-1 text-primary">•</span>{r}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Penalties */}
+      {attribution.reliabilityPenalties.length > 0 && (
+        <div className="mt-2 rounded border border-amber-500/30 bg-amber-500/5 p-2 text-[11px]">
+          <div className="mb-1 text-[10px] uppercase text-amber-500">Reliability Penalties</div>
+          <ul className="space-y-0.5">
+            {attribution.reliabilityPenalties.map((p, idx) => (
+              <li key={idx} className="flex items-baseline justify-between gap-2">
+                <span className="text-foreground">{p.label} — <span className="text-muted-foreground">{p.detail}</span></span>
+                <span className="font-mono font-semibold text-bear">{sign(p.points)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-2 text-[10px] text-muted-foreground">
+        Trust score reflects DATA reliability, not setup strength. {attribution.trustReason}
+      </div>
+    </div>
+  );
+}
 
 
 function qualityBadge(q: HistoricalSetupMatches["quality"]) {

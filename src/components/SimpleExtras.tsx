@@ -24,9 +24,11 @@ export function MarketSummaryCard() {
   const fc = tcc.futuresConfirmation;
   const wa = tcc.wallAgreement;
   const hist = tcc.history;
+  const attr = tcc.attribution;
   const rows: Array<{ label: string; value: string; tone?: string }> = [
     { label: "Bias", value: `${tcc.bias} (${tcc.directional}/100)` },
-    { label: "Confidence", value: `${tcc.confidence}%` },
+    { label: "Confidence", value: `${tcc.confidence}%${attr?.confidenceCap != null ? ` (cap ${attr.confidenceCap}%)` : ""}` },
+    { label: "Trust Score", value: attr ? `${attr.trustScore}% (${attr.trustLabel})` : "—" },
     { label: "Regime", value: tcc.regime ?? "—" },
     {
       label: "Expected Range",
@@ -80,46 +82,20 @@ export function MarketSummaryCard() {
 export function WhyThisPlanCard() {
   const tcc = useTcc();
   if (!tcc) return null;
+  const attr = tcc.attribution;
+  // Prefer the attribution engine's curated bias reasons + top contributors —
+  // they are the single source of truth for "why this plan".
   const reasons: string[] = [];
-  const wa = tcc.wallAgreement;
-  const fc = tcc.futuresConfirmation;
-  const hist = tcc.history;
-
-  if (wa?.primaryResistance) {
-    reasons.push(
-      `Resistance cluster at $${wa.primaryResistance.strike.toFixed(2)} (strength ${wa.primaryResistance.strength}/10, ${wa.primaryResistance.contributors.length} contributors)`,
-    );
+  if (attr) {
+    for (const r of attr.biasReasons.slice(0, 3)) reasons.push(`✓ ${r}`);
+    for (const c of attr.topPositives.slice(0, 2)) reasons.push(`✓ ${c.label} +${c.points} — ${c.detail}`);
+    for (const c of attr.topNegatives.slice(0, 2)) reasons.push(`⚠ ${c.label} ${c.points} — ${c.detail}`);
+  } else {
+    if (tcc.wallAgreement?.primaryResistance)
+      reasons.push(`Resistance cluster at $${tcc.wallAgreement.primaryResistance.strike.toFixed(2)}`);
+    if (tcc.wallAgreement?.primarySupport)
+      reasons.push(`Support cluster at $${tcc.wallAgreement.primarySupport.strike.toFixed(2)}`);
   }
-  if (wa?.primarySupport) {
-    reasons.push(
-      `Support cluster at $${wa.primarySupport.strike.toFixed(2)} (strength ${wa.primarySupport.strength}/10)`,
-    );
-  }
-  if (wa && wa.contributorCount >= 3) {
-    reasons.push(`Wall Agreement Score ${wa.agreementScore}/10 — ${wa.agreementLabel}`);
-  }
-  if (fc?.available) {
-    reasons.push(
-      `ES futures ${fc.state.toLowerCase()} overnight (${fc.overnightPct >= 0 ? "+" : ""}${fc.overnightPct?.toFixed(2)}%) — ${fc.biasImpact.toLowerCase()} bias`,
-    );
-  } else if (fc) {
-    reasons.push("ES futures data unavailable — confidence not boosted by futures confirmation");
-  }
-  if (hist) {
-    if (hist.matches === 0) {
-      reasons.push("No historical matches yet — confidence capped by small sample");
-    } else if (hist.quality === "low" || hist.quality === "Low") {
-      reasons.push(`Historical sample is low (${hist.matches}) — confidence capped`);
-    } else {
-      reasons.push(
-        `Historical sample: ${hist.matches} matches · win rate ${hist.winRate ?? "—"}%`,
-      );
-    }
-  }
-  if (tcc.fiftyPct?.verdict) {
-    reasons.push(`50% profit verdict: ${tcc.fiftyPct.verdict} — ${tcc.fiftyPct.reason}`);
-  }
-
   if (!reasons.length) return null;
 
   return (
@@ -133,6 +109,12 @@ export function WhyThisPlanCard() {
           </li>
         ))}
       </ul>
+      {attr && (
+        <div className="mt-2 text-[10px] text-muted-foreground">
+          Confidence {attr.finalConfidence}% · Trust {attr.trustScore}% ({attr.trustLabel}).{" "}
+          {attr.confidenceCapReason ?? attr.trustReason}
+        </div>
+      )}
     </section>
   );
 }
