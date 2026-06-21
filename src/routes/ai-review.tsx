@@ -41,6 +41,10 @@ import {
   fetchBackfillStatus,
   type BackfillStatus,
 } from "@/lib/historical-backfill.functions";
+import {
+  fetchHistoricalEngineStatus,
+  type HistoricalEngineStatus,
+} from "@/lib/historical-setup.functions";
 
 export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
