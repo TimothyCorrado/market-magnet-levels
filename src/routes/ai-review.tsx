@@ -27,6 +27,7 @@ const BUILD_DATE = "2026-06-21";
 function AIReviewPage() {
   const [report, setReport] = useState("");
   const [busy, setBusy] = useState(false);
+  const [meta, setMeta] = useState<{ generated: string; ticker: string; expiration: string } | null>(null);
   const [logFeature, setLogFeature] = useState("");
   const [logDesc, setLogDesc] = useState("");
 
@@ -38,7 +39,7 @@ function AIReviewPage() {
   const getLog = useServerFn(fetchChangeLog);
   const addLog = useServerFn(addChangeLogEntry);
 
-  async function generate() {
+  async function generate(): Promise<string | null> {
     setBusy(true);
     try {
       const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log] = await Promise.all([
@@ -51,19 +52,46 @@ function AIReviewPage() {
         getMemory().catch(() => null),
         getLog().catch(() => []),
       ]);
-      setReport(buildReport({ spyHealth, spxHealth, audit, stats, spy, spx, memory, log }));
+      const out = buildReport({ spyHealth, spxHealth, audit, stats, spy, spx, memory, log });
+      setReport(out);
+      setMeta({
+        generated: new Date().toLocaleString(),
+        ticker: "SPY / ^SPX",
+        expiration: spy?.expiration ?? "n/a",
+      });
       toast.success("AI Review Package generated");
+      return out;
     } catch (e: any) {
       toast.error(e?.message ?? "Failed to generate");
+      return null;
     } finally {
       setBusy(false);
     }
   }
 
-  function copyReport() {
-    if (!report) return;
-    navigator.clipboard.writeText(report);
+  function copyReport(text?: string) {
+    const t = text ?? report;
+    if (!t) return;
+    navigator.clipboard.writeText(t);
     toast.success("Copied to clipboard");
+  }
+
+  async function generateAndCopy() {
+    const out = await generate();
+    if (out) copyReport(out);
+  }
+
+  function downloadReport() {
+    if (!report) return;
+    const blob = new Blob([report], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `market-walls-ai-review-${new Date().toISOString().slice(0, 10)}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   }
 
   async function appendChange() {
@@ -94,13 +122,28 @@ function AIReviewPage() {
             into ChatGPT (or any AI) for a full review without screenshots.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={generate} disabled={busy}>
+            <Button onClick={generateAndCopy} disabled={busy}>
+              {busy ? "Working…" : "⚡ Generate + Copy"}
+            </Button>
+            <Button variant="outline" onClick={() => generate()} disabled={busy}>
               {busy ? "Generating…" : "Generate AI Review Package"}
             </Button>
-            <Button variant="outline" onClick={copyReport} disabled={!report}>
+            <Button variant="outline" onClick={() => copyReport()} disabled={!report}>
               Copy AI Review Package
             </Button>
+            <Button variant="outline" onClick={downloadReport} disabled={!report}>
+              ⬇ Download Markdown
+            </Button>
           </div>
+          {meta && (
+            <div className="rounded-md border border-border bg-muted/40 p-3 text-xs">
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
+                <div><span className="text-muted-foreground">Generated: </span><span className="font-mono">{meta.generated}</span></div>
+                <div><span className="text-muted-foreground">Version: </span><span className="font-mono">{APP_VERSION}</span></div>
+                <div><span className="text-muted-foreground">Market State: </span><span className="font-mono">{meta.ticker} · {meta.expiration}</span></div>
+              </div>
+            </div>
+          )}
           {report && (
             <Textarea
               value={report}
@@ -111,6 +154,9 @@ function AIReviewPage() {
           )}
         </CardContent>
       </Card>
+
+      <RecentChangesCard />
+
 
       <Card>
         <CardHeader>
@@ -135,6 +181,64 @@ function AIReviewPage() {
     </div>
   );
 }
+
+function RecentChangesCard() {
+  const getLog = useServerFn(fetchChangeLog);
+  const [entries, setEntries] = useState<ChangeLogEntry[] | null>(null);
+
+  async function load() {
+    try {
+      const log = await getLog();
+      setEntries(log.slice(0, 15));
+    } catch {
+      setEntries([]);
+    }
+  }
+
+  function categorize(e: ChangeLogEntry): string {
+    const f = `${e.feature} ${e.description}`.toLowerCase();
+    if (/(fix|bug|patch)/.test(f)) return "🐛 Fix";
+    if (/(calc|formula|ranking|score|grade|wall)/.test(f)) return "🧮 Calculation";
+    if (/(data|yahoo|provider|source|api|oi|proxy)/.test(f)) return "🔌 Data Source";
+    if (/(new|add|introduce|launch)/.test(f)) return "✨ New Feature";
+    return "🔧 Update";
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle className="text-base">Recent Changes Since Last Review</CardTitle>
+        <Button variant="outline" size="sm" onClick={load}>
+          {entries === null ? "Load" : "Refresh"}
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {entries === null ? (
+          <p className="text-xs text-muted-foreground">
+            Click Load to fetch the latest change-log entries. Helps ChatGPT focus on what's changed.
+          </p>
+        ) : entries.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No change-log entries yet.</p>
+        ) : (
+          <ul className="space-y-1.5 text-xs">
+            {entries.map((e) => (
+              <li key={e.id ?? `${e.entry_date}-${e.feature}`} className="flex flex-wrap items-baseline gap-2">
+                <span className="font-mono text-[10px] text-muted-foreground">{e.entry_date}</span>
+                <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
+                  {categorize(e)}
+                </span>
+                <span className="font-medium">{e.feature}</span>
+                <span className="text-muted-foreground">— {e.description}</span>
+                <span className="text-[10px] text-muted-foreground">({e.status})</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 
 function fmt(n: any, digits = 2): string {
   return typeof n === "number" && isFinite(n) ? n.toFixed(digits) : "n/a";

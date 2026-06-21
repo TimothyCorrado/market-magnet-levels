@@ -478,7 +478,13 @@ function Dashboard() {
               Options-based walls, magnets and estimated gamma — Yahoo Finance data
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <nav className="mr-2 hidden items-center gap-1 text-xs md:flex">
+              <Link to="/" className="rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" activeOptions={{ exact: true }} activeProps={{ className: "rounded px-2 py-1 bg-muted text-foreground" }}>Dashboard</Link>
+              <Link to="/snapshot-audit" className="rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-1 bg-muted text-foreground" }}>Snapshot Audit</Link>
+              <Link to="/diagnostics" className="rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-1 bg-muted text-foreground" }}>Diagnostics</Link>
+              <Link to="/dev" className="rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-1 bg-muted text-foreground" }}>Dev</Link>
+            </nav>
             <input
               value={input}
               onChange={(e) => setInput(e.target.value.toUpperCase())}
@@ -492,6 +498,13 @@ function Dashboard() {
             >
               Load
             </button>
+            <Link
+              to="/ai-review"
+              className="rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary/20"
+              title="Open AI Review Package"
+            >
+              🤖 AI Review
+            </Link>
           </div>
         </div>
         <div className="mx-auto flex max-w-7xl flex-wrap gap-1.5 px-4 pb-3">
@@ -5333,12 +5346,20 @@ function SnapshotHealthCard({ ticker }: { ticker: string }) {
             backend cron · every 5 min · 8:30 AM – 3:00 PM CT (Mon–Fri, holidays skipped)
           </span>
         </div>
-        <Link
-          to="/dev"
-          className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-muted/70"
-        >
-          Developer Settings →
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            to="/ai-review"
+            className="rounded border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] text-primary hover:bg-primary/20"
+          >
+            🤖 AI Review →
+          </Link>
+          <Link
+            to="/dev"
+            className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-muted/70"
+          >
+            Developer Settings →
+          </Link>
+        </div>
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
