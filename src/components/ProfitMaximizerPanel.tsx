@@ -182,30 +182,34 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
   const sideAccent = side === "C" ? "border-bull/40 bg-bull/5" : "border-bear/40 bg-bear/5";
   const labelSide = side === "C" ? "Call" : "Put";
 
-  // ---- Affordability filter ----
+  // ---- Affordability filter over the FULL ranked candidate list ----
+  const allRanked: ContractPick[] = opt.ranked;
+  const scannedCount = opt.diagnostics.sampledCount;
+  const cheapestPick = allRanked.length
+    ? [...allRanked].sort((a, b) => a.currentPremium - b.currentPremium)[0]
+    : null;
+  const minAsk = cheapestPick ? cheapestPick.currentPremium : 0;
+
   const affordable: ContractPick[] = effectiveBudget === Infinity
-    ? opt.ranked.slice()
-    : opt.ranked.filter((p) => p.currentPremium * 100 <= effectiveBudget);
+    ? allRanked.slice()
+    : allRanked.filter((p) => p.currentPremium * 100 <= effectiveBudget);
 
   const hasBudget = budget > 0;
   const noAffordable = hasBudget && affordable.length === 0;
 
-  // Score a contract for "balanced" (ROI * probability) and pick highest-probability quality contract.
+  // Rank affordable contracts: ROI, balanced, probability.
   const byRoi = [...affordable].sort((a, b) => b.expectedRoi - a.expectedRoi);
   const byBalanced = [...affordable].sort(
     (a, b) => b.expectedRoi * b.probabilityScore - a.expectedRoi * a.probabilityScore,
   );
-  // Best Affordable = highest-quality contract whose single-contract cost fits.
-  // Quality blend: balanced score weighted by liquidity proxy (closer-to-spot = tighter spread).
-  const byAffordableQuality = [...affordable].sort((a, b) => {
-    const qa = a.expectedRoi * a.probabilityScore;
-    const qb = b.expectedRoi * b.probabilityScore;
-    return qb - qa;
-  });
+  const byProb = [...affordable].sort((a, b) => b.probabilityScore - a.probabilityScore);
 
+  // Best Affordable = highest projected ROI within budget.
   const bestRoiPick = byRoi[0] ?? opt.bestRoi!;
   const bestBalancedPick = byBalanced[0] ?? opt.bestRiskAdjusted ?? bestRoiPick;
-  const bestAffordablePick = byAffordableQuality[0] ?? bestRoiPick;
+  const bestAffordablePick = byRoi[0] ?? bestRoiPick;
+  const bestProbabilityPick = byProb[0] ?? bestRoiPick;
+  void bestProbabilityPick;
 
   // Recommendation = Best Affordable when budget is set; otherwise unconstrained best ROI.
   const recommended = hasBudget ? bestAffordablePick : bestRoiPick;
