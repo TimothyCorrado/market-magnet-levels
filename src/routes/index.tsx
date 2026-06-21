@@ -1126,6 +1126,14 @@ function Dashboard() {
 
         {data && levels && (
           <>
+            <TradeCommandCenter
+              data={data}
+              levels={levels}
+              livePrice={live.price}
+              regime={liveRegime}
+              spxConfirm={spxConfirm}
+              liveGrades={liveGrades}
+            />
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
             <KeyLevels
