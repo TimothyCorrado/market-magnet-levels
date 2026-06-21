@@ -172,6 +172,16 @@ export function computeFuturesConfirmation(args: {
     overnightPoints: es.overnightPoints,
     distances,
     lastUpdate: es.ts,
+    ageSeconds: (() => {
+      const t = Date.parse(es.ts);
+      return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 1000)) : null;
+    })(),
+    reliability: reliabilityFor(
+      (() => {
+        const t = Date.parse(es.ts);
+        return isFinite(t) ? Math.max(0, Math.round((Date.now() - t) / 1000)) : null;
+      })(),
+    ),
     errorReason: null,
   };
 }
