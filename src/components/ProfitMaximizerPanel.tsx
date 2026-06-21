@@ -359,10 +359,29 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
 
       {noAffordable && (
         <div className="mb-3 rounded-md border border-bear/50 bg-bear/10 p-2 text-[11px] text-bear">
-          No SPX {labelSide} contract on this chain fits a {dollars(effectiveBudget)} budget.
-          Try a larger budget, SPY, or XSP.
+          <div className="font-semibold">
+            No SPX {labelSide} fits {dollars(effectiveBudget)} after scanning the full chain.
+          </div>
+          <div className="mt-1 font-mono text-[10px]">
+            Scanned {scannedCount} · Affordable 0 ·{" "}
+            Cheapest{" "}
+            {cheapestPick
+              ? `SPX ${cheapestPick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} = ${dollars(minAsk * 100)}`
+              : "n/a"}
+          </div>
+          <div className="mt-1">Try a larger budget, SPY, or XSP.</div>
         </div>
       )}
+
+      {/* RECOMMENDATION REASON */}
+      {!noAffordable && hasBudget && (
+        <div className="mb-2 rounded border border-border bg-background/40 p-2 font-mono text-[10px] text-muted-foreground">
+          <span className="text-foreground font-semibold">Selected:</span>{" "}
+          SPX {recommended.contract.strike.toFixed(0)}{side} @ ${fmt(entryPx)} ({dollars(perContractCost)}).{" "}
+          <span className="text-foreground">Reason:</span> highest projected ROI among {affordable.length} contracts ≤ {dollars(effectiveBudget)}.
+        </div>
+      )}
+
 
       {/* RECOMMENDED TRADE */}
       {!noAffordable && (
