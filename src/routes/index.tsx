@@ -1188,7 +1188,8 @@ function TradeCommandCenter({
           pickSide === "C"
             ? (levels.callWall?.strike ?? null)
             : (levels.putWall?.strike ?? null);
-        const targetAnalytics = tcc.history?.targetAnalytics ?? null;
+        const hist = tcc.history as (HistoricalSetupMatches & { targetAnalytics?: { targetHitRate?: number; avgOvershootPct?: number } }) | null;
+        const targetAnalytics = hist?.targetAnalytics ?? null;
         return (
           <ProfitMaximizerPanel
             side={pickSide}
@@ -1197,10 +1198,10 @@ function TradeCommandCenter({
             spyTarget={spyTarget}
             ratio={spxConfirm?.ratio ?? null}
             spxChain={spxConfirm?.spxChain ?? null}
-            regime={regime?.regime ?? null}
+            regime={regime?.type ?? null}
             confidence={tcc.confidence}
-            targetHitRate={(targetAnalytics as any)?.targetHitRate ?? null}
-            avgOvershootPct={(targetAnalytics as any)?.avgOvershootPct ?? null}
+            targetHitRate={targetAnalytics?.targetHitRate ?? null}
+            avgOvershootPct={targetAnalytics?.avgOvershootPct ?? null}
             nextSpyWallBeyondTarget={nextWall}
           />
         );
