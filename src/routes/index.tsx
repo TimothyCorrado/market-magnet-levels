@@ -5120,7 +5120,45 @@ function deriveOutcomeForDate(
   const favorablePct = +(((high - open) / open) * 100).toFixed(2);
   const adversePct = +(((open - low) / open) * 100).toFixed(2);
   const movePct = +(((close - open) / open) * 100).toFixed(2);
-  return { open, close, high, low, callSuccess, putSuccess, favorablePct, adversePct, movePct };
+
+  // Per-target hit + minutes-to-target. A target is "hit" when intraday price
+  // touches the level relative to open: support levels (PutWall, Magnet/Gamma
+  // below open) require low ≤ level; resistance levels above open require
+  // high ≥ level. Magnet/Gamma are bidirectional — either side counts.
+  const openT = points[0].t;
+  function computeTarget(
+    level: number | null | undefined,
+    direction: "above" | "below" | "either",
+  ) {
+    if (level == null || !isFinite(level)) return { hit: null as boolean | null, minutes: null as number | null };
+    let hitAt: number | null = null;
+    for (const pt of points) {
+      const okAbove = direction !== "below" && pt.p >= level;
+      const okBelow = direction !== "above" && pt.p <= level;
+      if (okAbove || okBelow) {
+        hitAt = pt.t;
+        break;
+      }
+    }
+    if (hitAt == null) return { hit: false, minutes: null };
+    return { hit: true, minutes: Math.max(0, Math.round((hitAt - openT) / 60000)) };
+  }
+
+  const targets = targetLevels
+    ? {
+        gammaWall: computeTarget(targetLevels.gammaWall, "either"),
+        magnet: computeTarget(targetLevels.magnet, "either"),
+        callWall: computeTarget(targetLevels.callWall, "above"),
+        putWall: computeTarget(targetLevels.putWall, "below"),
+      }
+    : {
+        gammaWall: { hit: null, minutes: null },
+        magnet: { hit: null, minutes: null },
+        callWall: { hit: null, minutes: null },
+        putWall: { hit: null, minutes: null },
+      };
+
+  return { open, close, high, low, callSuccess, putSuccess, favorablePct, adversePct, movePct, targets };
 }
 
 type GradeKey = "A" | "B" | "C" | "D";
