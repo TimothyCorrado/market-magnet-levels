@@ -759,6 +759,42 @@ ${d.roadmapSync.moved.length === 0 ? "- _(no changes — roadmap already in sync
 
 ---
 
+## System Health (Auto-Maintained)
+
+- **Overall Health**: **${d.systemHealth.overall}/100 · ${d.systemHealth.tier}**
+${d.systemHealth.pillars.map((p) => `- **${p.label}**: ${p.score}/100 · ${p.tier} — ${p.detail}`).join("\n")}
+
+### Auto-Maintenance Status
+- **Change Log Missing**: ${d.systemHealth.autoStatus.changeLogMissing === 0 ? "✓ none — auto-backfill keeps log in sync" : `⚠ ${d.systemHealth.autoStatus.changeLogMissing} (auto-backfill will repair on next mount)`}
+- **Roadmap Stale Entries**: ${d.systemHealth.autoStatus.roadmapStale === 0 ? "✓ none — auto-sync keeps roadmap accurate" : `⚠ ${d.systemHealth.autoStatus.roadmapStale}`}
+- **Snapshot Coverage Today**: ${d.systemHealth.autoStatus.snapshotCoveragePct}% ${d.systemHealth.autoStatus.snapshotCoveragePct < 50 ? "(CRITICAL)" : d.systemHealth.autoStatus.snapshotCoveragePct < 80 ? "(warning — self-healing will attempt recovery)" : ""}
+- **Snapshot Recovery Rate (5-day)**: ${d.systemHealth.autoStatus.snapshotRecoveryRatePct}%
+- **Historical Data Progress**: ${d.systemHealth.autoStatus.outcomesProgress.current} / ${d.systemHealth.autoStatus.outcomesProgress.target} outcomes (${d.systemHealth.autoStatus.outcomesProgress.pct}%) · estimated confidence: **${confidenceLabelFor(d.systemHealth.autoStatus.outcomesProgress.current)}**
+- **Days Until Useful Sample**: ~${d.systemHealth.autoStatus.estimatedDaysUntilUsefulSample} trading days
+${d.autoMaint ? `- **Last Auto-Maintenance Run**: ${fmtCT(d.autoMaint.ranAt)} — inserted ${d.autoMaint.inserted} change-log entr${d.autoMaint.inserted === 1 ? "y" : "ies"}, moved ${d.autoMaint.moved.length} roadmap entr${d.autoMaint.moved.length === 1 ? "y" : "ies"} to Implemented` : "- **Last Auto-Maintenance Run**: _(running — refresh after a moment)_"}
+
+### Project Maturity
+- **Overall**: ${d.systemHealth.maturity.overall}%
+- **Architecture**: ${d.systemHealth.maturity.architecture}%
+- **Data Collection**: ${d.systemHealth.maturity.dataCollection}%
+- **Historical Validation**: ${d.systemHealth.maturity.historicalValidation}%
+- **Confidence Calibration**: ${d.systemHealth.maturity.confidenceCalibration}%
+
+**Next priority** (lowest maturity pillar): ${(() => {
+  const m = d.systemHealth.maturity;
+  const items = [
+    { k: "Historical Validation (collect more outcomes)", v: m.historicalValidation },
+    { k: "Data Collection (improve snapshot coverage)", v: m.dataCollection },
+    { k: "Confidence Calibration (cleaner futures + more outcomes)", v: m.confidenceCalibration },
+    { k: "Architecture (build remaining roadmap features)", v: m.architecture },
+  ].sort((a, b) => a.v - b.v);
+  return `${items[0].k} (${items[0].v}%)`;
+})()}
+
+---
+
+
+
 ## Timeline Since Last Review (Review #${d.session.sessionId})
 
 ${timelineLines}
