@@ -5073,6 +5073,13 @@ function deriveOutcomeForDate(
   snapshots: SnapRow[],
   live: { price: number | null; series: { t: number; p: number }[] },
   includeLive: boolean,
+  /** Optional wall levels used to compute per-target hit + minutes-to-target. */
+  targetLevels?: {
+    gammaWall: number | null;
+    magnet: number | null;
+    callWall: number | null;
+    putWall: number | null;
+  },
 ): OutcomeDerived | null {
   const daySnaps = snapshots
     .filter((s) => getEtParts(new Date(s.created_at)).dateKey === dateKey)
