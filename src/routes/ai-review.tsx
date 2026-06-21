@@ -82,6 +82,12 @@ function AIReviewPage() {
   const stampSession = useServerFn(recordReviewSession);
   const runSyncRoadmap = useServerFn(syncRoadmap);
 
+  // Self-healing: silently backfill missing change-log entries and sync the
+  // roadmap on every mount so the user never needs to click "Rescan" or
+  // "Generate Missing Change Logs" manually.
+  const autoMaint = useAutoMaintenance(KNOWN_FEATURES);
+
+
   async function generate(): Promise<string | null> {
     setBusy(true);
     try {
