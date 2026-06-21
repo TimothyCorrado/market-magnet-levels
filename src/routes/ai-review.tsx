@@ -117,10 +117,19 @@ function AIReviewPage() {
   const addLog = useServerFn(addChangeLogEntry);
   const getSession = useServerFn(fetchReviewSession);
   const stampSession = useServerFn(recordReviewSession);
+  const runSyncRoadmap = useServerFn(syncRoadmap);
 
   async function generate(): Promise<string | null> {
     setBusy(true);
     try {
+      // Auto-sync the roadmap FIRST so the memory we fetch reflects reality
+      // (no implemented features sitting under "planned"/"in_progress").
+      const sync = await runSyncRoadmap({
+        data: { implementedFeatures: KNOWN_FEATURES.map((f) => f.feature) },
+      }).catch(() => ({ moved: [] as { from: "planned" | "in_progress"; feature: string }[] }));
+      if (sync.moved.length) {
+        toast.message(`Roadmap synced: ${sync.moved.length} feature${sync.moved.length === 1 ? "" : "s"} moved to Implemented`);
+      }
       const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session] = await Promise.all([
         getHealth({ data: { ticker: "SPY" } }).catch(() => null),
         getHealth({ data: { ticker: "^SPX" } }).catch(() => null),
@@ -135,6 +144,7 @@ function AIReviewPage() {
       const generatedAt = new Date().toISOString();
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
+        roadmapSync: sync,
       });
       setReport(out);
       setMeta({
@@ -144,8 +154,6 @@ function AIReviewPage() {
         sessionId: session.sessionId,
         lastReviewAt: session.lastReviewAt,
       });
-      // Stamp the session AFTER the report is built so "since last review" is
-      // relative to the previous run, not this one.
       stampSession().catch(() => {});
       toast.success(`AI Review #${session.sessionId} generated`);
       return out;
