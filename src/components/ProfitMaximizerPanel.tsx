@@ -322,8 +322,9 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
   const scannedCount = opt.diagnostics.sampledCount;
   const rejectedCount = scored.filter((s) => s.rejected).length;
 
-  // Valid = passes Reasonable Strike Filter + lottery checks
+  // Valid = passes all filters (incl. expectedROI > 0, quality ≥ C, prob ≥ 10%).
   const valid: Scored[] = scored.filter((s) => !s.rejected);
+  const positiveRoiCount = scored.filter((s) => s.pick.expectedRoi > 0).length;
 
   // Cheapest among ALL scanned (for diagnostics)
   const cheapestAll = scored.length
@@ -335,32 +336,30 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
   const affordable: Scored[] = effectiveBudget === Infinity
     ? valid.slice()
     : valid.filter((s) => s.pick.currentPremium * 100 <= effectiveBudget);
+  const affordablePositiveRoi = affordable.length;
 
   const hasBudget = budget > 0;
+  const noValid = valid.length === 0;
   const noAffordable = hasBudget && affordable.length === 0;
 
-  // ----- Three DISTINCT recommendations -----
-  // BEST ROI — highest projected return (valid + affordable)
+  // ----- Three DISTINCT recommendations (all must have positive ROI) -----
+  // BEST ROI — highest projected return (valid + affordable, ROI > 0 guaranteed)
   const byRoi = [...affordable].sort((a, b) => b.pick.expectedRoi - a.pick.expectedRoi);
-  // BEST BALANCED — EV × quality (favours probability + liquidity + distance)
+  // BEST BALANCED — highest EV × quality
   const byBalanced = [...affordable].sort(
     (a, b) => b.evScore * (b.qualityScore / 100) - a.evScore * (a.qualityScore / 100),
   );
-  // BEST AFFORDABLE — best EV among contracts that USE ≥50% of budget
-  //   so it stops collapsing to the same cheap pick. Falls back to top EV.
-  const utilizationFloor = effectiveBudget === Infinity ? 0 : effectiveBudget * 0.50;
-  const utilizers = affordable.filter(
-    (s) => s.pick.currentPremium * 100 >= utilizationFloor && s.probabilityV2 >= MIN_PROBABILITY,
+  // BEST AFFORDABLE (v3.2) — highest quality contract under budget (per spec).
+  // Tie-break on EV score. Falls back to top EV if no clear quality leader.
+  const byAfford = [...affordable].sort(
+    (a, b) => (b.qualityScore - a.qualityScore) || (b.evScore - a.evScore),
   );
-  const byAfford = (utilizers.length ? utilizers : affordable)
-    .slice()
-    .sort((a, b) => b.evScore - a.evScore);
 
   const bestRoi = byRoi[0] ?? null;
   const bestBalanced = byBalanced[0] ?? bestRoi;
   const bestAffordable = byAfford[0] ?? bestRoi;
 
-  // Avoid duplicates: if balanced collides with ROI, take #2 of its list
+  // De-dup picks
   const distinctBalanced = bestBalanced && bestRoi && bestBalanced.pick === bestRoi.pick
     ? (byBalanced[1] ?? bestBalanced)
     : bestBalanced;
