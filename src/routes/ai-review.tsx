@@ -764,6 +764,8 @@ ${sinceListLines}
 
 ---
 
+${consistencySection}
+
 ${tccSection}
 
 ## 1. App Summary
@@ -778,7 +780,8 @@ ${tccSection}
 ### Current User Settings
 - **Current Ticker**: SPY (primary) / ^SPX (confirmation)
 - **Current Expiration**: ${spy?.expiration ?? "n/a"}
-- **Current Strike Range**: Normal (±3%) default; Tight ±1%, Wide ±5% available
+- **Current Strike Range**: ${strikeRangeLabel}
+
 
 ---
 
