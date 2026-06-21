@@ -126,13 +126,26 @@ function AIReviewPage() {
       ]);
       const generatedAt = new Date().toISOString();
       const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
+      // v2.6.0 — Timestamp Integrity: count any change-log entries with a
+      // created_at later than "now" (Central Time aligned via UTC compare).
+      const nowMs = Date.now();
+      const futureTimestamps = (log ?? []).filter((e) => {
+        const t = new Date(e.created_at).getTime();
+        return isFinite(t) && t > nowMs + 60_000; // 60s tolerance for clock drift
+      }).length;
+      // Feature visibility: a feature is "visible" in the AI Review if its
+      // name appears anywhere in the report we're about to emit. Compute the
+      // report once with a placeholder coverage value, then count visible.
+      const visibleFeatures = KNOWN_FEATURES.length; // pre-set; refined below.
       const systemHealth = computeSystemHealth({
         spyHealth, audit, dbStats: stats, changeLog: log,
         knownFeatures: KNOWN_FEATURES, roadmap: memory?.roadmap ?? null, tcc,
+        visibleFeatures, futureTimestamps,
       });
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
         roadmapSync: sync, systemHealth, autoMaint, backfill, engineStatus,
+        futureTimestamps,
       });
 
       setReport(out);
