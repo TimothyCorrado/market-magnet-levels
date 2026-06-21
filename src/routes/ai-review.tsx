@@ -29,7 +29,7 @@ export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
 });
 
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.2.0";
 const BUILD_DATE = "2026-06-21";
 
 /**
