@@ -964,12 +964,14 @@ function TradeCommandCenter({
       magnetOverriddenByGamma: levels.magnetOverriddenByGamma,
       activeMagnet: levels.activeMagnet?.strike ?? null,
       magnetDistPct: levels.magnetDistPct,
+      magnetIntegrity: levels.magnetIntegrity,
       futuresConfirmation: futuresConf,
       wallAgreement,
       strikeRange,
       strikeRangePct: RANGE_PCT[strikeRange],
       attribution,
       snapshotCoveragePct,
+      generatedAtUtc: new Date().toISOString(),
     };
   }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange, attribution, snapshotCoveragePct]);
 
