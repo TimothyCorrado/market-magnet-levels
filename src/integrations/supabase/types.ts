@@ -16,28 +16,37 @@ export type Database = {
     Tables: {
       change_log: {
         Row: {
+          author: string
+          category: string
           created_at: string
           description: string
           entry_date: string
           feature: string
           id: string
           status: string
+          version: string | null
         }
         Insert: {
+          author?: string
+          category?: string
           created_at?: string
           description: string
           entry_date?: string
           feature: string
           id?: string
           status?: string
+          version?: string | null
         }
         Update: {
+          author?: string
+          category?: string
           created_at?: string
           description?: string
           entry_date?: string
           feature?: string
           id?: string
           status?: string
+          version?: string | null
         }
         Relationships: []
       }

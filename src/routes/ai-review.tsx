@@ -12,8 +12,11 @@ import {
   fetchProjectMemory,
   fetchChangeLog,
   addChangeLogEntry,
+  backfillChangeLog,
+  CHANGE_CATEGORIES,
   type ProjectMemory,
   type ChangeLogEntry,
+  type ChangeCategory,
 } from "@/lib/ai-review.functions";
 import { fetchDbStats } from "@/routes/diagnostics";
 
@@ -21,8 +24,58 @@ export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
 });
 
-const APP_VERSION = "1.5.0";
+const APP_VERSION = "1.6.0";
 const BUILD_DATE = "2026-06-21";
+
+/**
+ * Authoritative feature inventory. Every shipped feature should appear here
+ * so the change-log backfill can detect and insert missing entries.
+ * Keep this list in sync with the dashboard whenever a major feature ships.
+ */
+type KnownFeature = {
+  feature: string;
+  description: string;
+  category: ChangeCategory;
+  version: string;
+  entry_date: string; // YYYY-MM-DD when shipped
+};
+
+const KNOWN_FEATURES: KnownFeature[] = [
+  { feature: "Market Walls", description: "Live SPY put/call/magnet/gamma walls from the Yahoo option chain.", category: "New Feature", version: "1.0.0", entry_date: "2026-06-01" },
+  { feature: "Strike Map", description: "Visual map of strikes and walls around current spot.", category: "New Feature", version: "1.0.0", entry_date: "2026-06-01" },
+  { feature: "SPX Institutional Confirmation", description: "SPX walls converted to SPY-equivalent for confluence.", category: "New Feature", version: "1.1.0", entry_date: "2026-06-05" },
+  { feature: "SPX Contract Optimizer", description: "Picks optimal SPX strike/expiration based on probability × payoff.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-10" },
+  { feature: "Historical Intelligence", description: "Wall migration class + gamma regime derived from snapshot history.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-12" },
+  { feature: "Setup Grades", description: "A/B/C/D scoring combining confluence, SPX confirmation, and historical hit rate.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-12" },
+  { feature: "Auto Snapshot System", description: "5-minute pg_cron job collecting snapshots 8:30–15:00 CT.", category: "Infrastructure", version: "1.3.0", entry_date: "2026-06-14" },
+  { feature: "Snapshot Audit", description: "Per-day coverage % and missing-block detection.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-15" },
+  { feature: "Setup Outcome Tracker", description: "OHLC vs walls + favorable/adverse excursion stored per trading day.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-15" },
+  { feature: "Trade Planner", description: "Combines walls, SPX confirmation, history into a recommendation with target/stop.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-16" },
+  { feature: "SPX OI Proxy", description: "Yahoo does not publish SPX OI — replaced zeros with a premium-depth proxy (mid × 1000).", category: "Data Source Change", version: "1.4.0", entry_date: "2026-06-18" },
+  { feature: "SPX Debug Panel", description: "Live SPX data-quality panel showing loaded contracts, OI stats, and top strikes.", category: "Enhancement", version: "1.4.0", entry_date: "2026-06-18" },
+  { feature: "App Diagnostics", description: "/diagnostics page with full system overview and copyable report.", category: "New Feature", version: "1.4.0", entry_date: "2026-06-19" },
+  { feature: "AI Review Package", description: "/ai-review page that generates a one-click Markdown report for AI review.", category: "AI Review", version: "1.5.0", entry_date: "2026-06-21" },
+  { feature: "Project Memory", description: "Persistent project_memory and change_log tables seeded with goals, lessons, discoveries.", category: "Infrastructure", version: "1.5.0", entry_date: "2026-06-21" },
+  { feature: "AI Review Accessibility", description: "Header button, floating shortcut, and Snapshot Status quick-link to /ai-review.", category: "UI Improvement", version: "1.5.0", entry_date: "2026-06-21" },
+  { feature: "Trade Command Center v1", description: "Decision-engine view: bias, expected range, best call/put setups, SPX contract picks, 50% profit assessment.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21" },
+  { feature: "SPX Magnet Fix", description: "Restricted magnet candidates to strikes within ±10% of spot to eliminate far-off-spot resolutions.", category: "Bug Fix", version: "1.6.0", entry_date: "2026-06-21" },
+  { feature: "Active Magnet Logic", description: "When magnet quality is Low and Gamma Wall is within 5% of spot, Gamma Wall overrides as primary gravity level.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21" },
+  { feature: "Magnet Quality Scoring", description: "Classifies magnet as High/Medium/Low based on % distance from spot.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21" },
+  { feature: "Trade Quality Scoring", description: "0–100 trade-quality and directional scores derived from wall positioning and SPX confirmation.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21" },
+  { feature: "50% Profit Analysis", description: "YES/NO/MAYBE verdict comparing Expected Move to target distance for the best setup.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21" },
+  { feature: "Change Log Categories & Backfill", description: "Added category/version/author to change log, missing-entry detection, and one-click backfill.", category: "AI Review", version: "1.6.0", entry_date: "2026-06-21" },
+];
+
+const CATEGORY_BADGE: Record<string, string> = {
+  "New Feature": "✨",
+  "Enhancement": "🚀",
+  "Calculation Change": "🧮",
+  "Bug Fix": "🐛",
+  "Data Source Change": "🔌",
+  "UI Improvement": "🎨",
+  "AI Review": "🤖",
+  "Infrastructure": "🧱",
+};
 
 function AIReviewPage() {
   const [report, setReport] = useState("");
@@ -30,6 +83,8 @@ function AIReviewPage() {
   const [meta, setMeta] = useState<{ generated: string; ticker: string; expiration: string } | null>(null);
   const [logFeature, setLogFeature] = useState("");
   const [logDesc, setLogDesc] = useState("");
+  const [logCategory, setLogCategory] = useState<ChangeCategory>("New Feature");
+  const [logVersion, setLogVersion] = useState(APP_VERSION);
 
   const getHealth = useServerFn(fetchSnapshotHealth);
   const getAudit = useServerFn(fetchSnapshotAudit);
@@ -100,7 +155,15 @@ function AIReviewPage() {
       return;
     }
     try {
-      await addLog({ data: { feature: logFeature.trim(), description: logDesc.trim() } });
+      await addLog({
+        data: {
+          feature: logFeature.trim(),
+          description: logDesc.trim(),
+          category: logCategory,
+          version: logVersion.trim() || undefined,
+          author: "User",
+        },
+      });
       setLogFeature("");
       setLogDesc("");
       toast.success("Change log entry added");
@@ -155,8 +218,8 @@ function AIReviewPage() {
         </CardContent>
       </Card>
 
+      <MissingChangesCard />
       <RecentChangesCard />
-
 
       <Card>
         <CardHeader>
@@ -173,12 +236,115 @@ function AIReviewPage() {
             value={logDesc}
             onChange={(e) => setLogDesc(e.target.value)}
           />
-          <Button size="sm" onClick={appendChange}>
-            Add to Change Log
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <select
+              className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+              value={logCategory}
+              onChange={(e) => setLogCategory(e.target.value as ChangeCategory)}
+            >
+              {CHANGE_CATEGORIES.map((c) => (
+                <option key={c} value={c}>{CATEGORY_BADGE[c]} {c}</option>
+              ))}
+            </select>
+            <Input
+              placeholder="Version"
+              value={logVersion}
+              onChange={(e) => setLogVersion(e.target.value)}
+              className="w-32"
+            />
+            <Button size="sm" onClick={appendChange}>
+              Add to Change Log
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function MissingChangesCard() {
+  const getLog = useServerFn(fetchChangeLog);
+  const runBackfill = useServerFn(backfillChangeLog);
+  const [missing, setMissing] = useState<KnownFeature[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function scan() {
+    setBusy(true);
+    try {
+      const log = await getLog();
+      const have = new Set(log.map((e) => e.feature.trim().toLowerCase()));
+      setMissing(KNOWN_FEATURES.filter((f) => !have.has(f.feature.trim().toLowerCase())));
+    } catch {
+      setMissing([]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function backfill() {
+    setBusy(true);
+    try {
+      const res = await runBackfill({ data: { features: KNOWN_FEATURES } });
+      toast.success(`Backfilled ${res.inserted} change log ${res.inserted === 1 ? "entry" : "entries"}`);
+      await scan();
+    } catch (e: any) {
+      toast.error(e?.message ?? "Backfill failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle className="text-base">
+          Feature Inventory vs Change Log
+          {missing && (
+            <span className="ml-2 text-xs text-muted-foreground">
+              {missing.length === 0
+                ? "✓ in sync"
+                : `${missing.length} missing entr${missing.length === 1 ? "y" : "ies"}`}
+            </span>
+          )}
+        </CardTitle>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={scan} disabled={busy}>
+            {missing === null ? "Scan" : "Rescan"}
+          </Button>
+          <Button size="sm" onClick={backfill} disabled={busy}>
+            Generate Missing Change Logs
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {missing === null ? (
+          <p className="text-xs text-muted-foreground">
+            Click Scan to compare the {KNOWN_FEATURES.length} known features against the change log.
+            Use Generate Missing Change Logs to backfill any gaps.
+          </p>
+        ) : missing.length === 0 ? (
+          <p className="text-xs text-emerald-500">
+            ✓ All {KNOWN_FEATURES.length} known features have change log entries.
+          </p>
+        ) : (
+          <ul className="space-y-1.5 text-xs">
+            {missing.map((f) => (
+              <li key={f.feature} className="flex flex-wrap items-baseline gap-2">
+                <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-500">
+                  Missing
+                </span>
+                <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
+                  {CATEGORY_BADGE[f.category]} {f.category}
+                </span>
+                <span className="font-medium">{f.feature}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">v{f.version}</span>
+                <span className="text-muted-foreground">— {f.description}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -189,25 +355,17 @@ function RecentChangesCard() {
   async function load() {
     try {
       const log = await getLog();
-      setEntries(log.slice(0, 15));
+      // Already sorted newest first by the server (entry_date desc, created_at desc).
+      setEntries(log.slice(0, 25));
     } catch {
       setEntries([]);
     }
   }
 
-  function categorize(e: ChangeLogEntry): string {
-    const f = `${e.feature} ${e.description}`.toLowerCase();
-    if (/(fix|bug|patch)/.test(f)) return "🐛 Fix";
-    if (/(calc|formula|ranking|score|grade|wall)/.test(f)) return "🧮 Calculation";
-    if (/(data|yahoo|provider|source|api|oi|proxy)/.test(f)) return "🔌 Data Source";
-    if (/(new|add|introduce|launch)/.test(f)) return "✨ New Feature";
-    return "🔧 Update";
-  }
-
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="text-base">Recent Changes Since Last Review</CardTitle>
+        <CardTitle className="text-base">Recent Changes — Authoritative History</CardTitle>
         <Button variant="outline" size="sm" onClick={load}>
           {entries === null ? "Load" : "Refresh"}
         </Button>
@@ -215,24 +373,48 @@ function RecentChangesCard() {
       <CardContent>
         {entries === null ? (
           <p className="text-xs text-muted-foreground">
-            Click Load to fetch the latest change-log entries. Helps ChatGPT focus on what's changed.
+            Click Load to fetch the change-log entries (newest first). Categories, versions, and
+            authors come straight from the change_log table.
           </p>
         ) : entries.length === 0 ? (
           <p className="text-xs text-muted-foreground">No change-log entries yet.</p>
         ) : (
-          <ul className="space-y-1.5 text-xs">
-            {entries.map((e) => (
-              <li key={e.id ?? `${e.entry_date}-${e.feature}`} className="flex flex-wrap items-baseline gap-2">
-                <span className="font-mono text-[10px] text-muted-foreground">{e.entry_date}</span>
-                <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
-                  {categorize(e)}
-                </span>
-                <span className="font-medium">{e.feature}</span>
-                <span className="text-muted-foreground">— {e.description}</span>
-                <span className="text-[10px] text-muted-foreground">({e.status})</span>
-              </li>
-            ))}
-          </ul>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="py-1 pr-2">Date</th>
+                  <th className="py-1 pr-2">Category</th>
+                  <th className="py-1 pr-2">Feature</th>
+                  <th className="py-1 pr-2">Version</th>
+                  <th className="py-1 pr-2">Description</th>
+                  <th className="py-1 pr-2">Status</th>
+                  <th className="py-1 pr-2">Author</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((e) => (
+                  <tr key={e.id} className="border-t border-border/60 align-top">
+                    <td className="py-1 pr-2 font-mono text-[10px] text-muted-foreground">
+                      {e.entry_date}
+                    </td>
+                    <td className="py-1 pr-2">
+                      <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
+                        {CATEGORY_BADGE[e.category] ?? "🔧"} {e.category}
+                      </span>
+                    </td>
+                    <td className="py-1 pr-2 font-medium">{e.feature}</td>
+                    <td className="py-1 pr-2 font-mono text-[10px] text-muted-foreground">
+                      {e.version ?? "—"}
+                    </td>
+                    <td className="py-1 pr-2 text-muted-foreground">{e.description}</td>
+                    <td className="py-1 pr-2 text-[10px]">{e.status}</td>
+                    <td className="py-1 pr-2 text-[10px] text-muted-foreground">{e.author}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </CardContent>
     </Card>
@@ -288,8 +470,41 @@ function buildReport(d: {
     .join("\n") || "- (no data)";
 
   const logLines = d.log.length
-    ? d.log.map((e) => `- **${e.entry_date}** — ${e.feature}: ${e.description} _(${e.status})_`).join("\n")
+    ? d.log
+        .map(
+          (e) =>
+            `- **${e.entry_date}** · _${e.category}${e.version ? ` · v${e.version}` : ""}_ — **${e.feature}**: ${e.description} _(${e.status}, ${e.author})_`,
+        )
+        .join("\n")
     : "- (no entries)";
+
+  // Changes Since Last Review — group the most recent 20 entries by category.
+  const recent = d.log.slice(0, 20);
+  const grouped: Record<string, ChangeLogEntry[]> = {};
+  for (const e of recent) {
+    (grouped[e.category] ??= []).push(e);
+  }
+  const recentByCategory = CHANGE_CATEGORIES
+    .filter((c) => grouped[c]?.length)
+    .map((c) => {
+      const items = grouped[c]
+        .map((e) => `  - ${e.feature}${e.version ? ` (v${e.version})` : ""} — ${e.description}`)
+        .join("\n");
+      return `**${CATEGORY_BADGE[c]} ${c}**\n${items}`;
+    })
+    .join("\n\n") || "_(no recent changes)_";
+
+  // Feature inventory vs change log — detect missing entries.
+  const logFeatureSet = new Set(d.log.map((e) => e.feature.trim().toLowerCase()));
+  const missingFromLog = KNOWN_FEATURES.filter(
+    (f) => !logFeatureSet.has(f.feature.trim().toLowerCase()),
+  );
+  const inventoryStatus = missingFromLog.length === 0
+    ? `✓ All ${KNOWN_FEATURES.length} known features have change log entries.`
+    : `⚠ ${missingFromLog.length} of ${KNOWN_FEATURES.length} known features are missing a change log entry:\n${missingFromLog
+        .map((f) => `  - **${f.feature}** (v${f.version}, ${f.category}) — ${f.description}`)
+        .join("\n")}\n\n_Use "Generate Missing Change Logs" on /ai-review to backfill these._`;
+
 
   // Live Trade Command Center snapshot (set by the dashboard via window.__marketWallsTCC)
   const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
@@ -541,7 +756,15 @@ ${topN(spx?.topResistances, "callOI")}
 
 ---
 
-## 11. Change Log (last 50)
+## 11. Changes Since Last Review (grouped by category)
+
+${recentByCategory}
+
+### Feature Inventory vs Change Log
+
+${inventoryStatus}
+
+### Full Change Log (last ${d.log.length})
 
 ${logLines}
 
