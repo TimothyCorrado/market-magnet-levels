@@ -36,6 +36,11 @@ import {
   confidenceLabelFor,
   type SystemHealth,
 } from "@/lib/system-health";
+import {
+  runHistoricalBackfill,
+  fetchBackfillStatus,
+  type BackfillStatus,
+} from "@/lib/historical-backfill.functions";
 
 export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
@@ -81,6 +86,8 @@ function AIReviewPage() {
   const getSession = useServerFn(fetchReviewSession);
   const stampSession = useServerFn(recordReviewSession);
   const runSyncRoadmap = useServerFn(syncRoadmap);
+  const getBackfillStatus = useServerFn(fetchBackfillStatus);
+  const runBackfill = useServerFn(runHistoricalBackfill);
 
   // Self-healing: silently backfill missing change-log entries and sync the
   // roadmap on every mount so the user never needs to click "Rescan" or
@@ -99,7 +106,7 @@ function AIReviewPage() {
       if (sync.moved.length) {
         toast.message(`Roadmap synced: ${sync.moved.length} feature${sync.moved.length === 1 ? "" : "s"} moved to Implemented`);
       }
-      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session] = await Promise.all([
+      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, backfill] = await Promise.all([
         getHealth({ data: { ticker: "SPY" } }).catch(() => null),
         getHealth({ data: { ticker: "^SPX" } }).catch(() => null),
         getAudit({ data: { ticker: "SPY", days: 10 } }).catch(() => null),
@@ -109,6 +116,7 @@ function AIReviewPage() {
         getMemory().catch(() => null),
         getLog().catch(() => [] as ChangeLogEntry[]),
         getSession().catch(() => ({ sessionId: 1, lastReviewAt: null } as ReviewSessionInfo)),
+        getBackfillStatus({ data: { ticker: "SPY" } }).catch(() => null),
       ]);
       const generatedAt = new Date().toISOString();
       const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
@@ -118,7 +126,7 @@ function AIReviewPage() {
       });
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
-        roadmapSync: sync, systemHealth, autoMaint,
+        roadmapSync: sync, systemHealth, autoMaint, backfill,
       });
 
       setReport(out);
@@ -243,6 +251,10 @@ function AIReviewPage() {
         </CardContent>
       </Card>
 
+      <HistoricalBackfillCard
+        runBackfill={runBackfill}
+        getBackfillStatus={getBackfillStatus}
+      />
       <MissingChangesCard />
       <RecentChangesCard />
 
@@ -293,6 +305,79 @@ function AIReviewPage() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function HistoricalBackfillCard({
+  runBackfill,
+  getBackfillStatus,
+}: {
+  runBackfill: (a: { data: { tradingDays?: number; ticker?: string } }) => Promise<any>;
+  getBackfillStatus: (a: { data: { ticker?: string } }) => Promise<BackfillStatus>;
+}) {
+  const [status, setStatus] = useState<BackfillStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [days, setDays] = useState(30);
+
+  useEffect(() => {
+    getBackfillStatus({ data: { ticker: "SPY" } }).then(setStatus).catch(() => {});
+  }, [getBackfillStatus]);
+
+  async function run(n: number) {
+    setBusy(true);
+    try {
+      const r = await runBackfill({ data: { tradingDays: n, ticker: "SPY" } });
+      toast.success(`Backfill complete: +${r.inserted} new (${r.skipped} already existed) of ${r.processed} days`);
+      const next = await getBackfillStatus({ data: { ticker: "SPY" } });
+      setStatus(next);
+    } catch (e: any) {
+      toast.error(e?.message ?? "Backfill failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Historical Backfill Engine</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          Reconstructs the last N trading days from public OHLC. Walls are
+          approximated (Yahoo does not publish historical OI), but bias,
+          regime, grade, fingerprint, and outcome targets are computed
+          deterministically and seed the Historical Match engine immediately.
+        </p>
+        {status && (
+          <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-muted/40 p-3 text-xs sm:grid-cols-3">
+            <div><span className="text-muted-foreground">Outcomes: </span><span className="font-mono">{status.totalOutcomes}</span> <span className="text-muted-foreground">({status.liveOutcomes} live · {status.backfilledOutcomes} backfill)</span></div>
+            <div><span className="text-muted-foreground">Days: </span><span className="font-mono">{status.tradingDaysProcessed}</span></div>
+            <div><span className="text-muted-foreground">Unique fps: </span><span className="font-mono">{status.uniqueFingerprints}</span></div>
+            <div><span className="text-muted-foreground">30d cov: </span><span className="font-mono">{status.coverage30d}%</span></div>
+            <div><span className="text-muted-foreground">90d cov: </span><span className="font-mono">{status.coverage90d}%</span></div>
+            <div><span className="text-muted-foreground">Quality: </span><span className="font-mono">{status.dataQuality}</span></div>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="number"
+            min={5}
+            max={365}
+            value={days}
+            onChange={(e) => setDays(Math.max(5, Math.min(365, Number(e.target.value) || 30)))}
+            className="w-24"
+          />
+          <Button onClick={() => run(days)} disabled={busy}>
+            {busy ? "Running…" : `Run Backfill (${days}d)`}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => run(30)} disabled={busy}>30d</Button>
+          <Button variant="outline" size="sm" onClick={() => run(90)} disabled={busy}>90d</Button>
+          <Button variant="outline" size="sm" onClick={() => run(180)} disabled={busy}>180d</Button>
+          <Button variant="outline" size="sm" onClick={() => run(365)} disabled={busy}>1y</Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -491,6 +576,7 @@ function buildReport(d: {
   roadmapSync: { moved: { from: "planned" | "in_progress"; feature: string }[] };
   systemHealth: SystemHealth;
   autoMaint: { ranAt: string; inserted: number; insertedFeatures: string[]; moved: { from: string; feature: string }[]; ok: boolean } | null;
+  backfill: BackfillStatus | null;
 }): string {
 
   const generatedCT = fmtCT(d.generatedAt, true);
@@ -780,6 +866,23 @@ ${d.autoMaint ? `- **Last Auto-Maintenance Run**: ${fmtCT(d.autoMaint.ranAt)} �
 })()}
 
 ---
+
+## Historical Backfill Status
+
+${d.backfill ? `- **Trading Days Processed**: ${d.backfill.tradingDaysProcessed}
+- **Outcomes Generated (total)**: ${d.backfill.totalOutcomes} (live ${d.backfill.liveOutcomes} · backfilled ${d.backfill.backfilledOutcomes})
+- **Date Range**: ${d.backfill.oldestDate ?? "—"} → ${d.backfill.newestDate ?? "—"}
+- **Fingerprints Generated**: ${d.backfill.fingerprintsGenerated} (${d.backfill.uniqueFingerprints} unique)
+- **Historical Matches Available (most-common fp)**: ${d.backfill.estimatedMatchesAvailable}
+- **Backfill Coverage**: 30d ${d.backfill.coverage30d}% · 90d ${d.backfill.coverage90d}% · 180d ${d.backfill.coverage180d}%
+- **Data Quality**: ${d.backfill.dataQuality}${d.backfill.dataQuality === "Approximated" ? " — walls reconstructed from OHLC (historical OI unavailable); learn from regime/bias distributions rather than exact OI clusters" : ""}
+- **Regime Distribution**: ${Object.entries(d.backfill.regimes).map(([k, v]) => `${k} ${v}`).join(" · ") || "—"}
+- **Bias Distribution**: ${Object.entries(d.backfill.biases).map(([k, v]) => `${k} ${v}`).join(" · ") || "—"}
+${d.backfill.totalOutcomes < 30 ? "- **Action**: Click _Run Historical Backfill_ on /ai-review to seed 30–180 days immediately." : ""}` : "- _(backfill status unavailable)_"}
+
+---
+
+
 
 
 

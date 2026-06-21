@@ -19,7 +19,7 @@ export type KnownFeature = {
   entry_at: string;
 };
 
-export const APP_VERSION = "2.3.0";
+export const APP_VERSION = "2.4.0";
 export const APP_BUILD_DATE = "2026-06-21";
 
 export const KNOWN_FEATURES: KnownFeature[] = [
@@ -63,4 +63,8 @@ export const KNOWN_FEATURES: KnownFeature[] = [
   { feature: "Snapshot Self-Healing", description: "When today's coverage drops below 80%, the dashboard silently calls attemptSnapshotRecovery to capture a fresh snapshot during the trading window. Recovery rate is surfaced in System Health.", category: "Infrastructure", version: "2.3.0", entry_date: "2026-06-21", entry_at: "2026-06-21T21:04:00Z" },
   { feature: "System Health Score", description: "0-100 overall health rollup with five pillars (Snapshot Coverage, Historical Outcomes, Futures Freshness, Change Log Sync, Roadmap Sync), each tiered Excellent/Healthy/Warning/Critical.", category: "New Feature", version: "2.3.0", entry_date: "2026-06-21", entry_at: "2026-06-21T21:06:00Z" },
   { feature: "Project Maturity Score", description: "Architecture / Data Collection / Historical Validation / Confidence Calibration percentages with a 'next priority' hint so future work focuses on the weakest pillar (typically data, not features).", category: "New Feature", version: "2.3.0", entry_date: "2026-06-21", entry_at: "2026-06-21T21:08:00Z" },
+  { feature: "Historical Backfill Engine v1", description: "Reconstructs the last 30+ trading days from Yahoo daily OHLC: derives bias, regime, grade, approximate Put/Call/Gamma walls + magnet, fingerprint, and outcome (target hits, excursion, move %), then seeds setup_outcomes flagged day_type='backfill_v1'. Confidence flagged as Approximated since historical OI is not publicly available.", category: "New Feature", version: "2.4.0", entry_date: "2026-06-21", entry_at: "2026-06-21T22:00:00Z" },
+  { feature: "Similarity Engine v1", description: "Fingerprint matching widens from Exact → Near (Grade_Bias_Regime prefix, position match, grade ±1) → Broad (same Bias + Regime, any grade). Wall-Agreement numeric similarity tolerance ±0.5. Dramatically increases historical sample size for the Trade Command Center.", category: "Calculation Change", version: "2.4.0", entry_date: "2026-06-21", entry_at: "2026-06-21T22:05:00Z" },
+  { feature: "Regime History Tracking", description: "Aggregates outcomes by regime (Trend Up / Trend Down / Range / Breakout / Gamma Pinning) so win rates, average move, and target hit rates per regime become available as soon as the backfill seeds the database.", category: "New Feature", version: "2.4.0", entry_date: "2026-06-21", entry_at: "2026-06-21T22:10:00Z" },
+  { feature: "Historical Backfill Status in AI Review", description: "AI Review Package now reports Trading Days Processed, Outcomes Generated, Fingerprints Generated, Historical Matches Available, Backfill Coverage (30/90/180d), and Data Quality (Live / Mixed / Approximated).", category: "AI Review", version: "2.4.0", entry_date: "2026-06-21", entry_at: "2026-06-21T22:15:00Z" },
 ];
