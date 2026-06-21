@@ -52,6 +52,10 @@ import {
 import { computeCoverageTrend, type CoverageTrend } from "@/lib/coverage-trend";
 import { computeAllRegimeConfidence } from "@/lib/regime-confidence";
 import { auditTimestamps, clampToNow, type TimestampAudit } from "@/lib/timestamp-integrity";
+import { computeSnapshotReliability, type ReliabilityStatus } from "@/lib/snapshot-reliability-v3";
+import { explainRegime } from "@/lib/regime-intelligence-v2";
+import { decidePostTarget } from "@/lib/post-target-decision";
+import { auditOutcomes, type OutcomeAuditResult } from "@/lib/outcome-validation.functions";
 
 export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
