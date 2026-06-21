@@ -15,6 +15,7 @@ import { useFuturesQuote } from "@/lib/useFuturesQuote";
 import { computeFuturesConfirmation, shiftGrade, adjustBias, type Confirmation } from "@/lib/confirmation-engine";
 import { buildStandardContributors, computeWallAgreement, type WallAgreementResult } from "@/lib/wall-agreement";
 import { computeSignalAttribution, type SignalAttribution } from "@/lib/signal-attribution";
+import { computeDirectionalPull, type DirectionalPull } from "@/lib/directional-pull";
 import {
   MarketSummaryCard,
   WhyThisPlanCard,
@@ -803,6 +804,51 @@ function verdictTone(v: "YES" | "NO" | "MAYBE") {
   return v === "YES" ? "bg-bull/20 text-bull border-bull/40" : v === "NO" ? "bg-bear/20 text-bear border-bear/40" : "bg-magnet/15 text-magnet border-magnet/40";
 }
 
+function DirectionalPullPanel({ pull }: { pull: DirectionalPull }) {
+  const tone =
+    pull.direction === "Bullish"
+      ? "bg-bull/10 border-bull/40 text-bull"
+      : pull.direction === "Bearish"
+        ? "bg-bear/10 border-bear/40 text-bear"
+        : "bg-secondary/40 border-border text-foreground";
+  return (
+    <div className={`mt-2 rounded-md border px-3 py-2 ${tone}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <div className="text-[10px] uppercase tracking-wider opacity-80">
+            Directional Pull
+          </div>
+          <div className="text-sm font-bold">
+            {pull.direction}
+            {pull.target != null && pull.direction !== "Neutral"
+              ? ` toward ${fmt(pull.target)}`
+              : ""}
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="text-[10px] uppercase opacity-80">Pull Strength</div>
+          <div className="font-mono text-sm font-semibold">
+            {pull.strength.toFixed(1)}/10
+          </div>
+        </div>
+      </div>
+      {pull.reasons.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5 text-[11px] font-mono opacity-90">
+          {pull.reasons.slice(0, 4).map((r, i) => (
+            <li key={i}>· {r}</li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-1.5 text-[9px] uppercase tracking-wider opacity-60">
+        Hit rates: Magnet {(pull.inputs.magnetHitRate * 100).toFixed(1)}% · Gamma{" "}
+        {(pull.inputs.gammaHitRate * 100).toFixed(1)}%
+        {pull.inputs.sameStrike ? " · confluence ×1.5" : ""}
+      </div>
+    </div>
+  );
+}
+
+
 function TradeCommandCenter({
   data, levels, livePrice, regime, spxConfirm, liveGrades, strikeRange,
 }: {
@@ -918,6 +964,34 @@ function TradeCommandCenter({
     });
   }, [baseTcc, futuresConf, wallAgreement, history, spxConfirm, levels, data, livePrice, snapshotCoveragePct]);
 
+  // ── Directional Pull Engine v4 ─────────────────────────────────────────────
+  // Distinct from Market Bias. Considers ONLY price location vs Magnet,
+  // Gamma Wall, and Expected Range Midpoint. Magnet/Gamma hit rates from
+  // historical setup outcomes (defaults 92.9% from current calibration).
+  const directionalPull: DirectionalPull = useMemo(() => {
+    const price = livePrice ?? data.price;
+    const rangeMid =
+      baseTcc.rangeLow != null && baseTcc.rangeHigh != null
+        ? (baseTcc.rangeLow + baseTcc.rangeHigh) / 2
+        : null;
+    const magnetHitRate =
+      history?.targets?.magnet?.hitRate != null
+        ? history.targets.magnet.hitRate / 100
+        : 0.929;
+    const gammaHitRate =
+      history?.targets?.gammaWall?.hitRate != null
+        ? history.targets.gammaWall.hitRate / 100
+        : 0.929;
+    return computeDirectionalPull({
+      price,
+      magnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+      gammaWall: levels.gammaWall?.strike ?? null,
+      rangeMid,
+      magnetHitRate,
+      gammaHitRate,
+    });
+  }, [livePrice, data.price, baseTcc.rangeLow, baseTcc.rangeHigh, levels, history]);
+
   // Apply attribution-derived final scores + futures bias/grade shifts.
   const tcc = useMemo(() => {
     let next = baseTcc;
@@ -972,9 +1046,10 @@ function TradeCommandCenter({
       strikeRangePct: RANGE_PCT[strikeRange],
       attribution,
       snapshotCoveragePct,
+      directionalPull,
       generatedAtUtc: new Date().toISOString(),
     };
-  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange, attribution, snapshotCoveragePct]);
+  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange, attribution, snapshotCoveragePct, directionalPull]);
 
   return (
     <section className="rounded-xl border-2 border-primary/40 bg-gradient-to-br from-primary/5 to-card p-4 sm:p-5 shadow-lg">
@@ -1007,7 +1082,7 @@ function TradeCommandCenter({
         </div>
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6 text-xs">
           <div>
-            <div className="text-[10px] uppercase text-muted-foreground">Bias</div>
+            <div className="text-[10px] uppercase text-muted-foreground">Market Bias</div>
             <div className={`text-lg font-bold ${biasTone(tcc.bias)}`}>{tcc.bias}</div>
           </div>
           <div>
@@ -1063,6 +1138,7 @@ function TradeCommandCenter({
             <span className="text-bear">Low confidence magnet — distant institutional positioning</span>
           )}
         </div>
+        <DirectionalPullPanel pull={directionalPull} />
       </div>
 
       {/* SECTION A2 — FUTURES CONFIRMATION (ES) */}
@@ -3003,6 +3079,20 @@ function MarketMap({
   const gammaStrike = levels.gammaWall?.strike ?? null;
   const topSpx = spxConfirm?.topMarks?.[0] ?? null;
   const bias = useMemo(() => computeBias(price, levels), [price, levels]);
+  const rangeMid =
+    primarySupport != null && primaryResistance != null
+      ? (primarySupport + primaryResistance) / 2
+      : null;
+  const directionalPull = useMemo(
+    () =>
+      computeDirectionalPull({
+        price,
+        magnet: magnetStrike,
+        gammaWall: gammaStrike,
+        rangeMid,
+      }),
+    [price, magnetStrike, gammaStrike, rangeMid],
+  );
 
   // Publish for cross-panel consistency check.
   useEffect(() => {
@@ -3015,9 +3105,10 @@ function MarketMap({
       magnet: magnetStrike,
       gammaWall: gammaStrike,
       bias: bias.label,
+      directionalPull,
       generatedAtUtc: new Date().toISOString(),
     };
-  }, [data.ticker, price, primarySupport, primaryResistance, magnetStrike, gammaStrike, bias.label]);
+  }, [data.ticker, price, primarySupport, primaryResistance, magnetStrike, gammaStrike, bias.label, directionalPull]);
 
   // Plain-English interpretation.
   const interpretation = (() => {
@@ -3101,6 +3192,27 @@ function MarketMap({
           Interpretation
         </div>
         <p className="mt-1 font-mono text-foreground">{interpretation}</p>
+      </div>
+
+      <div className="mb-3 grid gap-2 sm:grid-cols-2">
+        <div className="rounded-md border border-border bg-background/40 p-2.5 text-xs">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            Market Bias
+          </div>
+          <div
+            className={`mt-1 text-sm font-bold ${
+              bias.label === "Bullish"
+                ? "text-bull"
+                : bias.label === "Bearish"
+                  ? "text-bear"
+                  : "text-magnet"
+            }`}
+          >
+            {bias.label}
+          </div>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">{bias.reason}</p>
+        </div>
+        <DirectionalPullPanel pull={directionalPull} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
