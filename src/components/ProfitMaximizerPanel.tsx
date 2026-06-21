@@ -173,6 +173,9 @@ function score(
     evScore *= 0.35; // severe EV penalty for lottery contracts
   }
   qualityScore = Math.max(0, Math.min(100, Math.round(qualityScore)));
+  const qualityGrade = gradeOf(qualityScore);
+  // v3.2: anything below grade C is a structural reject (low prob + bad distance + thin liquidity).
+  if (qualityGrade === "D") reasons.push(`quality grade D (score ${qualityScore})`);
 
   return {
     pick,
@@ -181,7 +184,7 @@ function score(
     probabilityV2: probV2,
     evScore,
     qualityScore,
-    qualityGrade: gradeOf(qualityScore),
+    qualityGrade,
     lottery,
     rejected: reasons.length > 0,
     rejectionReasons: reasons,
