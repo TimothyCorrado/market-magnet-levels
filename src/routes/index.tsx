@@ -975,8 +975,8 @@ function TradeCommandCenter({
         ? (baseTcc.rangeLow + baseTcc.rangeHigh) / 2
         : null;
     const magnetHitRate =
-      history?.targets?.magnet?.hitRatePct != null
-        ? history.targets.magnet.hitRatePct / 100
+      history?.targets?.magnet?.hitRate != null
+        ? history.targets.magnet.hitRate / 100
         : 0.929;
     const gammaHitRate =
       history?.targets?.gammaWall?.hitRate != null
