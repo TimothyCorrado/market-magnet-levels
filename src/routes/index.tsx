@@ -801,19 +801,54 @@ function TradeCommandCenter({
     return computeWallAgreement(livePrice ?? data.price, contributors);
   }, [data, levels, livePrice, spxConfirm, futuresQ.data]);
 
-  // Apply confirmation adjustments post-hoc.
+  // ── Snapshot coverage (used by Signal Attribution penalties) ─────────────
+  const snapHealthQ = useQuery({
+    queryKey: ["snapshot-health", data.ticker, "for-attribution"],
+    queryFn: () => fetchSnapshotHealth({ data: { ticker: data.ticker } }),
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const snapshotCoveragePct = snapHealthQ.data?.todayCoveragePct ?? null;
+
+  // ── Signal Attribution Engine ────────────────────────────────────────────
+  // Compute base bias from futures-adjusted score so attribution explains
+  // the final user-facing direction, not the pre-adjustment one.
+  const attribution: SignalAttribution = useMemo(() => {
+    const adjustedBias = futuresConf.available
+      ? adjustBias(baseTcc.bias, futuresConf)
+      : baseTcc.bias;
+    const spxStrong = (() => {
+      if (!spxConfirm) return false;
+      const refs = [levels.callWall?.strike, levels.putWall?.strike].filter(
+        (x): x is number => x != null,
+      );
+      return refs.some((s) => spxConfirm.confirm(s).strength === "Strong");
+    })();
+    return computeSignalAttribution({
+      bias: adjustedBias,
+      baseConfidence: baseTcc.confidence,
+      baseTradeQuality: baseTcc.tradeQuality,
+      futures: futuresConf,
+      wallAgreement,
+      history,
+      spxConfirmAvailable: !!spxConfirm,
+      spxStrong,
+      ticker: data.ticker,
+      snapshotCoveragePct,
+      price: livePrice ?? data.price,
+      gammaWall: levels.gammaWall?.strike ?? null,
+      callWall: levels.callWall?.strike ?? null,
+      putWall: levels.putWall?.strike ?? null,
+      magnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+      magnetQuality: levels.magnetQuality,
+    });
+  }, [baseTcc, futuresConf, wallAgreement, history, spxConfirm, levels, data, livePrice, snapshotCoveragePct]);
+
+  // Apply attribution-derived final scores + futures bias/grade shifts.
   const tcc = useMemo(() => {
     let next = baseTcc;
     if (futuresConf.available) {
       const adjustedBias = adjustBias(baseTcc.bias, futuresConf);
-      const adjConfidence = Math.min(
-        100,
-        Math.max(0, baseTcc.confidence + futuresConf.confidenceImpact),
-      );
-      const adjTradeQuality = Math.min(
-        100,
-        Math.max(0, baseTcc.tradeQuality + futuresConf.tradeQualityImpact),
-      );
       const adjBestCall = baseTcc.bestCall
         ? { ...baseTcc.bestCall, grade: shiftGrade(baseTcc.bestCall.grade, futuresConf.gradeShift) }
         : null;
@@ -823,24 +858,26 @@ function TradeCommandCenter({
       next = {
         ...baseTcc,
         bias: adjustedBias,
-        confidence: adjConfidence,
-        tradeQuality: adjTradeQuality,
         bestCall: adjBestCall,
         bestPut: adjBestPut,
       };
     }
-    // Wall Agreement boost — applied after futures so the strongest signal stacks.
     if (wallAgreement.contributorCount >= 3) {
       next = {
         ...next,
-        confidence: Math.min(100, Math.max(0, next.confidence + wallAgreement.confidenceImpact)),
-        tradeQuality: Math.min(100, Math.max(0, next.tradeQuality + wallAgreement.tradeQualityImpact)),
         primarySupport: wallAgreement.primarySupport?.strike ?? next.primarySupport,
         primaryResistance: wallAgreement.primaryResistance?.strike ?? next.primaryResistance,
       };
     }
-    return next;
-  }, [baseTcc, futuresConf, wallAgreement]);
+    // Final confidence + trade quality come from the attribution engine, which
+    // applies all positive contributors, all penalties, and the historical
+    // sample-size cap (Confidence Calibration).
+    return {
+      ...next,
+      confidence: attribution.finalConfidence,
+      tradeQuality: attribution.finalTradeQuality,
+    };
+  }, [baseTcc, futuresConf, wallAgreement, attribution]);
 
   // Expose to window for AI Review aggregation.
   useEffect(() => {
@@ -858,8 +895,10 @@ function TradeCommandCenter({
       wallAgreement,
       strikeRange,
       strikeRangePct: RANGE_PCT[strikeRange],
+      attribution,
+      snapshotCoveragePct,
     };
-  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange]);
+  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange, attribution, snapshotCoveragePct]);
 
   return (
     <section className="rounded-xl border-2 border-primary/40 bg-gradient-to-br from-primary/5 to-card p-4 sm:p-5 shadow-lg">
