@@ -10,8 +10,6 @@ import {
   type ContractPick,
   type OptimizerOutput,
 } from "@/lib/contract-optimizer-v2";
-import { buildTakeProfitPlan } from "@/lib/take-profit-engine";
-import { computePositionSizing } from "@/lib/position-sizing";
 
 type SpxChainLike = {
   expiration: string;
