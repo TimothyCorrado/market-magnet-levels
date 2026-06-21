@@ -27,6 +27,7 @@ const BUILD_DATE = "2026-06-21";
 function AIReviewPage() {
   const [report, setReport] = useState("");
   const [busy, setBusy] = useState(false);
+  const [meta, setMeta] = useState<{ generated: string; ticker: string; expiration: string } | null>(null);
   const [logFeature, setLogFeature] = useState("");
   const [logDesc, setLogDesc] = useState("");
 
@@ -38,7 +39,7 @@ function AIReviewPage() {
   const getLog = useServerFn(fetchChangeLog);
   const addLog = useServerFn(addChangeLogEntry);
 
-  async function generate() {
+  async function generate(): Promise<string | null> {
     setBusy(true);
     try {
       const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log] = await Promise.all([
@@ -51,19 +52,46 @@ function AIReviewPage() {
         getMemory().catch(() => null),
         getLog().catch(() => []),
       ]);
-      setReport(buildReport({ spyHealth, spxHealth, audit, stats, spy, spx, memory, log }));
+      const out = buildReport({ spyHealth, spxHealth, audit, stats, spy, spx, memory, log });
+      setReport(out);
+      setMeta({
+        generated: new Date().toLocaleString(),
+        ticker: "SPY / ^SPX",
+        expiration: spy?.expiration ?? "n/a",
+      });
       toast.success("AI Review Package generated");
+      return out;
     } catch (e: any) {
       toast.error(e?.message ?? "Failed to generate");
+      return null;
     } finally {
       setBusy(false);
     }
   }
 
-  function copyReport() {
-    if (!report) return;
-    navigator.clipboard.writeText(report);
+  function copyReport(text?: string) {
+    const t = text ?? report;
+    if (!t) return;
+    navigator.clipboard.writeText(t);
     toast.success("Copied to clipboard");
+  }
+
+  async function generateAndCopy() {
+    const out = await generate();
+    if (out) copyReport(out);
+  }
+
+  function downloadReport() {
+    if (!report) return;
+    const blob = new Blob([report], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `market-walls-ai-review-${new Date().toISOString().slice(0, 10)}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   }
 
   async function appendChange() {
