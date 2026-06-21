@@ -119,7 +119,7 @@ function AIReviewPage() {
       if (sync.moved.length) {
         toast.message(`Roadmap synced: ${sync.moved.length} feature${sync.moved.length === 1 ? "" : "s"} moved to Implemented`);
       }
-      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, backfill, engineStatus] = await Promise.all([
+      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, backfill, engineStatus, learning, audit20] = await Promise.all([
         getHealth({ data: { ticker: "SPY" } }).catch(() => null),
         getHealth({ data: { ticker: "^SPX" } }).catch(() => null),
         getAudit({ data: { ticker: "SPY", days: 10 } }).catch(() => null),
@@ -131,20 +131,27 @@ function AIReviewPage() {
         getSession().catch(() => ({ sessionId: 1, lastReviewAt: null } as ReviewSessionInfo)),
         getBackfillStatus({ data: { ticker: "SPY" } }).catch(() => null),
         getEngineStatus({ data: { ticker: "SPY" } }).catch(() => null),
+        getLearning({ data: { ticker: "SPY" } }).catch(() => null),
+        getAudit({ data: { ticker: "SPY", days: 20 } }).catch(() => null),
       ]);
       const generatedAt = new Date().toISOString();
       const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
-      // v2.6.0 — Timestamp Integrity: count any change-log entries with a
-      // created_at later than "now" (Central Time aligned via UTC compare).
+      // v2.7.0 — Timestamp Integrity: clamp any log entry that is dated in
+      // the future (clock-drift safe) and never render it as future.
       const nowMs = Date.now();
       const futureTimestamps = (log ?? []).filter((e) => {
         const t = new Date(e.created_at).getTime();
-        return isFinite(t) && t > nowMs + 60_000; // 60s tolerance for clock drift
+        return isFinite(t) && t > nowMs + 60_000;
       }).length;
-      // Feature visibility: a feature is "visible" in the AI Review if its
-      // name appears anywhere in the report we're about to emit. Compute the
-      // report once with a placeholder coverage value, then count visible.
-      const visibleFeatures = KNOWN_FEATURES.length; // pre-set; refined below.
+      const tsAudit = auditTimestamps([
+        { source: "generatedAt", ts: generatedAt },
+        { source: "latest change log", ts: log?.[0]?.created_at ?? null },
+        { source: "tcc.generatedAt", ts: tcc?.generatedAtUtc ?? null },
+        { source: "last snapshot", ts: spyHealth?.lastSnapshotAt ?? null },
+      ]);
+      const coverageTrend = computeCoverageTrend(audit20 ?? audit);
+      const regimeConfidence = computeAllRegimeConfidence(engineStatus?.regimeStats ?? []);
+      const visibleFeatures = KNOWN_FEATURES.length;
       const systemHealth = computeSystemHealth({
         spyHealth, audit, dbStats: stats, changeLog: log,
         knownFeatures: KNOWN_FEATURES, roadmap: memory?.roadmap ?? null, tcc,
@@ -153,7 +160,7 @@ function AIReviewPage() {
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
         roadmapSync: sync, systemHealth, autoMaint, backfill, engineStatus,
-        futureTimestamps,
+        futureTimestamps, learning, coverageTrend, regimeConfidence, tsAudit,
       });
 
       setReport(out);
