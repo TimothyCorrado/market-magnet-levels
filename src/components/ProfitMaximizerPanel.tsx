@@ -558,24 +558,30 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
         )}
       </div>
 
-      {noAffordable && (
+      {(noAffordable || noValid) && (
         <div className="mb-3 rounded-md border border-bear/50 bg-bear/10 p-2 text-[11px] text-bear">
           <div className="font-semibold">
-            No realistic SPX {labelSide} fits {dollars(effectiveBudget)}.
+            {positiveRoiCount === 0
+              ? "No positive-ROI contract found for this budget and target."
+              : noValid
+                ? `No realistic SPX ${labelSide} passes quality + ROI filters.`
+                : `No realistic SPX ${labelSide} fits ${dollars(effectiveBudget)}.`}
           </div>
           <div className="mt-1 font-mono text-[10px]">
-            Scanned {scannedCount} · Rejected {rejectedCount} (lottery / out-of-band) · Valid+Affordable 0 ·{" "}
+            Scanned {scannedCount} · Rejected {rejectedCount} · Positive ROI {positiveRoiCount} · Affordable +ROI {affordablePositiveRoi} ·{" "}
             Cheapest{" "}
             {cheapestAll
               ? `SPX ${cheapestAll.pick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} = ${dollars(minAsk * 100)}`
               : "n/a"}
           </div>
-          <div className="mt-1">Try a larger budget, SPY, or XSP. Lottery-ticket strikes are excluded by design.</div>
+          <div className="mt-1">
+            No realistic SPX contract fits this budget. Try XSP/SPY or increase budget. Far-OTM lottery strikes and negative-ROI picks are excluded by design.
+          </div>
         </div>
       )}
 
       {/* RECOMMENDED TRADE */}
-      {!noAffordable && recommended && (
+      {!noAffordable && !noValid && recommended && (
         <div className="mb-3 rounded-md border border-border bg-background/60 p-3">
           <div className="mb-1 flex items-center justify-between">
             <div className={`font-mono text-base font-bold ${sideTone}`}>
@@ -606,7 +612,7 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
       )}
 
       {/* THREE DISTINCT PICKS */}
-      {!noAffordable && (
+      {!noAffordable && !noValid && (
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
           {renderPick("Best ROI", bestRoi, sideTone)}
           {renderPick("Best Balanced", distinctBalanced, "text-foreground")}
@@ -614,36 +620,42 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
         </div>
       )}
 
-      {/* TAKE-PROFIT LIMITS */}
-      {!noAffordable && (
-        <div className="rounded-md border border-border bg-background/40 p-2">
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Sell-Limit Ladder (option price)
-          </div>
-          <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
-            {[
-              { label: "TP1", px: tp1Px },
-              { label: "TP2", px: tp2Px },
-              { label: "TP3", px: tp3Px },
-            ].map((lvl) => {
-              const roiPct = entryPx > 0 ? ((lvl.px - entryPx) / entryPx) * 100 : 0;
-              const dollarsAt = contracts * (lvl.px - entryPx) * 100;
-              return (
-                <div key={lvl.label} className="rounded border border-border bg-background/60 p-2">
-                  <div className="text-[10px] uppercase text-muted-foreground">{lvl.label}</div>
-                  <div className="text-sm font-bold">${fmt(lvl.px)}</div>
-                  <div className="text-[10px] text-muted-foreground">
-                    {pct(roiPct)} · {dollars(dollarsAt)}
+      {/* TAKE-PROFIT LIMITS — only when projected gain is positive */}
+      {!noAffordable && !noValid && (
+        projectedGain > 0 ? (
+          <div className="rounded-md border border-border bg-background/40 p-2">
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Sell-Limit Ladder (option price)
+            </div>
+            <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
+              {[
+                { label: "TP1", px: tp1Px },
+                { label: "TP2", px: tp2Px },
+                { label: "TP3", px: tp3Px },
+              ].map((lvl) => {
+                const roiPct = entryPx > 0 ? ((lvl.px - entryPx) / entryPx) * 100 : 0;
+                const dollarsAt = contracts * (lvl.px - entryPx) * 100;
+                return (
+                  <div key={lvl.label} className="rounded border border-border bg-background/60 p-2">
+                    <div className="text-[10px] uppercase text-muted-foreground">{lvl.label}</div>
+                    <div className="text-sm font-bold">${fmt(lvl.px)}</div>
+                    <div className="text-[10px] text-muted-foreground">
+                      {pct(roiPct)} · {dollars(dollarsAt)}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            <div className="mt-1 text-[11px] text-muted-foreground">
+              Entry ${fmt(entryPx)} → Target ${fmt(targetPx)}.
+              {" "}Suggested sell limit <span className="font-mono font-bold">${fmt(sellLimitPx)}</span>; scale out at TP1/TP2 to lock risk.
+            </div>
           </div>
-          <div className="mt-1 text-[11px] text-muted-foreground">
-            Entry ${fmt(entryPx)} → Target ${fmt(targetPx)}.
-            {" "}Suggested sell limit <span className="font-mono font-bold">${fmt(sellLimitPx)}</span>; scale out at TP1/TP2 to lock risk.
+        ) : (
+          <div className="rounded-md border border-bear/40 bg-bear/5 p-2 text-[11px] text-bear">
+            Target does not produce profit for this contract — TP ladder hidden.
           </div>
-        </div>
+        )
       )}
     </div>
   );
