@@ -116,24 +116,46 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
     let rows = await queryByFingerprint(data.fingerprint);
     let usedFingerprint = data.fingerprint;
     let isFallback = false;
-    if (rows.length < data.fallbackMinMatches) {
-      // Fallback: coarser match using the first three components (Grade_Bias_Regime).
-      const coarse = data.fingerprint.split("_").slice(0, 3).join("_");
+
+    const COLS =
+      "setup_fingerprint, bias, call_success, put_success, move_pct, favorable_excursion_pct, adverse_excursion_pct, target_hit_gamma_wall, target_hit_magnet, target_hit_call_wall, target_hit_put_wall, minutes_to_gamma_wall, minutes_to_magnet, minutes_to_call_wall, minutes_to_put_wall";
+    const parts = data.fingerprint.split("_");
+
+    // Near match: Grade_Bias_Regime prefix (any position / spx).
+    if (rows.length < data.fallbackMinMatches && parts.length >= 3) {
+      const coarse = parts.slice(0, 3).join("_");
       if (coarse && coarse !== data.fingerprint) {
         const { data: prefixRows } = await supabaseAdmin
           .from("setup_outcomes" as any)
-          .select(
-            "setup_fingerprint, bias, call_success, put_success, move_pct, favorable_excursion_pct, adverse_excursion_pct, target_hit_gamma_wall, target_hit_magnet, target_hit_call_wall, target_hit_put_wall, minutes_to_gamma_wall, minutes_to_magnet, minutes_to_call_wall, minutes_to_put_wall",
-          )
+          .select(COLS)
           .eq("ticker", data.ticker)
           .like("setup_fingerprint", `${coarse}_%`)
           .limit(1000);
         const fallback = (prefixRows ?? []) as any[];
         if (fallback.length > rows.length) {
           rows = fallback;
-          usedFingerprint = `${coarse}_*`;
+          usedFingerprint = `${coarse}_* (near)`;
           isFallback = true;
         }
+      }
+    }
+
+    // Broad match: Bias + Regime only — much larger sample.
+    if (rows.length < data.fallbackMinMatches && parts.length >= 3) {
+      const bias = parts[1];
+      const regime = parts[2];
+      const { data: br } = await supabaseAdmin
+        .from("setup_outcomes" as any)
+        .select(COLS)
+        .eq("ticker", data.ticker)
+        .eq("bias", bias)
+        .like("setup_fingerprint", `%_${regime}_%`)
+        .limit(1000);
+      const broad = (br ?? []) as any[];
+      if (broad.length > rows.length) {
+        rows = broad;
+        usedFingerprint = `*_${bias}_${regime}_* (broad)`;
+        isFallback = true;
       }
     }
 
