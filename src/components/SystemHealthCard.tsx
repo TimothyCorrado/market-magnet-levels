@@ -72,6 +72,11 @@ export function SystemHealthCard({ knownFeatures }: { knownFeatures: KnownFeatur
       getMemory().catch(() => null),
       getLog().catch(() => [] as any[]),
     ]);
+    const nowMs = Date.now();
+    const futureTimestamps = (changeLog ?? []).filter((e: any) => {
+      const t = new Date(e.created_at).getTime();
+      return isFinite(t) && t > nowMs + 60_000;
+    }).length;
     const h = computeSystemHealth({
       spyHealth,
       audit,
@@ -80,6 +85,8 @@ export function SystemHealthCard({ knownFeatures }: { knownFeatures: KnownFeatur
       knownFeatures,
       roadmap: memory?.roadmap ?? null,
       tcc,
+      visibleFeatures: knownFeatures.length,
+      futureTimestamps,
     });
     setHealth(h);
     setLoadedAt(new Date().toISOString());
