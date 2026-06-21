@@ -31,12 +31,19 @@ export type ChangeCategory = (typeof CHANGE_CATEGORIES)[number];
 export type ChangeLogEntry = {
   id: string;
   entry_date: string;
+  created_at: string; // ISO timestamp — precise chronological ordering
   feature: string;
   description: string;
   status: string;
   category: ChangeCategory | string;
   version: string | null;
   author: string;
+  source_prompt: string | null;
+};
+
+export type ReviewSessionInfo = {
+  sessionId: number; // next review session number (1-indexed)
+  lastReviewAt: string | null; // ISO; null = first review
 };
 
 const DEFAULT_MEMORY: ProjectMemory = {
@@ -89,19 +96,22 @@ export const fetchChangeLog = createServerFn({ method: "GET" }).handler(
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data } = await supabaseAdmin
       .from("change_log" as any)
-      .select("id, entry_date, feature, description, status, category, version, author")
-      .order("entry_date", { ascending: false })
+      .select(
+        "id, entry_date, created_at, feature, description, status, category, version, author, source_prompt",
+      )
       .order("created_at", { ascending: false })
-      .limit(100);
+      .limit(200);
     return ((data ?? []) as any[]).map((r) => ({
       id: r.id,
       entry_date: r.entry_date,
+      created_at: r.created_at,
       feature: r.feature,
       description: r.description,
       status: r.status,
       category: r.category ?? "New Feature",
       version: r.version ?? null,
       author: r.author ?? "System",
+      source_prompt: r.source_prompt ?? null,
     }));
   },
 );
@@ -126,6 +136,7 @@ export const addChangeLogEntry = createServerFn({ method: "POST" })
       category?: string;
       version?: string;
       author?: string;
+      source_prompt?: string;
     }) => d,
   )
   .handler(async ({ data }) => {
@@ -139,6 +150,7 @@ export const addChangeLogEntry = createServerFn({ method: "POST" })
         category: data.category ?? "New Feature",
         version: data.version ?? null,
         author: data.author ?? "User",
+        source_prompt: data.source_prompt ?? null,
       });
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -146,7 +158,8 @@ export const addChangeLogEntry = createServerFn({ method: "POST" })
 
 /**
  * Backfills change_log with any KNOWN_FEATURES rows that are missing.
- * Compared case-insensitively on `feature`. Returns the inserted rows.
+ * Compared case-insensitively on `feature`. When `entry_at` is provided it is
+ * persisted as `created_at` so timeline ordering reflects ship order.
  */
 export const backfillChangeLog = createServerFn({ method: "POST" })
   .inputValidator(
@@ -157,6 +170,7 @@ export const backfillChangeLog = createServerFn({ method: "POST" })
         category: string;
         version?: string;
         entry_date?: string;
+        entry_at?: string; // ISO; persisted as created_at
         status?: string;
       }>;
     }) => d,
@@ -181,8 +195,56 @@ export const backfillChangeLog = createServerFn({ method: "POST" })
       status: f.status ?? "shipped",
       author: "System",
       ...(f.entry_date ? { entry_date: f.entry_date } : {}),
+      ...(f.entry_at ? { created_at: f.entry_at } : {}),
     }));
     const { error } = await supabaseAdmin.from("change_log" as any).insert(rows);
     if (error) throw new Error(error.message);
     return { inserted: rows.length, features: rows.map((r) => r.feature) };
   });
+
+/**
+ * Read the current review session state from project_memory.
+ * The "next" session id is `count + 1` so the UI can preview it before recording.
+ */
+export const fetchReviewSession = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ReviewSessionInfo> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin
+      .from("project_memory" as any)
+      .select("value")
+      .eq("key", "review_sessions")
+      .maybeSingle();
+    const v = (data as any)?.value ?? {};
+    const count = typeof v.count === "number" ? v.count : 0;
+    return {
+      sessionId: count + 1,
+      lastReviewAt: v.last_review_at ?? null,
+    };
+  },
+);
+
+/**
+ * Increment the review-session counter and stamp last_review_at. Called when the
+ * user generates a fresh AI Review Package so future reviews can scope to
+ * "features added since last review".
+ */
+export const recordReviewSession = createServerFn({ method: "POST" }).handler(
+  async (): Promise<ReviewSessionInfo> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existing } = await supabaseAdmin
+      .from("project_memory" as any)
+      .select("value")
+      .eq("key", "review_sessions")
+      .maybeSingle();
+    const prev = (existing as any)?.value ?? {};
+    const prevCount = typeof prev.count === "number" ? prev.count : 0;
+    const nextCount = prevCount + 1;
+    const now = new Date().toISOString();
+    const value = { count: nextCount, last_review_at: now };
+    const { error } = await supabaseAdmin
+      .from("project_memory" as any)
+      .upsert({ key: "review_sessions", value, updated_at: now });
+    if (error) throw new Error(error.message);
+    return { sessionId: nextCount, lastReviewAt: now };
+  },
+);
