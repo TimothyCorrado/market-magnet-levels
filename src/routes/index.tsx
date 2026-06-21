@@ -21,6 +21,10 @@ import {
   DataQualityWarning,
   ViewModeToggle,
 } from "@/components/SimpleExtras";
+import { SystemHealthCard } from "@/components/SystemHealthCard";
+import { useAutoMaintenance } from "@/lib/auto-maintenance";
+import { KNOWN_FEATURES } from "@/lib/known-features";
+
 import { toast } from "sonner";
 import {
   Dialog,
