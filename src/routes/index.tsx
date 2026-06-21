@@ -672,6 +672,34 @@ function computeTradeCommandCenter(
     }
   }
 
+  // Fingerprint for historical match lookup
+  const bestGradeStr = (liveGrades && liveGrades.callScore >= liveGrades.putScore
+    ? liveGrades.callGrade
+    : liveGrades?.putGrade) as "A" | "B" | "C" | "D" | undefined;
+  const positionVsGamma = positionVs(price, levels.gammaWall?.strike ?? null);
+  const spxStrength: "None" | "Moderate" | "Strong" | null =
+    !spxConfirm
+      ? "None"
+      : spxConfirm.topMarks?.length && (callWall || putWall)
+        ? (() => {
+            const refs = [callWall, putWall].filter((x): x is number => x != null);
+            const max = Math.max(
+              ...refs.map((s) => {
+                const c = spxConfirm.confirm(s);
+                return c.strength === "Strong" ? 3 : c.strength === "Moderate" ? 2 : 1;
+              }),
+            );
+            return max >= 3 ? "Strong" : max >= 2 ? "Moderate" : "None";
+          })()
+        : "None";
+  const fingerprint = buildSetupFingerprint({
+    grade: bestGradeStr ?? null,
+    bias,
+    regime: regime?.type ?? null,
+    positionVsGamma,
+    spxConfirmStrength: spxStrength,
+  });
+
   return {
     bias, biasScore, directional, tradeQuality, confidence,
     regime: regime?.type ?? "Unknown",
@@ -679,6 +707,8 @@ function computeTradeCommandCenter(
     primarySupport, primaryResistance, institutionalCluster,
     bestCall, bestPut, spxCall, spxPut,
     fiftyPct: { verdict, reason, pickSide },
+    fingerprint,
+    history,
   };
 }
 
@@ -699,9 +729,25 @@ function TradeCommandCenter({
   spxConfirm: SpxConfirmation | null;
   liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null;
 }) {
-  const tcc = useMemo(
-    () => computeTradeCommandCenter(data, levels, livePrice, regime, spxConfirm, liveGrades),
+  // Compute the fingerprint first (cheap & pure) so we can fetch matching history.
+  const preview = useMemo(
+    () => computeTradeCommandCenter(data, levels, livePrice, regime, spxConfirm, liveGrades, null),
     [data, levels, livePrice, regime, spxConfirm, liveGrades],
+  );
+
+  const fetchHistory = useServerFn(fetchHistoricalMatches);
+  const historyQ = useQuery<HistoricalSetupMatches>({
+    queryKey: ["historical-setup", data.ticker, preview.fingerprint],
+    queryFn: () => fetchHistory({ data: { fingerprint: preview.fingerprint, ticker: data.ticker } }),
+    enabled: !!preview.fingerprint,
+    staleTime: 5 * 60_000,
+  });
+  const history = historyQ.data ?? null;
+
+  // Final TCC including history (re-runs once history loads).
+  const tcc = useMemo(
+    () => computeTradeCommandCenter(data, levels, livePrice, regime, spxConfirm, liveGrades, history),
+    [data, levels, livePrice, regime, spxConfirm, liveGrades, history],
   );
 
   // Expose to window for AI Review aggregation.
