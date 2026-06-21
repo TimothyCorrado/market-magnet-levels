@@ -80,6 +80,15 @@ type ScoredRow = StrikeRow & {
 };
 
 type MagnetQuality = "High" | "Medium" | "Low" | "None";
+export type MagnetIntegrity = {
+  rawMagnet: number | null;
+  validatedMagnet: number | null;
+  distancePct: number | null;
+  pass: boolean;
+  failReasons: string[];
+  correctionApplied: "none" | "nearest-strike" | "gamma-wall";
+  flag: string | null;
+};
 type Levels = {
   callWall: ScoredRow | null;
   putWall: ScoredRow | null;
@@ -92,6 +101,8 @@ type Levels = {
   magnetDistPct: number | null;
   /** True when low-quality magnet was overridden by a nearer Gamma Wall. */
   magnetOverriddenByGamma: boolean;
+  /** Magnet integrity diagnostics — raw vs validated, pass/fail, correction. */
+  magnetIntegrity: MagnetIntegrity;
   supports: ScoredRow[]; // top 5
   resistances: ScoredRow[]; // top 5
   visible: ScoredRow[]; // top 15 nearest
