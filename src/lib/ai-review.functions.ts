@@ -118,7 +118,16 @@ export const updateProjectMemory = createServerFn({ method: "POST" })
   });
 
 export const addChangeLogEntry = createServerFn({ method: "POST" })
-  .inputValidator((d: { feature: string; description: string; status?: string }) => d)
+  .inputValidator(
+    (d: {
+      feature: string;
+      description: string;
+      status?: string;
+      category?: string;
+      version?: string;
+      author?: string;
+    }) => d,
+  )
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { error } = await supabaseAdmin
@@ -127,7 +136,53 @@ export const addChangeLogEntry = createServerFn({ method: "POST" })
         feature: data.feature,
         description: data.description,
         status: data.status ?? "shipped",
+        category: data.category ?? "New Feature",
+        version: data.version ?? null,
+        author: data.author ?? "User",
       });
     if (error) throw new Error(error.message);
     return { ok: true };
+  });
+
+/**
+ * Backfills change_log with any KNOWN_FEATURES rows that are missing.
+ * Compared case-insensitively on `feature`. Returns the inserted rows.
+ */
+export const backfillChangeLog = createServerFn({ method: "POST" })
+  .inputValidator(
+    (d: {
+      features: Array<{
+        feature: string;
+        description: string;
+        category: string;
+        version?: string;
+        entry_date?: string;
+        status?: string;
+      }>;
+    }) => d,
+  )
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existing } = await supabaseAdmin
+      .from("change_log" as any)
+      .select("feature");
+    const have = new Set(
+      ((existing ?? []) as any[]).map((r) => String(r.feature).trim().toLowerCase()),
+    );
+    const missing = data.features.filter(
+      (f) => !have.has(f.feature.trim().toLowerCase()),
+    );
+    if (!missing.length) return { inserted: 0, features: [] as string[] };
+    const rows = missing.map((f) => ({
+      feature: f.feature,
+      description: f.description,
+      category: f.category,
+      version: f.version ?? null,
+      status: f.status ?? "shipped",
+      author: "System",
+      ...(f.entry_date ? { entry_date: f.entry_date } : {}),
+    }));
+    const { error } = await supabaseAdmin.from("change_log" as any).insert(rows);
+    if (error) throw new Error(error.message);
+    return { inserted: rows.length, features: rows.map((r) => r.feature) };
   });
