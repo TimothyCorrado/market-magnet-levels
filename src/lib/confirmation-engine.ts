@@ -73,6 +73,8 @@ function unavailable(error?: string | null): Confirmation {
     overnightPoints: null,
     distances: [],
     lastUpdate: null,
+    ageSeconds: null,
+    reliability: "Unknown",
     errorReason: error ?? null,
   };
 }
