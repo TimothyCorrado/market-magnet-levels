@@ -15,6 +15,7 @@ import { useFuturesQuote } from "@/lib/useFuturesQuote";
 import { computeFuturesConfirmation, shiftGrade, adjustBias, type Confirmation } from "@/lib/confirmation-engine";
 import { buildStandardContributors, computeWallAgreement, type WallAgreementResult } from "@/lib/wall-agreement";
 import { computeSignalAttribution, type SignalAttribution } from "@/lib/signal-attribution";
+import { computeDirectionalPull, type DirectionalPull } from "@/lib/directional-pull";
 import {
   MarketSummaryCard,
   WhyThisPlanCard,
