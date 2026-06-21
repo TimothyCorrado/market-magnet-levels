@@ -28,18 +28,20 @@ function topPicks(arr: { strike: number }[] | undefined, n: number): number[] {
 }
 
 /**
- * Self-healing snapshot: if we're inside the trading window and the last
+ * Self-healing snapshot v2: if we're inside the trading window and the last
  * snapshot is older than `staleMinutes`, capture a fresh snapshot now to
- * fill the missing block. Returns whether a recovery occurred.
+ * fill the missing block. v2.7.0 adds an "aggressive" mode the dashboard
+ * triggers when coverage falls below 50% (4-min staleness floor).
  */
 export const attemptSnapshotRecovery = createServerFn({ method: "POST" })
-  .inputValidator((d: { ticker?: string; staleMinutes?: number } = {}) => d)
+  .inputValidator((d: { ticker?: string; staleMinutes?: number; mode?: "standard" | "aggressive" } = {}) => d)
   .handler(async ({ data }) => {
     const ticker = (data.ticker ?? "SPY").toUpperCase();
-    const staleMin = data.staleMinutes ?? 8;
+    const mode = data.mode ?? "standard";
+    const staleMin = data.staleMinutes ?? (mode === "aggressive" ? 4 : 8);
     const now = new Date();
     if (!withinWindow(now)) {
-      return { attempted: false, recovered: false, reason: "outside-window" as const };
+      return { attempted: false, recovered: false, mode, reason: "outside-window" as const };
     }
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: last } = await supabaseAdmin
@@ -53,7 +55,7 @@ export const attemptSnapshotRecovery = createServerFn({ method: "POST" })
       ? (now.getTime() - new Date(lastTs).getTime()) / 60000
       : Infinity;
     if (ageMin < staleMin) {
-      return { attempted: false, recovered: false, reason: "fresh" as const, ageMinutes: Math.round(ageMin) };
+      return { attempted: false, recovered: false, mode, reason: "fresh" as const, ageMinutes: Math.round(ageMin) };
     }
     try {
       const opts = await fetchOptions({ data: { ticker } });
@@ -76,6 +78,7 @@ export const attemptSnapshotRecovery = createServerFn({ method: "POST" })
       return {
         attempted: true,
         recovered: true,
+        mode,
         reason: "ok" as const,
         bucket_ts: (saved as { bucket_ts: string }).bucket_ts,
         ageMinutes: isFinite(ageMin) ? Math.round(ageMin) : null,
@@ -84,6 +87,7 @@ export const attemptSnapshotRecovery = createServerFn({ method: "POST" })
       return {
         attempted: true,
         recovered: false,
+        mode,
         reason: "fetch-failed" as const,
         error: e?.message ?? String(e),
       };
