@@ -92,6 +92,7 @@ function AIReviewPage() {
   const runSyncRoadmap = useServerFn(syncRoadmap);
   const getBackfillStatus = useServerFn(fetchBackfillStatus);
   const runBackfill = useServerFn(runHistoricalBackfill);
+  const getEngineStatus = useServerFn(fetchHistoricalEngineStatus);
 
   // Self-healing: silently backfill missing change-log entries and sync the
   // roadmap on every mount so the user never needs to click "Rescan" or
