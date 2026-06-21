@@ -355,25 +355,17 @@ function RecentChangesCard() {
   async function load() {
     try {
       const log = await getLog();
-      setEntries(log.slice(0, 15));
+      // Already sorted newest first by the server (entry_date desc, created_at desc).
+      setEntries(log.slice(0, 25));
     } catch {
       setEntries([]);
     }
   }
 
-  function categorize(e: ChangeLogEntry): string {
-    const f = `${e.feature} ${e.description}`.toLowerCase();
-    if (/(fix|bug|patch)/.test(f)) return "🐛 Fix";
-    if (/(calc|formula|ranking|score|grade|wall)/.test(f)) return "🧮 Calculation";
-    if (/(data|yahoo|provider|source|api|oi|proxy)/.test(f)) return "🔌 Data Source";
-    if (/(new|add|introduce|launch)/.test(f)) return "✨ New Feature";
-    return "🔧 Update";
-  }
-
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="text-base">Recent Changes Since Last Review</CardTitle>
+        <CardTitle className="text-base">Recent Changes — Authoritative History</CardTitle>
         <Button variant="outline" size="sm" onClick={load}>
           {entries === null ? "Load" : "Refresh"}
         </Button>
@@ -381,24 +373,48 @@ function RecentChangesCard() {
       <CardContent>
         {entries === null ? (
           <p className="text-xs text-muted-foreground">
-            Click Load to fetch the latest change-log entries. Helps ChatGPT focus on what's changed.
+            Click Load to fetch the change-log entries (newest first). Categories, versions, and
+            authors come straight from the change_log table.
           </p>
         ) : entries.length === 0 ? (
           <p className="text-xs text-muted-foreground">No change-log entries yet.</p>
         ) : (
-          <ul className="space-y-1.5 text-xs">
-            {entries.map((e) => (
-              <li key={e.id ?? `${e.entry_date}-${e.feature}`} className="flex flex-wrap items-baseline gap-2">
-                <span className="font-mono text-[10px] text-muted-foreground">{e.entry_date}</span>
-                <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
-                  {categorize(e)}
-                </span>
-                <span className="font-medium">{e.feature}</span>
-                <span className="text-muted-foreground">— {e.description}</span>
-                <span className="text-[10px] text-muted-foreground">({e.status})</span>
-              </li>
-            ))}
-          </ul>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="py-1 pr-2">Date</th>
+                  <th className="py-1 pr-2">Category</th>
+                  <th className="py-1 pr-2">Feature</th>
+                  <th className="py-1 pr-2">Version</th>
+                  <th className="py-1 pr-2">Description</th>
+                  <th className="py-1 pr-2">Status</th>
+                  <th className="py-1 pr-2">Author</th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((e) => (
+                  <tr key={e.id} className="border-t border-border/60 align-top">
+                    <td className="py-1 pr-2 font-mono text-[10px] text-muted-foreground">
+                      {e.entry_date}
+                    </td>
+                    <td className="py-1 pr-2">
+                      <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
+                        {CATEGORY_BADGE[e.category] ?? "🔧"} {e.category}
+                      </span>
+                    </td>
+                    <td className="py-1 pr-2 font-medium">{e.feature}</td>
+                    <td className="py-1 pr-2 font-mono text-[10px] text-muted-foreground">
+                      {e.version ?? "—"}
+                    </td>
+                    <td className="py-1 pr-2 text-muted-foreground">{e.description}</td>
+                    <td className="py-1 pr-2 text-[10px]">{e.status}</td>
+                    <td className="py-1 pr-2 text-[10px] text-muted-foreground">{e.author}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </CardContent>
     </Card>
