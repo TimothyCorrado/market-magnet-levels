@@ -1517,6 +1517,7 @@ function Dashboard() {
               regime={liveRegime}
               spxConfirm={spxConfirm}
               liveGrades={liveGrades}
+              strikeRange={range}
             />
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
