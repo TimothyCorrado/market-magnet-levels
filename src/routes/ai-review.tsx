@@ -308,6 +308,79 @@ function AIReviewPage() {
   );
 }
 
+function HistoricalBackfillCard({
+  runBackfill,
+  getBackfillStatus,
+}: {
+  runBackfill: (a: { data: { tradingDays?: number; ticker?: string } }) => Promise<any>;
+  getBackfillStatus: (a: { data: { ticker?: string } }) => Promise<BackfillStatus>;
+}) {
+  const [status, setStatus] = useState<BackfillStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [days, setDays] = useState(30);
+
+  useEffect(() => {
+    getBackfillStatus({ data: { ticker: "SPY" } }).then(setStatus).catch(() => {});
+  }, [getBackfillStatus]);
+
+  async function run(n: number) {
+    setBusy(true);
+    try {
+      const r = await runBackfill({ data: { tradingDays: n, ticker: "SPY" } });
+      toast.success(`Backfill complete: +${r.inserted} new (${r.skipped} already existed) of ${r.processed} days`);
+      const next = await getBackfillStatus({ data: { ticker: "SPY" } });
+      setStatus(next);
+    } catch (e: any) {
+      toast.error(e?.message ?? "Backfill failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Historical Backfill Engine</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">
+          Reconstructs the last N trading days from public OHLC. Walls are
+          approximated (Yahoo does not publish historical OI), but bias,
+          regime, grade, fingerprint, and outcome targets are computed
+          deterministically and seed the Historical Match engine immediately.
+        </p>
+        {status && (
+          <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-muted/40 p-3 text-xs sm:grid-cols-3">
+            <div><span className="text-muted-foreground">Outcomes: </span><span className="font-mono">{status.totalOutcomes}</span> <span className="text-muted-foreground">({status.liveOutcomes} live · {status.backfilledOutcomes} backfill)</span></div>
+            <div><span className="text-muted-foreground">Days: </span><span className="font-mono">{status.tradingDaysProcessed}</span></div>
+            <div><span className="text-muted-foreground">Unique fps: </span><span className="font-mono">{status.uniqueFingerprints}</span></div>
+            <div><span className="text-muted-foreground">30d cov: </span><span className="font-mono">{status.coverage30d}%</span></div>
+            <div><span className="text-muted-foreground">90d cov: </span><span className="font-mono">{status.coverage90d}%</span></div>
+            <div><span className="text-muted-foreground">Quality: </span><span className="font-mono">{status.dataQuality}</span></div>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            type="number"
+            min={5}
+            max={365}
+            value={days}
+            onChange={(e) => setDays(Math.max(5, Math.min(365, Number(e.target.value) || 30)))}
+            className="w-24"
+          />
+          <Button onClick={() => run(days)} disabled={busy}>
+            {busy ? "Running…" : `Run Backfill (${days}d)`}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => run(30)} disabled={busy}>30d</Button>
+          <Button variant="outline" size="sm" onClick={() => run(90)} disabled={busy}>90d</Button>
+          <Button variant="outline" size="sm" onClick={() => run(180)} disabled={busy}>180d</Button>
+          <Button variant="outline" size="sm" onClick={() => run(365)} disabled={busy}>1y</Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 function MissingChangesCard() {
   const getLog = useServerFn(fetchChangeLog);
   const [missing, setMissing] = useState<KnownFeature[] | null>(null);
