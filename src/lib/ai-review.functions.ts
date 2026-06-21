@@ -89,15 +89,19 @@ export const fetchChangeLog = createServerFn({ method: "GET" }).handler(
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data } = await supabaseAdmin
       .from("change_log" as any)
-      .select("id, entry_date, feature, description, status")
+      .select("id, entry_date, feature, description, status, category, version, author")
       .order("entry_date", { ascending: false })
-      .limit(50);
+      .order("created_at", { ascending: false })
+      .limit(100);
     return ((data ?? []) as any[]).map((r) => ({
       id: r.id,
       entry_date: r.entry_date,
       feature: r.feature,
       description: r.description,
       status: r.status,
+      category: r.category ?? "New Feature",
+      version: r.version ?? null,
+      author: r.author ?? "System",
     }));
   },
 );
