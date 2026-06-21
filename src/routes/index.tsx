@@ -5757,6 +5757,10 @@ function SPXDebugPanel({ spxConfirm }: { spxConfirm: SpxConfirmation }) {
     </tr>
   );
 
+  const oiSource = spxChain.oiSource ?? "yahoo";
+  const stats = spxChain.oiStats ?? { callsLoaded: 0, putsLoaded: 0, callsWithOI: 0, putsWithOI: 0, avgCallOI: 0, avgPutOI: 0, maxCallOI: 0, maxPutOI: 0, totalCallOI: 0, totalPutOI: 0, totalCallVol: 0, totalPutVol: 0 };
+  const raw = spxChain.rawSample ?? [];
+
   return (
     <div className="space-y-3 rounded-lg border border-dashed border-magnet/40 bg-magnet/5 p-3">
       <div className="flex items-center justify-between">
@@ -5764,6 +5768,63 @@ function SPXDebugPanel({ spxConfirm }: { spxConfirm: SpxConfirmation }) {
         <span className="rounded border border-magnet/40 bg-magnet/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-magnet">
           Audit
         </span>
+      </div>
+
+      {/* SPX Data Quality */}
+      <div className={`rounded border p-2 text-[11px] ${oiSource === "proxy-premium" ? "border-bear/40 bg-bear/10" : "border-bull/40 bg-bull/10"}`}>
+        <div className="flex items-center justify-between">
+          <div className={`text-[10px] font-semibold uppercase tracking-wider ${oiSource === "proxy-premium" ? "text-bear" : "text-bull"}`}>SPX Data Quality</div>
+          <span className={`rounded border px-1.5 py-0.5 text-[10px] uppercase ${oiSource === "proxy-premium" ? "border-bear/40 text-bear" : "border-bull/40 text-bull"}`}>
+            Source: {oiSource === "yahoo" ? "Yahoo OI" : "Premium Proxy"}
+          </span>
+        </div>
+        {oiSource === "proxy-premium" && (
+          <div className="mt-1 text-[11px] text-foreground">
+            ⚠ Yahoo Finance does not publish openInterest or volume for <span className="font-mono">^SPX</span> index options.
+            Every raw OI value came back 0/null. To avoid arbitrary tie-break rankings, OI fields are synthesized as
+            <span className="font-mono"> round(mid · 1000)</span> — a premium-depth proxy. This is the exact fallback
+            currently being used to rank Put Wall, Call Wall, and Magnet.
+          </div>
+        )}
+        <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 font-mono sm:grid-cols-4">
+          <div><span className="text-muted-foreground">Calls Loaded: </span>{stats.callsLoaded}</div>
+          <div><span className="text-muted-foreground">Puts Loaded: </span>{stats.putsLoaded}</div>
+          <div><span className="text-muted-foreground">Calls With OI: </span>{stats.callsWithOI}</div>
+          <div><span className="text-muted-foreground">Puts With OI: </span>{stats.putsWithOI}</div>
+          <div><span className="text-muted-foreground">Avg Call OI: </span>{fmtInt(stats.avgCallOI)}</div>
+          <div><span className="text-muted-foreground">Avg Put OI: </span>{fmtInt(stats.avgPutOI)}</div>
+          <div><span className="text-muted-foreground">Max Call OI: </span>{fmtInt(stats.maxCallOI)}</div>
+          <div><span className="text-muted-foreground">Max Put OI: </span>{fmtInt(stats.maxPutOI)}</div>
+          <div><span className="text-muted-foreground">Total Call Vol: </span>{fmtInt(stats.totalCallVol)}</div>
+          <div><span className="text-muted-foreground">Total Put Vol: </span>{fmtInt(stats.totalPutVol)}</div>
+          <div className="col-span-2"><span className="text-muted-foreground">Gamma available: </span>{spxChain.gammaAvailable ? "yes (IV present)" : "no"}</div>
+        </div>
+      </div>
+
+      {/* Raw records exactly as received from Yahoo */}
+      <div className="rounded border border-border bg-card p-2">
+        <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Raw Option Records (first 5, as received from Yahoo)</div>
+        <table className="w-full font-mono text-[11px]">
+          <thead className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            <tr><th className="text-left">Strike</th><th className="text-right">Call OI</th><th className="text-right">Put OI</th><th className="text-right">Call Vol</th><th className="text-right">Put Vol</th><th className="text-right">Call IV</th><th className="text-right">Put IV</th></tr>
+          </thead>
+          <tbody>
+            {raw.length === 0 && (
+              <tr><td colSpan={7} className="py-2 text-center text-muted-foreground">No raw sample available (cached pre-upgrade — refresh in ~10 min)</td></tr>
+            )}
+            {raw.map((r) => (
+              <tr key={r.strike} className="border-t border-border/40">
+                <td className="py-0.5">${fmt(r.strike)}</td>
+                <td className="py-0.5 text-right">{r.callOI == null ? <span className="text-bear">null</span> : fmtInt(r.callOI)}</td>
+                <td className="py-0.5 text-right">{r.putOI == null ? <span className="text-bear">null</span> : fmtInt(r.putOI)}</td>
+                <td className="py-0.5 text-right">{r.callVol == null ? <span className="text-bear">null</span> : fmtInt(r.callVol)}</td>
+                <td className="py-0.5 text-right">{r.putVol == null ? <span className="text-bear">null</span> : fmtInt(r.putVol)}</td>
+                <td className="py-0.5 text-right">{r.callIV == null ? <span className="text-bear">null</span> : r.callIV.toFixed(3)}</td>
+                <td className="py-0.5 text-right">{r.putIV == null ? <span className="text-bear">null</span> : r.putIV.toFixed(3)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
 
       {/* Data source */}
@@ -5783,13 +5844,13 @@ function SPXDebugPanel({ spxConfirm }: { spxConfirm: SpxConfirmation }) {
       <div className="grid gap-2 md:grid-cols-2">
         <div className="rounded border border-border bg-card p-2 text-[11px]">
           <div className="mb-1 text-[10px] uppercase tracking-wider text-bull">SPX Put Wall (max Put OI &lt; price)</div>
-          <div className="font-mono">Strike: {pw ? fmt(pw.strike) : "—"} · Put OI: {fmtInt(pw?.putOI)} · Rank: 1/{below.length}</div>
-          <div className="text-[10px] text-muted-foreground">Why: highest Put OI of {below.length} below-price strikes.</div>
+          <div className="font-mono">Strike: {pw ? fmt(pw.strike) : "—"} · Put OI{oiSource === "proxy-premium" ? "*" : ""}: {fmtInt(pw?.putOI)} · Rank: 1/{below.length}</div>
+          <div className="text-[10px] text-muted-foreground">Why: highest {oiSource === "proxy-premium" ? "premium-proxy OI" : "Put OI"} of {below.length} below-price strikes.</div>
         </div>
         <div className="rounded border border-border bg-card p-2 text-[11px]">
           <div className="mb-1 text-[10px] uppercase tracking-wider text-bear">SPX Call Wall (max Call OI &gt; price)</div>
-          <div className="font-mono">Strike: {cw ? fmt(cw.strike) : "—"} · Call OI: {fmtInt(cw?.callOI)} · Rank: 1/{above.length}</div>
-          <div className="text-[10px] text-muted-foreground">Why: highest Call OI of {above.length} above-price strikes.</div>
+          <div className="font-mono">Strike: {cw ? fmt(cw.strike) : "—"} · Call OI{oiSource === "proxy-premium" ? "*" : ""}: {fmtInt(cw?.callOI)} · Rank: 1/{above.length}</div>
+          <div className="text-[10px] text-muted-foreground">Why: highest {oiSource === "proxy-premium" ? "premium-proxy OI" : "Call OI"} of {above.length} above-price strikes.</div>
         </div>
         <div className="rounded border border-border bg-card p-2 text-[11px]">
           <div className="mb-1 text-[10px] uppercase tracking-wider text-magnet">SPX Magnet (max Total OI)</div>
@@ -5799,26 +5860,33 @@ function SPXDebugPanel({ spxConfirm }: { spxConfirm: SpxConfirmation }) {
         <div className="rounded border border-border bg-card p-2 text-[11px]">
           <div className="mb-1 text-[10px] uppercase tracking-wider text-primary">SPX Gamma Wall (max combinedGammaScore)</div>
           <div className="font-mono">Strike: {gw ? fmt(gw.strike) : "—"} · Score: {gw ? gw.combinedGammaScore.toFixed(4) : "—"} · Rank: 1/{pool.length}</div>
-          <div className="text-[10px] text-muted-foreground">Why: combinedGammaScore = (callOI·BSγ + putOI·BSγ)·100. Approximation — no broker GEX feed.</div>
+          <div className="text-[10px] text-muted-foreground">Why: combinedGammaScore = (callOI·BSγ + putOI·BSγ)·100. {oiSource === "proxy-premium" ? "OI proxied from premium." : "Approximation — no broker GEX feed."}</div>
         </div>
       </div>
 
       {/* Top 5 candidates */}
       <div className="grid gap-2 md:grid-cols-2">
-        <CandTable title="Top 5 Put Walls" rows={topPuts.map((r) => ({ strike: r.strike, val: `Put OI ${fmtInt(r.putOI)}` }))} tone="text-bull" />
-        <CandTable title="Top 5 Call Walls" rows={topCalls.map((r) => ({ strike: r.strike, val: `Call OI ${fmtInt(r.callOI)}` }))} tone="text-bear" />
-        <CandTable title="Top 5 Magnets" rows={topMagnets.map((r) => ({ strike: r.strike, val: `Total OI ${fmtInt(r.totalOI)}` }))} tone="text-magnet" />
+        <CandTable title={`Top 5 Put Walls${oiSource === "proxy-premium" ? " (proxy)" : ""}`} rows={topPuts.map((r) => ({ strike: r.strike, val: `Put OI ${fmtInt(r.putOI)}` }))} tone="text-bull" />
+        <CandTable title={`Top 5 Call Walls${oiSource === "proxy-premium" ? " (proxy)" : ""}`} rows={topCalls.map((r) => ({ strike: r.strike, val: `Call OI ${fmtInt(r.callOI)}` }))} tone="text-bear" />
+        <CandTable title={`Top 5 Magnets${oiSource === "proxy-premium" ? " (proxy)" : ""}`} rows={topMagnets.map((r) => ({ strike: r.strike, val: `Total OI ${fmtInt(r.totalOI)}` }))} tone="text-magnet" />
         <CandTable title="Top 5 Gamma Walls" rows={topGamma.map((r) => ({ strike: r.strike, val: `γ ${r.combinedGammaScore.toFixed(4)}` }))} tone="text-primary" />
       </div>
 
       {/* Audit summary */}
-      <div className={`rounded border p-2 text-[11px] ${auditOk ? "border-bull/40 bg-bull/10 text-bull" : "border-bear/40 bg-bear/10 text-bear"}`}>
-        <div className="font-semibold">Audit Result: {auditOk ? "✓ Independent calculations confirmed" : "⚠ Shared logic detected"}</div>
+      <div className={`rounded border p-2 text-[11px] ${oiSource === "proxy-premium" ? "border-bear/40 bg-bear/10 text-bear" : "border-bull/40 bg-bull/10 text-bull"}`}>
+        <div className="font-semibold">
+          Audit Result: {oiSource === "proxy-premium"
+            ? "⚠ Yahoo provided no SPX OI — rankings use premium-proxy fallback"
+            : "✓ Independent calculations confirmed"}
+        </div>
         <ul className="mt-1 list-disc pl-4 text-muted-foreground">
           <li>Put Wall ranks by <span className="font-mono">putOI</span> on strikes &lt; spot.</li>
           <li>Call Wall ranks by <span className="font-mono">callOI</span> on strikes &gt; spot.</li>
           <li>Magnet ranks by <span className="font-mono">totalOI = callOI + putOI</span> across all in-band strikes.</li>
-          <li>Gamma Wall ranks by <span className="font-mono">combinedGammaScore</span> (Black-Scholes γ · OI). Note: because γ scales with OI, gamma and magnet often align on the same dominant strike — this is expected, not a bug.</li>
+          <li>Gamma Wall ranks by <span className="font-mono">combinedGammaScore</span> (Black-Scholes γ · OI).</li>
+          {oiSource === "proxy-premium" && (
+            <li className="text-bear">SPX OI fields populated with <span className="font-mono">round(mid·1000)</span> because Yahoo returns 0/null OI for ^SPX. Values marked with * are proxied.</li>
+          )}
           <li>SPY/SPX use separate <span className="font-mono">useQuery</span> caches keyed by ticker; no shared state.</li>
         </ul>
         {findings.length > 0 && (

@@ -42,6 +42,31 @@ export type SessionInfo = {
   warning: string | null;
 };
 
+export type RawOptionSample = {
+  strike: number;
+  callOI: number | null;
+  putOI: number | null;
+  callVol: number | null;
+  putVol: number | null;
+  callIV: number | null;
+  putIV: number | null;
+};
+
+export type OIStats = {
+  callsLoaded: number;
+  putsLoaded: number;
+  callsWithOI: number;
+  putsWithOI: number;
+  avgCallOI: number;
+  avgPutOI: number;
+  maxCallOI: number;
+  maxPutOI: number;
+  totalCallOI: number;
+  totalPutOI: number;
+  totalCallVol: number;
+  totalPutVol: number;
+};
+
 export type OptionsData = {
   ticker: string;
   price: number;
@@ -57,6 +82,10 @@ export type OptionsData = {
   topSupports: { strike: number; oi: number }[];
   topResistances: { strike: number; oi: number }[];
   gammaAvailable: boolean;
+  /** "yahoo" = real OI reported by Yahoo; "proxy-premium" = Yahoo returned no OI for the entire chain (typical for ^SPX index options) so OI fields were synthesized as round(mid*1000) — a depth proxy — so OI-based ranking still produces meaningful walls. */
+  oiSource: "yahoo" | "proxy-premium";
+  oiStats: OIStats;
+  rawSample: RawOptionSample[];
   cached?: boolean;
   cachedAt?: string;
 };
@@ -246,6 +275,64 @@ function buildOptionsData(
     r.putGammaScore = r.putOI * r.putGamma * 100;
     r.putMid = mid(p);
   }
+  // ---- Raw OI stats (computed BEFORE any proxy synthesis) ----
+  const rawCallOIs = calls.map((c) => (typeof c?.openInterest === "number" ? c.openInterest : null));
+  const rawPutOIs = puts.map((p) => (typeof p?.openInterest === "number" ? p.openInterest : null));
+  const rawCallVols = calls.map((c) => (typeof c?.volume === "number" ? c.volume : null));
+  const rawPutVols = puts.map((p) => (typeof p?.volume === "number" ? p.volume : null));
+  const sumPos = (xs: (number | null)[]) => xs.reduce<number>((a, v) => a + (v && v > 0 ? v : 0), 0);
+  const countPos = (xs: (number | null)[]) => xs.reduce<number>((a, v) => a + (v && v > 0 ? 1 : 0), 0);
+  const maxPos = (xs: (number | null)[]) => xs.reduce<number>((a, v) => (v && v > a ? v : a), 0);
+  const callsWithOI = countPos(rawCallOIs);
+  const putsWithOI = countPos(rawPutOIs);
+  const totalCallOI = sumPos(rawCallOIs);
+  const totalPutOI = sumPos(rawPutOIs);
+  const oiStats: OIStats = {
+    callsLoaded: calls.length,
+    putsLoaded: puts.length,
+    callsWithOI,
+    putsWithOI,
+    avgCallOI: callsWithOI ? totalCallOI / callsWithOI : 0,
+    avgPutOI: putsWithOI ? totalPutOI / putsWithOI : 0,
+    maxCallOI: maxPos(rawCallOIs),
+    maxPutOI: maxPos(rawPutOIs),
+    totalCallOI,
+    totalPutOI,
+    totalCallVol: sumPos(rawCallVols),
+    totalPutVol: sumPos(rawPutVols),
+  };
+  const rawSample: RawOptionSample[] = [];
+  const maxSample = Math.min(5, Math.max(calls.length, puts.length));
+  for (let i = 0; i < maxSample; i++) {
+    const c = calls[i] ?? {};
+    const p = puts[i] ?? {};
+    rawSample.push({
+      strike: c.strike ?? p.strike ?? 0,
+      callOI: typeof c.openInterest === "number" ? c.openInterest : null,
+      putOI: typeof p.openInterest === "number" ? p.openInterest : null,
+      callVol: typeof c.volume === "number" ? c.volume : null,
+      putVol: typeof p.volume === "number" ? p.volume : null,
+      callIV: typeof c.impliedVolatility === "number" ? c.impliedVolatility : null,
+      putIV: typeof p.impliedVolatility === "number" ? p.impliedVolatility : null,
+    });
+  }
+
+  // ---- Detect missing-OI chain (typical for ^SPX index options on Yahoo) ----
+  // If Yahoo reported zero real OI across the entire chain, fall back to a
+  // premium-based depth proxy so OI-rank logic (Put/Call/Magnet walls) still
+  // surfaces a meaningful institutional strike instead of an arbitrary tie-break.
+  const oiSource: "yahoo" | "proxy-premium" =
+    totalCallOI === 0 && totalPutOI === 0 ? "proxy-premium" : "yahoo";
+  if (oiSource === "proxy-premium") {
+    for (const r of map.values()) {
+      // round(mid * 1000) — keeps integer-ish values comparable to real OI scales
+      r.callOI = Math.max(0, Math.round(r.callMid * 1000));
+      r.putOI = Math.max(0, Math.round(r.putMid * 1000));
+      r.callGammaScore = r.callOI * r.callGamma * 100;
+      r.putGammaScore = r.putOI * r.putGamma * 100;
+    }
+  }
+
   const strikes = Array.from(map.values())
     .map((r) => {
       r.totalOI = r.callOI + r.putOI;
@@ -284,6 +371,7 @@ function buildOptionsData(
     strikes,
     callWall, putWall, oiMagnet, gammaWall, gammaMagnet,
     topSupports, topResistances, gammaAvailable,
+    oiSource, oiStats, rawSample,
   };
 }
 
@@ -309,7 +397,15 @@ export const fetchOptions = createServerFn({ method: "GET" })
         extendedChangePct: null,
         warning: null,
       };
-      return { ...(d as OptionsData), price, session, cached: true, cachedAt: updatedAt };
+      const oiSource: "yahoo" | "proxy-premium" =
+        (d as any).oiSource === "proxy-premium" ? "proxy-premium" : "yahoo";
+      const oiStats: OIStats = (d as any).oiStats ?? {
+        callsLoaded: 0, putsLoaded: 0, callsWithOI: 0, putsWithOI: 0,
+        avgCallOI: 0, avgPutOI: 0, maxCallOI: 0, maxPutOI: 0,
+        totalCallOI: 0, totalPutOI: 0, totalCallVol: 0, totalPutVol: 0,
+      };
+      const rawSample: RawOptionSample[] = (d as any).rawSample ?? [];
+      return { ...(d as OptionsData), price, session, oiSource, oiStats, rawSample, cached: true, cachedAt: updatedAt };
     };
 
     // 1. Try fresh cache
