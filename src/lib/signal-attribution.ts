@@ -65,7 +65,7 @@ export type AttributionInputs = {
   callWall: number | null;
   putWall: number | null;
   magnet: number | null;
-  magnetQuality: "High" | "Medium" | "Low";
+  magnetQuality: "High" | "Medium" | "Low" | "None";
 };
 
 function confidenceCapFor(historyMatches: number | null): { cap: number | null; reason: string | null } {
