@@ -11,6 +11,8 @@ import { fetchSnapshotHealth, type SnapshotHealth } from "@/lib/snapshot-health.
 import { fetchRecentDaily, type DailyBar } from "@/lib/planner.functions";
 import { fetchHistoricalMatches, type HistoricalSetupMatches } from "@/lib/historical-setup.functions";
 import { buildSetupFingerprint, describeFingerprint, positionVs } from "@/lib/setup-fingerprint";
+import { useFuturesQuote } from "@/lib/useFuturesQuote";
+import { computeFuturesConfirmation, shiftGrade, adjustBias, type Confirmation } from "@/lib/confirmation-engine";
 import { toast } from "sonner";
 import {
   Dialog,
