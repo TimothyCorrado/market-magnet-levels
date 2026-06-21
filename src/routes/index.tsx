@@ -905,6 +905,14 @@ function TradeCommandCenter({
         </div>
       </div>
 
+      {/* SECTION A2 — FUTURES CONFIRMATION (ES) */}
+      <FuturesConfirmationPanel
+        conf={futuresConf}
+        loading={futuresQ.isFetching && !futuresQ.data}
+      />
+
+
+
       {/* SECTION B — BEST TRADE TODAY */}
       <div className="mb-4 grid gap-3 lg:grid-cols-2">
         {(["call", "put"] as const).map((side) => {
