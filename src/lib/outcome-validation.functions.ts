@@ -11,8 +11,8 @@ export type OutcomeAuditCheck = {
   id: string;
   date: string | null;
   field: "win" | "target_hit" | "regime" | "grade";
-  stored: string | number | null;
-  rederived: string | number | null;
+  stored: string | number | boolean | null;
+  rederived: string | number | boolean | null;
   pass: boolean;
 };
 
