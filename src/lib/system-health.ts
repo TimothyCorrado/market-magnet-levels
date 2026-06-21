@@ -53,7 +53,7 @@ export type SystemHealthInputs = {
   spyHealth: any | null;       // fetchSnapshotHealth("SPY")
   dbStats: { totalSnapshots: number; totalOutcomes: number; totalTradingDays: number } | null;
   audit: { days?: Array<{ expected: number; actual: number; coveragePct: number }> } | null;
-  changeLog: Array<{ feature: string }> | null;
+  changeLog: Array<{ feature: string; created_at?: string }> | null;
   knownFeatures: Array<{ feature: string }>;
   roadmap: {
     implemented: string[];
@@ -63,6 +63,9 @@ export type SystemHealthInputs = {
   tcc: any | null;             // window.__marketWallsTCC
   outcomesTarget?: number;     // default 200 (per requirements)
   expectedFeatureBacklog?: number; // for maturity — how many features = "done"
+  /** v2.6.0 inputs */
+  visibleFeatures?: number;    // features visible in the AI Review (for coverage pillar)
+  futureTimestamps?: number;   // count of change-log entries dated in the future
 };
 
 export function computeSystemHealth(inp: SystemHealthInputs): SystemHealth {
