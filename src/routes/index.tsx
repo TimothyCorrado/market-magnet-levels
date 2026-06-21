@@ -355,7 +355,11 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
     .slice(0, 15)
     .sort((a, b) => b.strike - a.strike);
 
-  return { callWall, putWall, magnet, gammaWall, supports, resistances, visible, pool };
+  return {
+    callWall, putWall, magnet, gammaWall,
+    activeMagnet, magnetQuality, magnetDistPct, magnetOverriddenByGamma,
+    supports, resistances, visible, pool,
+  };
 }
 
 function computeBias(price: number, levels: Levels) {
