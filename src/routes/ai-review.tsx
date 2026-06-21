@@ -111,7 +111,7 @@ function AIReviewPage() {
       if (sync.moved.length) {
         toast.message(`Roadmap synced: ${sync.moved.length} feature${sync.moved.length === 1 ? "" : "s"} moved to Implemented`);
       }
-      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, backfill] = await Promise.all([
+      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, backfill, engineStatus] = await Promise.all([
         getHealth({ data: { ticker: "SPY" } }).catch(() => null),
         getHealth({ data: { ticker: "^SPX" } }).catch(() => null),
         getAudit({ data: { ticker: "SPY", days: 10 } }).catch(() => null),
@@ -122,6 +122,7 @@ function AIReviewPage() {
         getLog().catch(() => [] as ChangeLogEntry[]),
         getSession().catch(() => ({ sessionId: 1, lastReviewAt: null } as ReviewSessionInfo)),
         getBackfillStatus({ data: { ticker: "SPY" } }).catch(() => null),
+        getEngineStatus({ data: { ticker: "SPY" } }).catch(() => null),
       ]);
       const generatedAt = new Date().toISOString();
       const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
