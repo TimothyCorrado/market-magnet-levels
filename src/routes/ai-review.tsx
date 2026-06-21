@@ -698,6 +698,32 @@ ${tcc.wallAgreement.clusters.map((c: any) => `  - ${c.role === "support" ? "↑ 
 - **Reasoning**: ${tcc.wallAgreement.reasons.join("; ")}
 - **Historical Performance by Agreement Score**: _(tracking begins next session — wall_agreement_score will be persisted with each setup outcome)_` : "- _(wall agreement engine not initialised)_"}
 
+### Signal Attribution
+${tcc.attribution ? `- **Final Confidence**: ${tcc.attribution.finalConfidence}%${tcc.attribution.confidenceCap != null ? ` (cap ${tcc.attribution.confidenceCap}%)` : ""}
+- **Final Trade Quality**: ${tcc.attribution.finalTradeQuality}/100
+- **Trust Score**: ${tcc.attribution.trustScore}% (${tcc.attribution.trustLabel}) — ${tcc.attribution.trustReason}
+- **Confidence Cap Reason**: ${tcc.attribution.confidenceCapReason ?? "_no cap — sufficient historical sample_"}
+
+**Confidence Breakdown** (sum → ${tcc.attribution.finalConfidence}%):
+${tcc.attribution.confidenceContributors.map((c: any) => `  - ${c.label}: ${c.points >= 0 ? "+" : ""}${c.points} — ${c.detail}`).join("\n")}
+
+**Trade Quality Breakdown** (sum → ${tcc.attribution.finalTradeQuality}/100):
+${tcc.attribution.tradeQualityContributors.map((c: any) => `  - ${c.label}: ${c.points >= 0 ? "+" : ""}${c.points} — ${c.detail}`).join("\n")}
+
+**Top Positive Contributors**:
+${tcc.attribution.topPositives.length ? tcc.attribution.topPositives.map((c: any) => `  - ${c.label} +${c.points} — ${c.detail}`).join("\n") : "  - _(none)_"}
+
+**Top Negative Contributors**:
+${tcc.attribution.topNegatives.length ? tcc.attribution.topNegatives.map((c: any) => `  - ${c.label} ${c.points} — ${c.detail}`).join("\n") : "  - _(none)_"}
+
+**Reliability Penalties**:
+${tcc.attribution.reliabilityPenalties.length ? tcc.attribution.reliabilityPenalties.map((c: any) => `  - ${c.label} ${c.points} — ${c.detail}`).join("\n") : "  - _(none — data quality healthy)_"}
+
+**Why ${tcc.bias}?**
+${tcc.attribution.biasReasons.map((r: string) => `  - ${r}`).join("\n")}
+
+**Snapshot Coverage (used by attribution)**: ${tcc.snapshotCoveragePct != null ? tcc.snapshotCoveragePct.toFixed(1) + "%" : "—"}` : "- _(signal attribution not initialised)_"}
+
 ---
 
 `
