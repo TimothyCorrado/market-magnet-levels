@@ -1,0 +1,440 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
+import { fetchSnapshotHealth, fetchSnapshotAudit } from "@/lib/snapshot-health.functions";
+import { fetchOptions } from "@/lib/options.functions";
+import {
+  fetchProjectMemory,
+  fetchChangeLog,
+  addChangeLogEntry,
+  type ProjectMemory,
+  type ChangeLogEntry,
+} from "@/lib/ai-review.functions";
+import { fetchDbStats } from "@/routes/diagnostics";
+
+export const Route = createFileRoute("/ai-review")({
+  component: AIReviewPage,
+});
+
+const APP_VERSION = "1.5.0";
+const BUILD_DATE = "2026-06-21";
+
+function AIReviewPage() {
+  const [report, setReport] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [logFeature, setLogFeature] = useState("");
+  const [logDesc, setLogDesc] = useState("");
+
+  const getHealth = useServerFn(fetchSnapshotHealth);
+  const getAudit = useServerFn(fetchSnapshotAudit);
+  const getStats = useServerFn(fetchDbStats);
+  const getOptions = useServerFn(fetchOptions);
+  const getMemory = useServerFn(fetchProjectMemory);
+  const getLog = useServerFn(fetchChangeLog);
+  const addLog = useServerFn(addChangeLogEntry);
+
+  async function generate() {
+    setBusy(true);
+    try {
+      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log] = await Promise.all([
+        getHealth({ data: { ticker: "SPY" } }).catch(() => null),
+        getHealth({ data: { ticker: "^SPX" } }).catch(() => null),
+        getAudit({ data: { ticker: "SPY", days: 10 } }).catch(() => null),
+        getStats().catch(() => null),
+        getOptions({ data: { ticker: "SPY" } }).catch(() => null),
+        getOptions({ data: { ticker: "^SPX" } }).catch(() => null),
+        getMemory().catch(() => null),
+        getLog().catch(() => []),
+      ]);
+      setReport(buildReport({ spyHealth, spxHealth, audit, stats, spy, spx, memory, log }));
+      toast.success("AI Review Package generated");
+    } catch (e: any) {
+      toast.error(e?.message ?? "Failed to generate");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function copyReport() {
+    if (!report) return;
+    navigator.clipboard.writeText(report);
+    toast.success("Copied to clipboard");
+  }
+
+  async function appendChange() {
+    if (!logFeature.trim() || !logDesc.trim()) {
+      toast.error("Feature and description required");
+      return;
+    }
+    try {
+      await addLog({ data: { feature: logFeature.trim(), description: logDesc.trim() } });
+      setLogFeature("");
+      setLogDesc("");
+      toast.success("Change log entry added");
+    } catch (e: any) {
+      toast.error(e?.message ?? "Failed");
+    }
+  }
+
+  return (
+    <div className="container mx-auto max-w-4xl space-y-4 p-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>AI Review Package</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            One-click Markdown export of the entire Market Walls app — features, calculations, live
+            market state, snapshot health, project memory, change log, and roadmap. Paste directly
+            into ChatGPT (or any AI) for a full review without screenshots.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={generate} disabled={busy}>
+              {busy ? "Generating…" : "Generate AI Review Package"}
+            </Button>
+            <Button variant="outline" onClick={copyReport} disabled={!report}>
+              Copy AI Review Package
+            </Button>
+          </div>
+          {report && (
+            <Textarea
+              value={report}
+              readOnly
+              className="min-h-[600px] font-mono text-xs"
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Add Change Log Entry</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <Input
+            placeholder="Feature (e.g. Trade Planner)"
+            value={logFeature}
+            onChange={(e) => setLogFeature(e.target.value)}
+          />
+          <Input
+            placeholder="Description"
+            value={logDesc}
+            onChange={(e) => setLogDesc(e.target.value)}
+          />
+          <Button size="sm" onClick={appendChange}>
+            Add to Change Log
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function fmt(n: any, digits = 2): string {
+  return typeof n === "number" && isFinite(n) ? n.toFixed(digits) : "n/a";
+}
+
+function topN(arr: any[] | undefined, key: string, n = 5): string {
+  if (!Array.isArray(arr) || !arr.length) return "  - (none)";
+  return arr
+    .slice(0, n)
+    .map((r, i) => `  ${i + 1}. strike ${r.strike} — ${key}=${r[key] ?? "n/a"}`)
+    .join("\n");
+}
+
+function bullet(items: string[]): string {
+  if (!items?.length) return "- (none)";
+  return items.map((s) => `- ${s}`).join("\n");
+}
+
+function buildReport(d: {
+  spyHealth: any;
+  spxHealth: any;
+  audit: any;
+  stats: any;
+  spy: any;
+  spx: any;
+  memory: ProjectMemory | null;
+  log: ChangeLogEntry[];
+}): string {
+  const now = new Date().toISOString();
+  const stats = d.stats ?? { totalSnapshots: 0, totalOutcomes: 0, totalTradingDays: 0, gradeCounts: { A: 0, B: 0, C: 0, D: 0 } };
+  const mem = d.memory ?? {
+    goal: "", trading_style: "", target_user: "", philosophy: "",
+    lessons: [], discoveries: [],
+    roadmap: { implemented: [], in_progress: [], planned: [], future: [], rejected: [] },
+  };
+
+  const spy = d.spy;
+  const spx = d.spx;
+  const spyRatio = spy?.price && spx?.price ? spx.price / spy.price : null;
+  const spxToSpy = (n: number | null | undefined) =>
+    typeof n === "number" && spyRatio ? n / spyRatio : null;
+
+  const auditLines = (d.audit?.days ?? [])
+    .map((r: any) =>
+      `- ${r.date}: ${r.actual}/${r.expected} (${r.coveragePct.toFixed(1)}%) — ${r.health}${r.isHoliday ? " (holiday)" : ""}`,
+    )
+    .join("\n") || "- (no data)";
+
+  const logLines = d.log.length
+    ? d.log.map((e) => `- **${e.entry_date}** — ${e.feature}: ${e.description} _(${e.status})_`).join("\n")
+    : "- (no entries)";
+
+  return `# Market Walls — AI Review Package
+
+_Generated: ${now}_
+
+---
+
+## 1. App Summary
+
+- **App Name**: Market Walls
+- **Version**: ${APP_VERSION}
+- **Build Date**: ${BUILD_DATE}
+- **Environment**: ${import.meta.env.MODE}
+- **Data Sources**: Yahoo Finance (quotes + option chains), Lovable Cloud Postgres (snapshots, outcomes, memory, change log)
+- **Last Updated**: ${now}
+
+### Current User Settings
+- **Current Ticker**: SPY (primary) / ^SPX (confirmation)
+- **Current Expiration**: ${spy?.expiration ?? "n/a"}
+- **Current Strike Range**: Normal (±3%) default; Tight ±1%, Wide ±5% available
+
+---
+
+## 2. Project Memory
+
+- **Goal**: ${mem.goal || "(not set)"}
+- **Trading Style**: ${mem.trading_style || "(not set)"}
+- **Target User**: ${mem.target_user || "(not set)"}
+- **Core Philosophy**: ${mem.philosophy || "(not set)"}
+
+### Important Historical Decisions / Lessons Learned
+${bullet(mem.lessons)}
+
+### Key Discoveries
+${bullet(mem.discoveries)}
+
+---
+
+## 3. Current Features
+
+| Module | Status | Description | Data Source | Confidence | Stage |
+| --- | --- | --- | --- | --- | --- |
+| Market Walls | Enabled | Live SPY put/call/magnet/gamma walls | Yahoo options chain | High | Production |
+| Strike Map | Enabled | Visual strikes + walls around spot | Derived | High | Production |
+| Support Levels | Enabled | Top put-heavy strikes below spot | SPY chain | High | Production |
+| Resistance Levels | Enabled | Top call-heavy strikes above spot | SPY chain | High | Production |
+| SPX Institutional Confirmation | Enabled | SPX walls converted to SPY-equivalent | Yahoo ^SPX chain | Medium-High | Production |
+| SPX Contract Optimizer | Enabled | Optimal SPX strike/expiration | SPX chain + planner | Medium | Experimental |
+| Historical Intelligence | Enabled | Wall migration + regime | snapshots/outcomes | Medium | Production |
+| Setup Grades | Enabled | A/B/C/D scoring | confluence + history | Medium | Production |
+| Auto Snapshot System | ${d.spyHealth?.status ?? "unknown"} | 5-min cron, 8:30–15:00 CT | /api/public/hooks/snapshot-collect | High | Production |
+| Snapshot Audit | Enabled | Coverage % per day | snapshots table | High | Production |
+| Setup Outcome Tracker | Enabled | OHLC vs walls, excursion | setup_outcomes table | Medium | Production |
+| Trade Planner | Enabled | Combined recommendation | all signals | Medium | Production |
+| Probability Engine | Enabled | Outcome-calibrated hit-rates | setup_outcomes | Low-Medium | Experimental |
+| Wall Migration Analysis | Enabled | Day-over-day wall drift | snapshots history | Medium | Production |
+| Futures Confirmation | Not Implemented | ES futures confluence | — | — | Planned |
+| AI Review Package | Enabled | This report | All sources | — | Production |
+
+---
+
+## 4. Current Market State
+
+### SPY
+- **Spot**: ${fmt(spy?.price)}
+- **Put Wall**: ${fmt(spy?.putWall)}
+- **Call Wall**: ${fmt(spy?.callWall)}
+- **Magnet (OI)**: ${fmt(spy?.oiMagnet)}
+- **Gamma Wall**: ${fmt(spy?.gammaWall)}
+- **Support Levels**: ${(spy?.topSupports ?? []).map((s: any) => s.strike).join(", ") || "n/a"}
+- **Resistance Levels**: ${(spy?.topResistances ?? []).map((s: any) => s.strike).join(", ") || "n/a"}
+
+### SPX (raw)
+- **Spot**: ${fmt(spx?.price)}
+- **Put Wall**: ${fmt(spx?.putWall)}
+- **Call Wall**: ${fmt(spx?.callWall)}
+- **Magnet (OI)**: ${fmt(spx?.oiMagnet)}
+- **Gamma Wall**: ${fmt(spx?.gammaWall)}
+
+### SPX → SPY-Equivalent (ratio ${spyRatio ? spyRatio.toFixed(4) : "n/a"})
+- **Put Wall**: ${fmt(spxToSpy(spx?.putWall))}
+- **Call Wall**: ${fmt(spxToSpy(spx?.callWall))}
+- **Magnet**: ${fmt(spxToSpy(spx?.oiMagnet))}
+- **Gamma Wall**: ${fmt(spxToSpy(spx?.gammaWall))}
+
+### Institutional Confluence
+- **SPY/SPX Put Wall Alignment Δ**: ${
+    spy?.putWall && spxToSpy(spx?.putWall)
+      ? fmt(Math.abs(spy.putWall - (spxToSpy(spx.putWall) as number)))
+      : "n/a"
+  }
+- **SPY/SPX Call Wall Alignment Δ**: ${
+    spy?.callWall && spxToSpy(spx?.callWall)
+      ? fmt(Math.abs(spy.callWall - (spxToSpy(spx.callWall) as number)))
+      : "n/a"
+  }
+- **Current Bias**: ${spy?.price && spy?.oiMagnet ? (spy.price > spy.oiMagnet ? "Above magnet (bullish lean)" : "Below magnet (bearish lean)") : "n/a"}
+- **Current Regime**: derived from gamma wall vs spot (see Historical Intelligence)
+- **Current Setup Grade**: see live Trade Planner card
+- **Current Confidence**: see live Trade Planner card
+
+---
+
+## 5. Calculation Logic
+
+- **Put Wall**: strike with highest putOI on strikes BELOW spot within range band.
+- **Call Wall**: strike with highest callOI on strikes ABOVE spot within range band.
+- **Magnet**: strike with highest totalOI (callOI + putOI) across band.
+- **Gamma Wall**: strike with highest \`combinedGammaScore = BlackScholesGamma × OI × 100\`.
+- **Support Levels**: top-N put-heavy strikes below spot ranked by putOI density.
+- **Resistance Levels**: top-N call-heavy strikes above spot ranked by callOI density.
+- **Confluence Score**: weighted sum of wall overlap + SPX confirmation strength + historical hit rate.
+- **Wall Agreement Score** (planned): normalized distance between SPY and SPX-equivalent walls.
+- **Setup Grades**:
+  - A: confluence ≥ 8 AND SPX strong confirmation AND historical hit > 65%
+  - B: confluence ≥ 6 OR SPX moderate confirmation
+  - C: confluence ≥ 4
+  - D: below thresholds
+- **SPX Conversion**: \`spyEquivalent = spxStrike / (spxSpot / spySpot)\`
+- **Contract Optimizer**: \`max(probability × payoff)\` within liquidity filter.
+- **Trade Planner**: walls + SPX confirmation + historical migration + confidence → recommendation.
+- **Historical Intelligence**: rolling wall migration class + gamma regime over snapshots history.
+- **Outcome Tracking**: \`callSuccess = high ≥ callWall\`; \`putSuccess = low ≤ putWall\`; favorable/adverse excursion in %.
+
+---
+
+## 6. Snapshot System
+
+- **Collection Method**: Backend cron (no browser dependency)
+- **Backend Scheduler**: Lovable Cloud pg_cron
+- **Cron Schedule**: every 5 minutes
+- **Trading Hours**: 8:30 AM – 3:00 PM CT (78 expected snapshots/day)
+- **Holiday Handling**: full-day holidays skipped; early-close days truncated at 12:00 CT
+- **Coverage Today**: ${fmt(d.spyHealth?.todayCoveragePct, 1)}%
+- **Expected Snapshots Today**: ${d.spyHealth?.expectedToday ?? 0}
+- **Actual Snapshots Today**: ${d.spyHealth?.todayCount ?? 0}
+- **Missing Blocks**: ${d.spyHealth?.missingBlocks ?? "(not tracked)"}
+- **Health Status**: ${d.spyHealth?.status ?? "unknown"}
+- **Last Successful Snapshot**: ${d.spyHealth?.lastSnapshotAt ?? "n/a"} (${d.spyHealth?.lastSnapshotMinutesAgo ?? "?"} min ago)
+
+### Recent Audit (last 10 days, SPY)
+${auditLines}
+
+---
+
+## 7. Database Statistics
+
+- **Total Trading Days**: ${stats.totalTradingDays}
+- **Total Snapshots**: ${stats.totalSnapshots}
+- **Total Outcomes**: ${stats.totalOutcomes}
+- **Total A Setups**: ${stats.gradeCounts.A}
+- **Total B Setups**: ${stats.gradeCounts.B}
+- **Total C Setups**: ${stats.gradeCounts.C}
+- **Total D Setups**: ${stats.gradeCounts.D}
+- **Historical Coverage %**: ${d.spyHealth?.last5Days?.coveragePct ? d.spyHealth.last5Days.coveragePct.toFixed(1) + "% (5-day)" : "n/a"}
+- **Historical Confidence**: depends on outcomes count — currently ${stats.totalOutcomes} (target: 200+ for stable calibration)
+
+---
+
+## 8. SPX Debug Summary
+
+### Current (SPX raw)
+- Put Wall: ${fmt(spx?.putWall)}
+- Call Wall: ${fmt(spx?.callWall)}
+- Magnet: ${fmt(spx?.oiMagnet)}
+- Gamma Wall: ${fmt(spx?.gammaWall)}
+
+### Top 5 Put Walls (highest putOI below spot)
+${topN(spx?.topSupports, "putOI")}
+
+### Top 5 Call Walls (highest callOI above spot)
+${topN(spx?.topResistances, "callOI")}
+
+### OI Source / Stats
+- Source: ${spx?.oiSource ?? "n/a"}${spx?.oiSource === "proxy-premium" ? " (Yahoo does not publish SPX OI — premium-depth proxy: mid × 1000)" : ""}
+- Calls loaded: ${spx?.oiStats?.callsLoaded ?? 0}, with OI: ${spx?.oiStats?.callsWithOI ?? 0}
+- Puts loaded: ${spx?.oiStats?.putsLoaded ?? 0}, with OI: ${spx?.oiStats?.putsWithOI ?? 0}
+- Max call OI: ${spx?.oiStats?.maxCallOI ?? 0}, max put OI: ${spx?.oiStats?.maxPutOI ?? 0}
+
+---
+
+## 9. Trade Planner Status
+
+- **Current Inputs**: Put Wall, Call Wall, Magnet, Gamma Wall, SPX confirmation, historical migration, gamma regime
+- **Current Signals**: wall proximity, SPX alignment Δ, recent outcome hit-rates
+- **Current Scoring Model**: weighted confluence (walls + SPX + historical) → 0–10 scale → grade
+- **Current Confidence Model**: confluence score + SPX boost (capped) + outcome-calibrated hit-rate
+- **Current Historical Components**: wall migration class, gamma regime, prior grade success rate
+- **Current Recommendation Logic**: bias from spot vs magnet → target = opposite wall → stop = nearest gamma wall on adverse side
+
+---
+
+## 10. Data Quality Report
+
+- **Data Freshness**: Yahoo quotes typically <60s; options chain cached up to ~5 min
+- **Coverage %**: ${fmt(d.spyHealth?.todayCoveragePct, 1)}% today / ${fmt(d.spyHealth?.last5Days?.coveragePct, 1)}% 5-day (SPY)
+- **Delayed Data Sources**: Yahoo Finance (occasional 15-min delay during high load)
+- **Missing Data**: gaps during outages are NOT backfilled automatically
+- **Estimated Values**: SPX OI uses premium-depth proxy (mid × 1000); gamma estimated via Black-Scholes with assumed risk-free rate
+- **Approximation Logic**: SPX→SPY conversion assumes instantaneous ratio is stable enough for level mapping
+- **Potential Reliability Issues**:
+  - SPX OI proxy may not perfectly match true institutional positioning
+  - Probability engine sparse below 200 outcomes
+  - Trade Planner weights not yet ML-calibrated
+
+---
+
+## 11. Change Log (last 50)
+
+${logLines}
+
+---
+
+## 12. Master Roadmap
+
+### Implemented
+${bullet(mem.roadmap.implemented)}
+
+### In Progress
+${bullet(mem.roadmap.in_progress)}
+
+### Planned
+${bullet(mem.roadmap.planned)}
+
+### Future Ideas
+${bullet(mem.roadmap.future)}
+
+### Rejected Ideas
+${bullet(mem.roadmap.rejected)}
+
+---
+
+## 13. AI Review Questions
+
+Please answer the following based on the data above:
+
+1. **What appears broken or inconsistent?** (e.g. snapshot gaps, SPX OI = 0, wall collisions)
+2. **What should be improved next given current data quality?**
+3. **Which features currently provide the most trading edge?**
+4. **Which features look redundant or low-signal and could be deprecated?**
+5. **What data quality issues most threaten setup grading accuracy?**
+6. **What changes would most improve prediction / probability accuracy?**
+7. **What should be prioritized next on the roadmap and why?**
+8. **Which Future Ideas would deliver the most value per unit of build effort?**
+9. **Are there calculation choices (weights, thresholds, conversions) that look mis-tuned?**
+10. **What additional data sources would meaningfully strengthen the system?**
+
+---
+
+_End of AI Review Package — Market Walls v${APP_VERSION}_
+`;
+}

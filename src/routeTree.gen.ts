@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as SnapshotAuditRouteImport } from './routes/snapshot-audit'
 import { Route as DiagnosticsRouteImport } from './routes/diagnostics'
 import { Route as DevRouteImport } from './routes/dev'
+import { Route as AiReviewRouteImport } from './routes/ai-review'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiPublicHooksSnapshotCollectRouteImport } from './routes/api/public/hooks/snapshot-collect'
 
@@ -30,6 +31,11 @@ const DevRoute = DevRouteImport.update({
   path: '/dev',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AiReviewRoute = AiReviewRouteImport.update({
+  id: '/ai-review',
+  path: '/ai-review',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -44,6 +50,7 @@ const ApiPublicHooksSnapshotCollectRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/ai-review': typeof AiReviewRoute
   '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/snapshot-audit': typeof SnapshotAuditRoute
@@ -51,6 +58,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/ai-review': typeof AiReviewRoute
   '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/snapshot-audit': typeof SnapshotAuditRoute
@@ -59,6 +67,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/ai-review': typeof AiReviewRoute
   '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/snapshot-audit': typeof SnapshotAuditRoute
@@ -68,6 +77,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/ai-review'
     | '/dev'
     | '/diagnostics'
     | '/snapshot-audit'
@@ -75,6 +85,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/ai-review'
     | '/dev'
     | '/diagnostics'
     | '/snapshot-audit'
@@ -82,6 +93,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/ai-review'
     | '/dev'
     | '/diagnostics'
     | '/snapshot-audit'
@@ -90,6 +102,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AiReviewRoute: typeof AiReviewRoute
   DevRoute: typeof DevRoute
   DiagnosticsRoute: typeof DiagnosticsRoute
   SnapshotAuditRoute: typeof SnapshotAuditRoute
@@ -119,6 +132,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DevRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ai-review': {
+      id: '/ai-review'
+      path: '/ai-review'
+      fullPath: '/ai-review'
+      preLoaderRoute: typeof AiReviewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -138,6 +158,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AiReviewRoute: AiReviewRoute,
   DevRoute: DevRoute,
   DiagnosticsRoute: DiagnosticsRoute,
   SnapshotAuditRoute: SnapshotAuditRoute,
