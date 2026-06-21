@@ -22,6 +22,7 @@ import {
   ViewModeToggle,
 } from "@/components/SimpleExtras";
 import { SystemHealthCard } from "@/components/SystemHealthCard";
+import { ProfitMaximizerPanel } from "@/components/ProfitMaximizerPanel";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
 import { KNOWN_FEATURES } from "@/lib/known-features";
 
@@ -1167,6 +1168,44 @@ function TradeCommandCenter({
           );
         })}
       </div>
+
+      {/* SECTION C2 — PROFIT MAXIMIZER (v2.9.0) */}
+      {(() => {
+        const pickSide: "C" | "P" | null =
+          tcc.fiftyPct.pickSide === "call"
+            ? "C"
+            : tcc.fiftyPct.pickSide === "put"
+              ? "P"
+              : tcc.bias === "Bullish"
+                ? "C"
+                : tcc.bias === "Bearish"
+                  ? "P"
+                  : null;
+        const setup =
+          pickSide === "C" ? tcc.bestCall : pickSide === "P" ? tcc.bestPut : null;
+        const spyTarget = setup?.target ?? null;
+        const nextWall =
+          pickSide === "C"
+            ? (levels.callWall?.strike ?? null)
+            : (levels.putWall?.strike ?? null);
+        const hist = tcc.history as (HistoricalSetupMatches & { targetAnalytics?: { targetHitRate?: number; avgOvershootPct?: number } }) | null;
+        const targetAnalytics = hist?.targetAnalytics ?? null;
+        return (
+          <ProfitMaximizerPanel
+            side={pickSide}
+            spxPrice={spxConfirm?.spxPrice ?? null}
+            spyPrice={livePrice ?? data.price}
+            spyTarget={spyTarget}
+            ratio={spxConfirm?.ratio ?? null}
+            spxChain={spxConfirm?.spxChain ?? null}
+            regime={regime?.type ?? null}
+            confidence={tcc.confidence}
+            targetHitRate={targetAnalytics?.targetHitRate ?? null}
+            avgOvershootPct={targetAnalytics?.avgOvershootPct ?? null}
+            nextSpyWallBeyondTarget={nextWall}
+          />
+        );
+      })()}
 
       {/* SECTION D — 50% PROFIT ANALYSIS */}
       <div className={`rounded-lg border-2 p-3 ${verdictTone(tcc.fiftyPct.verdict)}`}>
