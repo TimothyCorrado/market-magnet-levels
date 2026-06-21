@@ -892,6 +892,28 @@ ${d.backfill.totalOutcomes < 30 ? "- **Action**: Click _Run Historical Backfill_
 
 ---
 
+## Historical Match Engine (Match Engine v2)
+
+${d.engineStatus ? `- **Ticker**: ${d.engineStatus.ticker}
+- **Total Outcomes**: ${d.engineStatus.totalOutcomes}
+- **Unique Fingerprints**: ${d.engineStatus.uniqueFingerprints}
+
+**Most Common Fingerprints**:
+${d.engineStatus.topFingerprints.length ? d.engineStatus.topFingerprints.map((f) => `- \`${f.fingerprint}\` — ${f.count} matches · win rate ${f.winRate ?? "—"}%`).join("\n") : "- _(none)_"}
+
+**Top Performing Regimes** (by win rate, sample > 0):
+${d.engineStatus.topRegimes.length ? d.engineStatus.topRegimes.map((r) => `- ${r.regime}: ${r.winRate ?? "—"}% win rate · ${r.matches} samples · avg move ${r.avgMovePct ?? "—"}% · target-hit ${r.targetHitRate ?? "—"}%`).join("\n") : "- _(none)_"}
+
+**All Regime Statistics**:
+${d.engineStatus.regimeStats.length ? d.engineStatus.regimeStats.map((r) => `- **${r.regime}**: ${r.matches} matches · win rate ${r.winRate ?? "—"}% · avg move ${r.avgMovePct ?? "—"}% · target-hit ${r.targetHitRate ?? "—"}%`).join("\n") : "- _(none)_"}
+
+**Current TCC Match Tier**: ${(d as any).engineStatus && (typeof window !== "undefined" && (window as any).__marketWallsTCC?.history) ? `${(window as any).__marketWallsTCC.history.matchTier} (${(window as any).__marketWallsTCC.history.matches} rows)` : "—"}
+` : "- _(historical engine status unavailable)_"}
+
+---
+
+
+
 
 
 
