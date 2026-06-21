@@ -14,6 +14,33 @@ export type Database = {
   }
   public: {
     Tables: {
+      change_log: {
+        Row: {
+          created_at: string
+          description: string
+          entry_date: string
+          feature: string
+          id: string
+          status: string
+        }
+        Insert: {
+          created_at?: string
+          description: string
+          entry_date?: string
+          feature: string
+          id?: string
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          entry_date?: string
+          feature?: string
+          id?: string
+          status?: string
+        }
+        Relationships: []
+      }
       options_cache: {
         Row: {
           cache_key: string
@@ -29,6 +56,24 @@ export type Database = {
           cache_key?: string
           data?: Json
           updated_at?: string
+        }
+        Relationships: []
+      }
+      project_memory: {
+        Row: {
+          key: string
+          updated_at: string
+          value: Json
+        }
+        Insert: {
+          key: string
+          updated_at?: string
+          value?: Json
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          value?: Json
         }
         Relationships: []
       }
