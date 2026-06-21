@@ -1626,6 +1626,7 @@ function Dashboard() {
             >
               Load
             </button>
+            <ViewModeToggle mode={viewMode} setMode={setViewMode} />
             <Link
               to="/ai-review"
               className="rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary/20"
