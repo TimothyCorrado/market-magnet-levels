@@ -723,7 +723,7 @@ function verdictTone(v: "YES" | "NO" | "MAYBE") {
 }
 
 function TradeCommandCenter({
-  data, levels, livePrice, regime, spxConfirm, liveGrades,
+  data, levels, livePrice, regime, spxConfirm, liveGrades, strikeRange,
 }: {
   data: OptionsData;
   levels: Levels;
@@ -731,6 +731,7 @@ function TradeCommandCenter({
   regime: GammaRegimeResult | null;
   spxConfirm: SpxConfirmation | null;
   liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null;
+  strikeRange: RangeKey;
 }) {
   // Compute the fingerprint first (cheap & pure) so we can fetch matching history.
   const preview = useMemo(
