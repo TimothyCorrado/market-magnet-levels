@@ -5407,7 +5407,9 @@ export type SpxStrength = "Strong" | "Moderate" | "Weak" | "None";
 export type SpxConfirmation = {
   ratio: number;
   spxPrice: number;
+  spxChain: OptionsData;
   spxLevels: Levels;
+  rangePct: number;
   spyEq: {
     callWall: number | null;
     putWall: number | null;
@@ -5424,6 +5426,7 @@ export type SpxConfirmation = {
     score: number;
   };
 };
+
 
 function spxStrengthOf(distPct: number): SpxStrength {
   if (distPct <= 0.10) return "Strong";
