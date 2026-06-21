@@ -63,11 +63,19 @@ type ScoredRow = StrikeRow & {
   distPct: number;
 };
 
+type MagnetQuality = "High" | "Medium" | "Low" | "None";
 type Levels = {
   callWall: ScoredRow | null;
   putWall: ScoredRow | null;
   magnet: ScoredRow | null;
   gammaWall: ScoredRow | null;
+  /** Magnet, but only when within 10% of spot; else null. */
+  activeMagnet: ScoredRow | null;
+  magnetQuality: MagnetQuality;
+  /** Absolute distance of the chosen magnet from spot, in %. */
+  magnetDistPct: number | null;
+  /** True when low-quality magnet was overridden by a nearer Gamma Wall. */
+  magnetOverriddenByGamma: boolean;
   supports: ScoredRow[]; // top 5
   resistances: ScoredRow[]; // top 5
   visible: ScoredRow[]; // top 15 nearest
@@ -223,9 +231,41 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
 
   const callWall = above.slice().sort((a, b) => b.callOI - a.callOI)[0] ?? null;
   const putWall = below.slice().sort((a, b) => b.putOI - a.putOI)[0] ?? null;
-  const magnet = pool.slice().sort((a, b) => b.totalOI - a.totalOI)[0] ?? null;
+
+  // Magnet: restrict to strikes within 10% of spot. If none qualify, fall back
+  // to the full-pool highest-OI strike but flag the quality as Low.
+  const magnetEligible = pool.filter(
+    (s) => Math.abs(s.strike - data.price) / data.price <= 0.10,
+  );
+  const magnet =
+    (magnetEligible.length ? magnetEligible : pool)
+      .slice()
+      .sort((a, b) => b.totalOI - a.totalOI)[0] ?? null;
+  const magnetDistPct =
+    magnet ? (Math.abs(magnet.strike - data.price) / data.price) * 100 : null;
+  let magnetQuality: MagnetQuality = "None";
+  if (magnet && magnetDistPct != null) {
+    if (magnetDistPct <= 3) magnetQuality = "High";
+    else if (magnetDistPct <= 7) magnetQuality = "Medium";
+    else magnetQuality = "Low";
+  }
+
   const gammaWall =
     pool.slice().sort((a, b) => b.combinedGammaScore - a.combinedGammaScore)[0] ?? null;
+
+  // Active magnet — overrides Magnet with Gamma Wall when:
+  //  - magnet quality is Low (or magnet missing/too far)
+  //  - Gamma Wall is within 5% of spot
+  let activeMagnet: ScoredRow | null = magnet;
+  let magnetOverriddenByGamma = false;
+  if (gammaWall) {
+    const gDist = Math.abs(gammaWall.strike - data.price) / data.price;
+    const lowConfidence = !magnet || magnetQuality === "Low" || magnetQuality === "None";
+    if (lowConfidence && gDist <= 0.05) {
+      activeMagnet = gammaWall;
+      magnetOverriddenByGamma = true;
+    }
+  }
 
   const n = pool.length || 1;
   const avgOI = pool.reduce((a, s) => a + s.totalOI, 0) / n;
@@ -315,7 +355,11 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
     .slice(0, 15)
     .sort((a, b) => b.strike - a.strike);
 
-  return { callWall, putWall, magnet, gammaWall, supports, resistances, visible, pool };
+  return {
+    callWall, putWall, magnet, gammaWall,
+    activeMagnet, magnetQuality, magnetDistPct, magnetOverriddenByGamma,
+    supports, resistances, visible, pool,
+  };
 }
 
 function computeBias(price: number, levels: Levels) {
@@ -352,6 +396,517 @@ function computeBias(price: number, levels: Levels) {
   }
   const reason = parts.join(" ") + ".";
   return { label, reason };
+}
+
+// ─────────────────────────── TRADE COMMAND CENTER ────────────────────────────
+// The primary decision view. Answers: direction, support, resistance, best
+// trade, best SPX contract, probability of 50%+ profit.
+
+type TradeCommandCenterResult = {
+  bias: "Bullish" | "Bearish" | "Neutral";
+  biasScore: number;        // -100..100 (negative bearish, positive bullish)
+  directional: number;      // 0..100
+  tradeQuality: number;     // 0..100
+  confidence: number;       // 0..100
+  regime: string;
+  rangeLow: number | null;
+  rangeHigh: number | null;
+  em: number | null;
+  primarySupport: number | null;
+  primaryResistance: number | null;
+  institutionalCluster: { strike: number; label: string } | null;
+  bestCall: TradeSetup | null;
+  bestPut: TradeSetup | null;
+  spxCall: SpxContractPick | null;
+  spxPut: SpxContractPick | null;
+  fiftyPct: { verdict: "YES" | "NO" | "MAYBE"; reason: string; pickSide: "call" | "put" | null };
+};
+type TradeSetup = {
+  side: "call" | "put";
+  grade: "A" | "B" | "C" | "D";
+  confidence: number;
+  winRate: number;
+  entry: number;
+  stop: number;
+  target: number;
+  expectedMove: number;
+  reasoning: string;
+};
+type SpxContractPick = {
+  strike: number;
+  side: "C" | "P";
+  expiration: string;
+  premium: number | null;
+  expectedReturnLow: number;
+  expectedReturnHigh: number;
+  probability: number;
+  risk: "Low" | "Moderate" | "High";
+};
+
+function gradeFromScore(score: number): "A" | "B" | "C" | "D" {
+  if (score >= 8) return "A";
+  if (score >= 6) return "B";
+  if (score >= 4) return "C";
+  return "D";
+}
+function winRateForGrade(g: "A" | "B" | "C" | "D"): number {
+  return g === "A" ? 72 : g === "B" ? 60 : g === "C" ? 48 : 35;
+}
+
+function computeTradeCommandCenter(
+  data: OptionsData,
+  levels: Levels,
+  livePrice: number | null,
+  regime: GammaRegimeResult | null,
+  spxConfirm: SpxConfirmation | null,
+  liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null,
+): TradeCommandCenterResult {
+  const price = livePrice ?? data.price;
+  const atm = findAtmStrike(data);
+  const em = atm?.em ?? null;
+
+  const callWall = levels.callWall?.strike ?? null;
+  const putWall = levels.putWall?.strike ?? null;
+  const magnetStrike = levels.activeMagnet?.strike ?? null;
+
+  // Directional score: distance to walls, magnet pull, SPX confirmation.
+  let bull = 0, bear = 0;
+  if (callWall && putWall) {
+    const dCall = Math.abs(price - callWall);
+    const dPut = Math.abs(price - putWall);
+    const range = callWall - putWall;
+    if (range > 0) {
+      const posWithin = (price - putWall) / range; // 0 (at put) → 1 (at call)
+      // Lower in the structure = bullish lift potential; upper = bearish.
+      if (posWithin < 0.4) bull += 20;
+      else if (posWithin > 0.6) bear += 20;
+    }
+    if (dPut < dCall) bull += 10; else bear += 10;
+  }
+  if (magnetStrike) {
+    if (price < magnetStrike) bull += 12;
+    else if (price > magnetStrike) bear += 12;
+  }
+  // SPX confirmation alignment
+  if (spxConfirm && callWall) {
+    const c = spxConfirm.confirm(callWall);
+    if (c.strength === "Strong") bear += 8;
+    else if (c.strength === "Moderate") bear += 4;
+  }
+  if (spxConfirm && putWall) {
+    const c = spxConfirm.confirm(putWall);
+    if (c.strength === "Strong") bull += 8;
+    else if (c.strength === "Moderate") bull += 4;
+  }
+  // Grade contribution
+  if (liveGrades) {
+    bull += Math.max(0, liveGrades.callScore) * 1.2;
+    bear += Math.max(0, liveGrades.putScore) * 1.2;
+  }
+
+  const biasScore = bull - bear;
+  const bias: "Bullish" | "Bearish" | "Neutral" =
+    biasScore >= 10 ? "Bullish" : biasScore <= -10 ? "Bearish" : "Neutral";
+  const directional = Math.min(100, Math.max(0, 50 + biasScore));
+
+  // Confidence — magnet quality + SPX confirm + regime confidence + grade.
+  let conf = 40;
+  if (levels.magnetQuality === "High") conf += 15;
+  else if (levels.magnetQuality === "Medium") conf += 7;
+  else conf -= 5;
+  if (spxConfirm) conf += 10;
+  if (regime?.confidence) conf += Math.min(20, regime.confidence * 0.2);
+  if (liveGrades) {
+    const best = Math.max(liveGrades.callScore, liveGrades.putScore);
+    conf += Math.min(15, best * 1.5);
+  }
+  const confidence = Math.min(100, Math.max(0, Math.round(conf)));
+
+  // Trade quality — distinct: average of best-side grade strength + SPX align.
+  let tq = 30;
+  if (liveGrades) tq += Math.max(liveGrades.callScore, liveGrades.putScore) * 4;
+  if (spxConfirm && (callWall || putWall)) {
+    const refs = [callWall, putWall].filter((x): x is number => x != null);
+    const avgScore = refs.length
+      ? refs.map((s) => spxConfirm.confirm(s).score).reduce((a, b) => a + b, 0) / refs.length
+      : 0;
+    tq += avgScore * 5;
+  }
+  if (levels.magnetQuality === "High") tq += 10;
+  const tradeQuality = Math.min(100, Math.max(0, Math.round(tq)));
+
+  const rangeLow = em != null ? price - em : null;
+  const rangeHigh = em != null ? price + em : null;
+  const primarySupport = levels.supports[0]?.strike ?? putWall;
+  const primaryResistance = levels.resistances[0]?.strike ?? callWall;
+
+  // Institutional cluster — top SPX-confirmed mark near price.
+  let institutionalCluster: { strike: number; label: string } | null = null;
+  if (spxConfirm?.topMarks?.length) {
+    institutionalCluster = { strike: spxConfirm.topMarks[0].strike, label: spxConfirm.topMarks[0].label };
+  } else if (levels.activeMagnet) {
+    institutionalCluster = {
+      strike: levels.activeMagnet.strike,
+      label: levels.magnetOverriddenByGamma ? "Gamma Wall (active magnet)" : "Magnet",
+    };
+  }
+
+  // Best setups
+  const callScore = liveGrades?.callScore ?? Math.max(0, biasScore / 10);
+  const putScore = liveGrades?.putScore ?? Math.max(0, -biasScore / 10);
+  const callGrade = (liveGrades?.callGrade as any) ?? gradeFromScore(callScore);
+  const putGrade = (liveGrades?.putGrade as any) ?? gradeFromScore(putScore);
+
+  const bestCall: TradeSetup | null = callWall && putWall
+    ? {
+        side: "call",
+        grade: callGrade,
+        confidence: Math.round(Math.min(100, 40 + callScore * 6 + (spxConfirm ? 10 : 0))),
+        winRate: winRateForGrade(callGrade),
+        entry: +(price + Math.max(0.05, (callWall - price) * 0.1)).toFixed(2),
+        stop: +(Math.max(putWall, price - (em ?? 1) * 0.4)).toFixed(2),
+        target: +callWall.toFixed(2),
+        expectedMove: em ?? 0,
+        reasoning: [
+          putWall ? `SPY Put Wall ${fmt(putWall)} support` : null,
+          spxConfirm && putWall && spxConfirm.confirm(putWall).strength !== "None"
+            ? `SPX Put Wall confirmation (${spxConfirm.confirm(putWall).strength})`
+            : null,
+          callWall ? `Target Call Wall ${fmt(callWall)}` : null,
+          levels.magnetQuality === "High" ? "High-quality magnet pull" : null,
+        ].filter(Boolean).join(" + "),
+      }
+    : null;
+  const bestPut: TradeSetup | null = callWall && putWall
+    ? {
+        side: "put",
+        grade: putGrade,
+        confidence: Math.round(Math.min(100, 40 + putScore * 6 + (spxConfirm ? 10 : 0))),
+        winRate: winRateForGrade(putGrade),
+        entry: +(price - Math.max(0.05, (price - putWall) * 0.1)).toFixed(2),
+        stop: +(Math.min(callWall, price + (em ?? 1) * 0.4)).toFixed(2),
+        target: +putWall.toFixed(2),
+        expectedMove: em ?? 0,
+        reasoning: [
+          callWall ? `SPY Call Wall ${fmt(callWall)} resistance` : null,
+          spxConfirm && callWall && spxConfirm.confirm(callWall).strength !== "None"
+            ? `SPX Call Wall confirmation (${spxConfirm.confirm(callWall).strength})`
+            : null,
+          putWall ? `Target Put Wall ${fmt(putWall)}` : null,
+          levels.magnetQuality === "High" ? "High-quality magnet pull" : null,
+        ].filter(Boolean).join(" + "),
+      }
+    : null;
+
+  // SPX contract recommendation — derive from spxConfirm.spxChain if present.
+  function pickSpx(side: "C" | "P"): SpxContractPick | null {
+    if (!spxConfirm || !spxConfirm.spxChain?.strikes?.length) return null;
+    const spxPx = spxConfirm.spxPrice;
+    // 1-2 strikes OTM ≈ 5-15 SPX points
+    const targetStrike = side === "C" ? spxPx + 10 : spxPx - 10;
+    let best = spxConfirm.spxChain.strikes[0];
+    let bestD = Math.abs(best.strike - targetStrike);
+    for (const s of spxConfirm.spxChain.strikes) {
+      const d = Math.abs(s.strike - targetStrike);
+      if (d < bestD) { best = s; bestD = d; }
+    }
+    const premium = side === "C" ? best.callMid : best.putMid;
+    const grade = side === "C" ? callGrade : putGrade;
+    const confidencePts = side === "C" ? callScore : putScore;
+    const baseProb = winRateForGrade(grade);
+    const probability = Math.min(95, Math.round(baseProb + (spxConfirm ? 5 : 0)));
+    const expectedReturnLow = Math.max(20, Math.round(confidencePts * 8));
+    const expectedReturnHigh = expectedReturnLow + 35;
+    const risk: "Low" | "Moderate" | "High" =
+      grade === "A" ? "Low" : grade === "B" ? "Moderate" : "High";
+    return {
+      strike: best.strike,
+      side,
+      expiration: spxConfirm.spxChain.expiration,
+      premium: premium && premium > 0 ? premium : null,
+      expectedReturnLow,
+      expectedReturnHigh,
+      probability,
+      risk,
+    };
+  }
+
+  const spxCall = pickSpx("C");
+  const spxPut = pickSpx("P");
+
+  // 50% profit analysis — uses expected move vs distance to nearest wall target.
+  const pickSide: "call" | "put" | null =
+    bias === "Bullish" ? "call" : bias === "Bearish" ? "put" : (bestCall && bestPut)
+      ? (bestCall.confidence >= bestPut.confidence ? "call" : "put")
+      : null;
+  let verdict: "YES" | "NO" | "MAYBE" = "MAYBE";
+  let reason = "Mixed signals — wait for confirmation.";
+  if (em && pickSide && callWall && putWall) {
+    const distToTarget = pickSide === "call" ? Math.abs(callWall - price) : Math.abs(price - putWall);
+    const moveRatio = em / Math.max(0.01, distToTarget);
+    const pickPick = pickSide === "call" ? spxCall : spxPut;
+    const pickConf = pickSide === "call" ? (bestCall?.confidence ?? 0) : (bestPut?.confidence ?? 0);
+    if (moveRatio >= 0.8 && pickConf >= 65 && (pickPick?.expectedReturnHigh ?? 0) >= 50) {
+      verdict = "YES";
+      reason = `Expected move ${em.toFixed(2)} covers ${(moveRatio * 100).toFixed(0)}% of distance to target; ${pickSide} setup confidence ${pickConf}%.`;
+    } else if (moveRatio < 0.4 || pickConf < 45) {
+      verdict = "NO";
+      reason = `Expected move ${em.toFixed(2)} is small relative to ${distToTarget.toFixed(2)} distance to target, or setup confidence too low (${pickConf}%).`;
+    } else {
+      verdict = "MAYBE";
+      reason = `Expected move ${em.toFixed(2)} covers ${(moveRatio * 100).toFixed(0)}% of distance to target; ${pickSide} confidence ${pickConf}%.`;
+    }
+  }
+
+  return {
+    bias, biasScore, directional, tradeQuality, confidence,
+    regime: regime?.type ?? "Unknown",
+    rangeLow, rangeHigh, em,
+    primarySupport, primaryResistance, institutionalCluster,
+    bestCall, bestPut, spxCall, spxPut,
+    fiftyPct: { verdict, reason, pickSide },
+  };
+}
+
+function biasTone(b: "Bullish" | "Bearish" | "Neutral") {
+  return b === "Bullish" ? "text-bull" : b === "Bearish" ? "text-bear" : "text-magnet";
+}
+function verdictTone(v: "YES" | "NO" | "MAYBE") {
+  return v === "YES" ? "bg-bull/20 text-bull border-bull/40" : v === "NO" ? "bg-bear/20 text-bear border-bear/40" : "bg-magnet/15 text-magnet border-magnet/40";
+}
+
+function TradeCommandCenter({
+  data, levels, livePrice, regime, spxConfirm, liveGrades,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  livePrice: number | null;
+  regime: GammaRegimeResult | null;
+  spxConfirm: SpxConfirmation | null;
+  liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null;
+}) {
+  const tcc = useMemo(
+    () => computeTradeCommandCenter(data, levels, livePrice, regime, spxConfirm, liveGrades),
+    [data, levels, livePrice, regime, spxConfirm, liveGrades],
+  );
+
+  // Expose to window for AI Review aggregation.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    (window as any).__marketWallsTCC = {
+      ticker: data.ticker,
+      expiration: data.expiration,
+      price: livePrice ?? data.price,
+      ...tcc,
+      magnetQuality: levels.magnetQuality,
+      magnetOverriddenByGamma: levels.magnetOverriddenByGamma,
+      activeMagnet: levels.activeMagnet?.strike ?? null,
+      magnetDistPct: levels.magnetDistPct,
+    };
+  }, [tcc, data, levels, livePrice]);
+
+  return (
+    <section className="rounded-xl border-2 border-primary/40 bg-gradient-to-br from-primary/5 to-card p-4 sm:p-5 shadow-lg">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold tracking-tight">
+            🎯 TRADE COMMAND CENTER
+          </h2>
+          <p className="text-[11px] text-muted-foreground">
+            Direction · Best Trade · Best SPX Contract · 50% Profit Analysis
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2 text-[11px]">
+          <span className="rounded-md border border-border bg-muted px-2 py-0.5">
+            Directional <span className="font-bold text-foreground">{tcc.directional}</span>/100
+          </span>
+          <span className="rounded-md border border-border bg-muted px-2 py-0.5">
+            Trade Quality <span className="font-bold text-foreground">{tcc.tradeQuality}</span>/100
+          </span>
+          <span className="rounded-md border border-border bg-muted px-2 py-0.5">
+            Confidence <span className="font-bold text-foreground">{tcc.confidence}</span>%
+          </span>
+        </div>
+      </div>
+
+      {/* SECTION A — MARKET OUTLOOK */}
+      <div className="mb-4 rounded-lg border border-border bg-background/40 p-3">
+        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          A · Market Outlook
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6 text-xs">
+          <div>
+            <div className="text-[10px] uppercase text-muted-foreground">Bias</div>
+            <div className={`text-lg font-bold ${biasTone(tcc.bias)}`}>{tcc.bias}</div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase text-muted-foreground">Regime</div>
+            <div className="text-sm font-semibold">{tcc.regime}</div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase text-muted-foreground">Expected Range</div>
+            <div className="font-mono text-sm">
+              {tcc.rangeLow != null ? fmt(tcc.rangeLow) : "—"} → {tcc.rangeHigh != null ? fmt(tcc.rangeHigh) : "—"}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase text-muted-foreground">Primary Support</div>
+            <div className="font-mono text-sm text-bull">{tcc.primarySupport != null ? `$${fmt(tcc.primarySupport)}` : "—"}</div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase text-muted-foreground">Primary Resistance</div>
+            <div className="font-mono text-sm text-bear">{tcc.primaryResistance != null ? `$${fmt(tcc.primaryResistance)}` : "—"}</div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase text-muted-foreground">Institutional Cluster</div>
+            <div className="font-mono text-sm text-magnet">
+              {tcc.institutionalCluster ? `$${fmt(tcc.institutionalCluster.strike)}` : "—"}
+              {tcc.institutionalCluster && (
+                <span className="ml-1 text-[10px] text-muted-foreground">({tcc.institutionalCluster.label})</span>
+              )}
+            </div>
+          </div>
+        </div>
+        {/* Magnet quality banner */}
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="text-muted-foreground">Active Magnet:</span>
+          <span className="font-mono font-semibold text-magnet">
+            {levels.activeMagnet ? `$${fmt(levels.activeMagnet.strike)}` : "—"}
+          </span>
+          <span className={`rounded border px-1.5 py-0.5 ${
+            levels.magnetQuality === "High" ? "bg-bull/15 text-bull border-bull/40"
+            : levels.magnetQuality === "Medium" ? "bg-magnet/15 text-magnet border-magnet/40"
+            : "bg-bear/15 text-bear border-bear/40"
+          }`}>
+            {levels.magnetQuality} Quality
+          </span>
+          {levels.magnetDistPct != null && (
+            <span className="text-muted-foreground">{levels.magnetDistPct.toFixed(2)}% from spot</span>
+          )}
+          {levels.magnetOverriddenByGamma && (
+            <span className="rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-primary">
+              Gamma Wall override active
+            </span>
+          )}
+          {levels.magnetQuality === "Low" && (
+            <span className="text-bear">Low confidence magnet — distant institutional positioning</span>
+          )}
+        </div>
+      </div>
+
+      {/* SECTION B — BEST TRADE TODAY */}
+      <div className="mb-4 grid gap-3 lg:grid-cols-2">
+        {(["call", "put"] as const).map((side) => {
+          const s = side === "call" ? tcc.bestCall : tcc.bestPut;
+          if (!s) return (
+            <div key={side} className="rounded-lg border border-border bg-background/40 p-3 text-xs text-muted-foreground">
+              Best {side === "call" ? "Call" : "Put"} Setup — insufficient data.
+            </div>
+          );
+          const accent = side === "call" ? "border-bull/40 bg-bull/5" : "border-bear/40 bg-bear/5";
+          const tone = side === "call" ? "text-bull" : "text-bear";
+          return (
+            <div key={side} className={`rounded-lg border-2 p-3 ${accent}`}>
+              <div className="mb-2 flex items-center justify-between">
+                <div className={`text-sm font-bold ${tone}`}>
+                  Best {side === "call" ? "Call" : "Put"} Setup
+                </div>
+                <div className="flex items-center gap-1.5 text-[10px]">
+                  <span className={`rounded border border-border bg-muted px-1.5 py-0.5 font-mono font-bold ${tone}`}>
+                    Grade {s.grade}
+                  </span>
+                  <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+                    {s.confidence}% conf
+                  </span>
+                  <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+                    {s.winRate}% win
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 font-mono text-xs">
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Entry {side === "call" ? "Above" : "Below"}</div>
+                  <div className="font-semibold">${fmt(s.entry)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Stop</div>
+                  <div className="font-semibold">${fmt(s.stop)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase text-muted-foreground">Target</div>
+                  <div className={`font-semibold ${tone}`}>${fmt(s.target)}</div>
+                </div>
+              </div>
+              <div className="mt-2 text-[11px] text-muted-foreground">
+                Expected move ±{fmt(s.expectedMove)} · {s.reasoning || "—"}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* SECTION C — SPX CONTRACT RECOMMENDATION */}
+      <div className="mb-4 grid gap-3 lg:grid-cols-2">
+        {(["C", "P"] as const).map((side) => {
+          const c = side === "C" ? tcc.spxCall : tcc.spxPut;
+          if (!c) return (
+            <div key={side} className="rounded-lg border border-border bg-background/40 p-3 text-xs text-muted-foreground">
+              SPX {side === "C" ? "Call" : "Put"} contract — waiting for SPX chain.
+            </div>
+          );
+          const tone = side === "C" ? "text-bull" : "text-bear";
+          return (
+            <div key={side} className="rounded-lg border border-border bg-background/40 p-3">
+              <div className="mb-1 flex items-center justify-between">
+                <div className={`font-mono text-sm font-bold ${tone}`}>
+                  SPX {c.strike.toFixed(0)}{c.side}
+                </div>
+                <span className={`rounded border px-1.5 py-0.5 text-[10px] ${
+                  c.risk === "Low" ? "bg-bull/15 text-bull border-bull/40"
+                  : c.risk === "Moderate" ? "bg-magnet/15 text-magnet border-magnet/40"
+                  : "bg-bear/15 text-bear border-bear/40"
+                }`}>
+                  {c.risk} Risk
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div><span className="text-muted-foreground">Expiration:</span> <span className="font-mono">{c.expiration}</span></div>
+                <div><span className="text-muted-foreground">Premium:</span> <span className="font-mono">{c.premium != null ? `$${fmt(c.premium)}` : "—"}</span></div>
+                <div><span className="text-muted-foreground">Expected Return:</span> <span className="font-mono">{c.expectedReturnLow}–{c.expectedReturnHigh}%</span></div>
+                <div><span className="text-muted-foreground">Probability:</span> <span className="font-mono">{c.probability}%</span></div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* SECTION D — 50% PROFIT ANALYSIS */}
+      <div className={`rounded-lg border-2 p-3 ${verdictTone(tcc.fiftyPct.verdict)}`}>
+        <div className="flex flex-wrap items-center gap-3">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider opacity-80">
+              D · Can I make 50%+ today?
+            </div>
+            <div className="text-2xl font-bold">{tcc.fiftyPct.verdict}</div>
+          </div>
+          <div className="flex-1 text-xs">
+            <div>{tcc.fiftyPct.reason}</div>
+            {tcc.fiftyPct.pickSide && (
+              <div className="mt-1 text-[11px] opacity-80">
+                Recommended side: <span className="font-mono font-bold uppercase">{tcc.fiftyPct.pickSide}</span>
+                {tcc.fiftyPct.pickSide === "call" && tcc.spxCall && (
+                  <> · SPX {tcc.spxCall.strike.toFixed(0)}C · projected {tcc.spxCall.expectedReturnLow}–{tcc.spxCall.expectedReturnHigh}%</>
+                )}
+                {tcc.fiftyPct.pickSide === "put" && tcc.spxPut && (
+                  <> · SPX {tcc.spxPut.strike.toFixed(0)}P · projected {tcc.spxPut.expectedReturnLow}–{tcc.spxPut.expectedReturnHigh}%</>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function Dashboard() {
@@ -571,6 +1126,14 @@ function Dashboard() {
 
         {data && levels && (
           <>
+            <TradeCommandCenter
+              data={data}
+              levels={levels}
+              livePrice={live.price}
+              regime={liveRegime}
+              spxConfirm={spxConfirm}
+              liveGrades={liveGrades}
+            />
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
             <KeyLevels

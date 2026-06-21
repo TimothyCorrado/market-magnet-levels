@@ -291,11 +291,55 @@ function buildReport(d: {
     ? d.log.map((e) => `- **${e.entry_date}** — ${e.feature}: ${e.description} _(${e.status})_`).join("\n")
     : "- (no entries)";
 
+  // Live Trade Command Center snapshot (set by the dashboard via window.__marketWallsTCC)
+  const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
+  const tccSection = tcc
+    ? `## 0. TRADE COMMAND CENTER (Primary AI Review Output)
+
+- **Ticker / Expiration**: ${tcc.ticker} · ${tcc.expiration}
+- **Live Price**: ${tcc.price?.toFixed?.(2) ?? tcc.price}
+- **Bias**: ${tcc.bias}  (score ${tcc.biasScore})
+- **Directional Score**: ${tcc.directional}/100
+- **Trade Quality Score**: ${tcc.tradeQuality}/100
+- **Confidence**: ${tcc.confidence}%
+- **Regime**: ${tcc.regime}
+- **Expected Range**: ${tcc.rangeLow?.toFixed?.(2) ?? "—"} → ${tcc.rangeHigh?.toFixed?.(2) ?? "—"} (EM ±${tcc.em?.toFixed?.(2) ?? "—"})
+- **Primary Support**: ${tcc.primarySupport ?? "—"}
+- **Primary Resistance**: ${tcc.primaryResistance ?? "—"}
+- **Institutional Cluster**: ${tcc.institutionalCluster ? `${tcc.institutionalCluster.strike} (${tcc.institutionalCluster.label})` : "—"}
+- **Active Magnet**: ${tcc.activeMagnet ?? "—"} (${tcc.magnetQuality} quality${tcc.magnetOverriddenByGamma ? ", Gamma Wall override" : ""}; ${tcc.magnetDistPct?.toFixed?.(2) ?? "—"}% from spot)
+
+### Best Call Setup
+${tcc.bestCall ? `- Grade ${tcc.bestCall.grade} · ${tcc.bestCall.confidence}% conf · win ${tcc.bestCall.winRate}%
+- Entry above ${tcc.bestCall.entry} · Stop ${tcc.bestCall.stop} · Target ${tcc.bestCall.target}
+- Reasoning: ${tcc.bestCall.reasoning}` : "- (not available)"}
+
+### Best Put Setup
+${tcc.bestPut ? `- Grade ${tcc.bestPut.grade} · ${tcc.bestPut.confidence}% conf · win ${tcc.bestPut.winRate}%
+- Entry below ${tcc.bestPut.entry} · Stop ${tcc.bestPut.stop} · Target ${tcc.bestPut.target}
+- Reasoning: ${tcc.bestPut.reasoning}` : "- (not available)"}
+
+### Recommended SPX Contracts
+- **Call**: ${tcc.spxCall ? `SPX ${tcc.spxCall.strike}${tcc.spxCall.side} · prem ${tcc.spxCall.premium ?? "—"} · exp return ${tcc.spxCall.expectedReturnLow}–${tcc.spxCall.expectedReturnHigh}% · prob ${tcc.spxCall.probability}% · ${tcc.spxCall.risk} risk` : "—"}
+- **Put**:  ${tcc.spxPut ? `SPX ${tcc.spxPut.strike}${tcc.spxPut.side} · prem ${tcc.spxPut.premium ?? "—"} · exp return ${tcc.spxPut.expectedReturnLow}–${tcc.spxPut.expectedReturnHigh}% · prob ${tcc.spxPut.probability}% · ${tcc.spxPut.risk} risk` : "—"}
+
+### 50% Profit Assessment
+- **Verdict**: ${tcc.fiftyPct.verdict}
+- **Side**: ${tcc.fiftyPct.pickSide ?? "—"}
+- **Reason**: ${tcc.fiftyPct.reason}
+
+---
+
+`
+    : "";
+
   return `# Market Walls — AI Review Package
 
 _Generated: ${now}_
 
 ---
+
+${tccSection}
 
 ## 1. App Summary
 
