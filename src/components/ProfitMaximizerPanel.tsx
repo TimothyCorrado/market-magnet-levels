@@ -459,6 +459,43 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     ? (expectedGainDollars / capitalRequired) * 100
     : 0;
 
+  // ---- Publish authoritative recommendation snapshot (v3.3 single source of truth) ----
+  if (typeof window !== "undefined") {
+    const w = window as unknown as { __profitMaximizerRec?: unknown };
+    if (recommended && !noValid && !noAffordable && projectedGain > 0) {
+      w.__profitMaximizerRec = {
+        version: "3.3.0",
+        source: "Profit Maximizer",
+        side,
+        sideLabel: side === "C" ? "CALL" : "PUT",
+        contractLabel: `SPX ${recommended.pick.contract.strike.toFixed(0)}${side}`,
+        strike: recommended.pick.contract.strike,
+        expiration: recommended.pick.contract.expiration,
+        spyTarget: props.spyTarget,
+        spxTarget,
+        premium: entryPx,
+        estAtTarget: targetPx,
+        projectedRoiPct: recommended.pick.expectedRoi * 100,
+        probabilityPct: recommended.probabilityV2 * 100,
+        qualityGrade: recommended.qualityGrade,
+        qualityScore: recommended.qualityScore,
+        evScore: recommended.evScore,
+        budget,
+        effectiveBudget: effectiveBudget === Infinity ? null : effectiveBudget,
+        contracts,
+        capitalRequired,
+        expectedGain: expectedGainDollars,
+        expectedRoiPct,
+        tp1: tp1Px,
+        tp2: tp2Px,
+        tp3: tp3Px,
+        sellLimit: sellLimitPx,
+      };
+    } else {
+      w.__profitMaximizerRec = null;
+    }
+  }
+
   const reasonFor = (label: "Best ROI" | "Best Balanced" | "Best Affordable", s: Scored | null) => {
     if (!s) return "—";
     if (label === "Best ROI") return `Highest projected return (${pct(s.pick.expectedRoi * 100)}).`;
