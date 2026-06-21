@@ -756,7 +756,15 @@ ${topN(spx?.topResistances, "callOI")}
 
 ---
 
-## 11. Change Log (last 50)
+## 11. Changes Since Last Review (grouped by category)
+
+${recentByCategory}
+
+### Feature Inventory vs Change Log
+
+${inventoryStatus}
+
+### Full Change Log (last ${d.log.length})
 
 ${logLines}
 
