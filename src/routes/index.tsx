@@ -800,6 +800,9 @@ function computeTradeCommandCenter(
 function biasTone(b: "Bullish" | "Bearish" | "Neutral") {
   return b === "Bullish" ? "text-bull" : b === "Bearish" ? "text-bear" : "text-magnet";
 }
+function verdictTone(v: "YES" | "NO" | "MAYBE") {
+  return v === "YES" ? "bg-bull/20 text-bull border-bull/40" : v === "NO" ? "bg-bear/20 text-bear border-bear/40" : "bg-magnet/15 text-magnet border-magnet/40";
+}
 
 function DirectionalPullPanel({ pull }: { pull: DirectionalPull }) {
   const tone =
