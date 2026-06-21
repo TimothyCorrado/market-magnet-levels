@@ -144,7 +144,9 @@ function score(
   if (distanceMoves > 1) probV2 *= Math.max(0.10, 1 / (distanceMoves * distanceMoves));
   probV2 = Math.max(0, Math.min(MAX_PROBABILITY, probV2));
 
-  // ----- Rejection: Reasonable Strike Filter -----
+  // ----- Rejection: Reasonable Strike Filter + Profitability (v3.2) -----
+  if (estTarget <= premium) reasons.push(`estimated value at target ($${estTarget.toFixed(2)}) ≤ entry premium ($${premium.toFixed(2)})`);
+  if (pick.expectedRoi <= 0) reasons.push(`expected ROI ${(pick.expectedRoi * 100).toFixed(0)}% ≤ 0`);
   if (distanceMoves > 3) reasons.push(`strike ${distanceMoves.toFixed(1)}× expected move from target`);
   if (probV2 < MIN_PROBABILITY) reasons.push(`probability ${(probV2 * 100).toFixed(0)}% below ${(MIN_PROBABILITY * 100).toFixed(0)}% floor`);
   if (estTarget < 0.05) reasons.push("estimated value at target ≈ $0");
@@ -152,7 +154,6 @@ function score(
 
   // ----- Lottery penalty -----
   const lottery = premium < LOTTERY_THRESHOLD;
-  // Require meaningful probability (>=15%) to keep a sub-$0.50 contract.
   if (lottery && probV2 < 0.15) reasons.push(`lottery ticket (premium $${premium.toFixed(2)}, prob ${(probV2 * 100).toFixed(0)}%)`);
 
   const roiPct = pick.expectedRoi * 100;
