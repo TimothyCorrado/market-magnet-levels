@@ -1283,6 +1283,40 @@ ${rec ? `- **Summary**: ${rec.sideLabel} · ${rec.contractLabel} · ROI ${(rec.p
 
 ---
 
+## v3.4.0 — Market Map Consistency Check
+
+${(() => {
+  const mm = typeof window !== "undefined"
+    ? ((window as unknown as { __marketMap?: Record<string, unknown> | null }).__marketMap ?? null)
+    : null;
+  const tccLive: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
+  if (!mm || !tccLive) {
+    return "- Market Map or Trade Command Center not yet rendered — consistency check skipped.";
+  }
+  const tccSupport = tccLive.primarySupport ?? null;
+  const tccResistance = tccLive.primaryResistance ?? null;
+  const tccMagnet = tccLive.activeMagnet ?? null;
+  const tccGamma = tccLive.gammaWall ?? null;
+  const eq = (a: unknown, b: unknown) =>
+    a == null && b == null ? true : a != null && b != null && Math.abs(Number(a) - Number(b)) < 0.005;
+  const checks = [
+    { name: "Primary Support", mm: mm.primarySupport, tcc: tccSupport },
+    { name: "Primary Resistance", mm: mm.primaryResistance, tcc: tccResistance },
+    { name: "Magnet", mm: mm.magnet, tcc: tccMagnet },
+    { name: "Gamma Wall", mm: mm.gammaWall, tcc: tccGamma },
+  ];
+  const mismatches = checks.filter((c) => !eq(c.mm, c.tcc));
+  const status = mismatches.length === 0
+    ? "✅ PASS — Market Map and Trade Command Center agree on all key levels."
+    : `⚠ MISMATCH — ${mismatches.length} field(s) disagree.`;
+  return `- **Status**: ${status}
+${checks.map((c) => `  - ${c.name}: MM=${c.mm ?? "—"} · TCC=${c.tcc ?? "—"} ${eq(c.mm, c.tcc) ? "✓" : "⚠"}`).join("\n")}
+- **Market Map Bias**: ${mm.bias ?? "—"} · **TCC Bias**: ${tccLive.bias ?? "—"}`;
+})()}
+
+---
+
+
 ## v3.1.0 — Profit Maximizer Diagnostics
 
 ${(() => {

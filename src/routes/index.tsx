@@ -2063,6 +2063,12 @@ function Dashboard() {
 
         {data && levels && (
           <>
+            <MarketMap
+              data={data}
+              levels={levels}
+              livePrice={live.price}
+              spxConfirm={spxConfirm}
+            />
             <TradeCommandCenter
               data={data}
               levels={levels}
@@ -2083,7 +2089,7 @@ function Dashboard() {
             {viewMode === "simple" && (
               <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-card/40 p-4 text-center">
                 <p className="text-xs text-muted-foreground">
-                  Detailed sections (Strike Map, SPX Confirmation, Historical Setup Analytics, Setup Outcome Tracker, Probability Engine, Raw Tables, Diagnostics) are hidden in Simple Mode.
+                  Detailed sections (SPX Confirmation, Historical Setup Analytics, Setup Outcome Tracker, Probability Engine, Raw Tables, Diagnostics) are hidden in Simple Mode.
                 </p>
                 <p className="text-[11px] text-muted-foreground">
                   All backend calculations are still included in the{" "}
@@ -2174,11 +2180,6 @@ function Dashboard() {
                   confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
                   liveGrades={liveGrades}
                 />
-                <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
-                  <SummaryCard data={data} levels={levels} />
-                  <StrikeChart data={data} levels={levels} spxMarks={spxConfirm?.topMarks ?? []} />
-                </div>
-                <TopLevelsTable price={data.price} levels={levels} />
                 <Snapshots rows={snapshots.data ?? []} />
                 {debug && <RawDataTable rows={levels.pool} price={data.price} />}
                 <button
@@ -2975,6 +2976,141 @@ function PriceLine({ price }: { price: number }) {
       </span>
       <div className="h-px flex-1 bg-primary" />
     </div>
+  );
+}
+
+// ============================================================================
+// MARKET MAP (v3.4) — sits above Trade Command Center.
+// Reuses the same `levels` source as TCC so support/resistance/magnet/gamma
+// always agree. Publishes window.__marketMap for the AI Review consistency
+// check.
+// ============================================================================
+function MarketMap({
+  data,
+  levels,
+  livePrice,
+  spxConfirm,
+}: {
+  data: OptionsData;
+  levels: Levels;
+  livePrice: number | null;
+  spxConfirm: SpxConfirmation | null;
+}) {
+  const price = livePrice ?? data.price;
+  const primarySupport = levels.supports[0]?.strike ?? levels.putWall?.strike ?? null;
+  const primaryResistance = levels.resistances[0]?.strike ?? levels.callWall?.strike ?? null;
+  const magnetStrike = levels.activeMagnet?.strike ?? null;
+  const gammaStrike = levels.gammaWall?.strike ?? null;
+  const topSpx = spxConfirm?.topMarks?.[0] ?? null;
+  const bias = useMemo(() => computeBias(price, levels), [price, levels]);
+
+  // Publish for cross-panel consistency check.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    (window as any).__marketMap = {
+      ticker: data.ticker,
+      price,
+      primarySupport,
+      primaryResistance,
+      magnet: magnetStrike,
+      gammaWall: gammaStrike,
+      bias: bias.label,
+      generatedAtUtc: new Date().toISOString(),
+    };
+  }, [data.ticker, price, primarySupport, primaryResistance, magnetStrike, gammaStrike, bias.label]);
+
+  // Plain-English interpretation.
+  const interpretation = (() => {
+    if (primarySupport != null && primaryResistance != null) {
+      const supDist = price - primarySupport;
+      const resDist = primaryResistance - price;
+      const supStr = levels.supports[0]?.strength ?? 0;
+      const resStr = levels.resistances[0]?.strength ?? 0;
+      const onSupport = Math.abs(supDist) / price < 0.0015;
+      const onResistance = Math.abs(resDist) / price < 0.0015;
+      if (onSupport) {
+        return `Price is sitting on support ${fmt(primarySupport)}. If support holds, calls have the better setup; if it breaks, puts have room toward ${fmt(levels.supports[1]?.strike ?? primarySupport - (primaryResistance - primarySupport) * 0.5)}.`;
+      }
+      if (onResistance) {
+        return `Price is testing resistance ${fmt(primaryResistance)}. If resistance holds, puts have the better setup; if it breaks, calls open up toward ${fmt(levels.resistances[1]?.strike ?? primaryResistance + (primaryResistance - primarySupport) * 0.5)}.`;
+      }
+      const stronger = resStr > supStr ? "Resistance" : "Support";
+      const tail =
+        stronger === "Resistance"
+          ? `upside may struggle unless ${fmt(primaryResistance)} breaks.`
+          : `downside may struggle unless ${fmt(primarySupport)} breaks.`;
+      return `Price is between support ${fmt(primarySupport)} and resistance ${fmt(primaryResistance)}. ${stronger} is stronger, so ${tail}`;
+    }
+    if (primarySupport != null) return `Only support detected at ${fmt(primarySupport)} — no validated resistance in range.`;
+    if (primaryResistance != null) return `Only resistance detected at ${fmt(primaryResistance)} — no validated support in range.`;
+    return "No validated support or resistance in the current strike range.";
+  })();
+
+  const Chip = ({ label, value, tone }: { label: string; value: string; tone: string }) => (
+    <div className={`rounded-md border px-2 py-1 ${tone}`}>
+      <div className="text-[9px] uppercase tracking-wider opacity-80">{label}</div>
+      <div className="font-mono text-xs font-semibold">{value}</div>
+    </div>
+  );
+
+  return (
+    <section className="rounded-xl border-2 border-magnet/40 bg-gradient-to-br from-magnet/5 to-card p-4 sm:p-5 shadow-lg">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 className="text-base font-bold tracking-tight">🗺️ MARKET MAP</h2>
+          <p className="text-[11px] text-muted-foreground">
+            Where price may struggle, pin, reject, or bounce.
+          </p>
+        </div>
+        <div className="text-[10px] text-muted-foreground">
+          {data.ticker} · same levels as Trade Command Center
+        </div>
+      </div>
+
+      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <Chip label="Price" value={`$${fmt(price)}`} tone="border-primary/40 bg-primary/10 text-primary" />
+        <Chip
+          label="Primary Support"
+          value={primarySupport != null ? `$${fmt(primarySupport)}` : "—"}
+          tone="border-bull/40 bg-bull/10 text-bull"
+        />
+        <Chip
+          label="Primary Resistance"
+          value={primaryResistance != null ? `$${fmt(primaryResistance)}` : "—"}
+          tone="border-bear/40 bg-bear/10 text-bear"
+        />
+        <Chip
+          label="Magnet"
+          value={magnetStrike != null ? `$${fmt(magnetStrike)}` : "—"}
+          tone="border-magnet/40 bg-magnet/10 text-magnet"
+        />
+        <Chip
+          label="Gamma Wall"
+          value={gammaStrike != null ? `$${fmt(gammaStrike)}` : "—"}
+          tone="border-border bg-secondary/40 text-foreground"
+        />
+        <Chip
+          label="SPX Confirmed"
+          value={topSpx ? `${topSpx.label} ${fmt(topSpx.strike)}` : "—"}
+          tone="border-border bg-secondary/40 text-foreground"
+        />
+      </div>
+
+      <div className="mb-3 rounded-md border border-border bg-background/40 p-2.5 text-xs leading-relaxed">
+        <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+          Interpretation
+        </div>
+        <p className="mt-1 font-mono text-foreground">{interpretation}</p>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
+        <SummaryCard data={data} levels={levels} />
+        <StrikeChart data={data} levels={levels} spxMarks={spxConfirm?.topMarks ?? []} />
+      </div>
+      <div className="mt-4">
+        <TopLevelsTable price={price} levels={levels} />
+      </div>
+    </section>
   );
 }
 
