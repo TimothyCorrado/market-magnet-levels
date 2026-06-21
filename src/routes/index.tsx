@@ -1258,7 +1258,7 @@ function TradeCommandCenter({
               strength: directionalPull.strength,
               target: directionalPull.target,
             }}
-            wallAgreementScore={wallAgreement?.score ?? null}
+            wallAgreementScore={wallAgreement?.agreementScore != null ? wallAgreement.agreementScore * 10 : null}
             gammaHitRatePct={hist?.targets?.gammaWall?.hitRate ?? null}
             magnetHitRatePct={hist?.targets?.magnet?.hitRate ?? null}
           />
