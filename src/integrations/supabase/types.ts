@@ -98,6 +98,9 @@ export type Database = {
           created_at: string
           day_type: string | null
           favorable_excursion_pct: number | null
+          futures_overnight_pct: number | null
+          futures_score: number | null
+          futures_state: string | null
           gamma_migration_class: string | null
           gamma_migration_score: number | null
           gamma_regime: string | null
@@ -143,6 +146,9 @@ export type Database = {
           created_at?: string
           day_type?: string | null
           favorable_excursion_pct?: number | null
+          futures_overnight_pct?: number | null
+          futures_score?: number | null
+          futures_state?: string | null
           gamma_migration_class?: string | null
           gamma_migration_score?: number | null
           gamma_regime?: string | null
@@ -188,6 +194,9 @@ export type Database = {
           created_at?: string
           day_type?: string | null
           favorable_excursion_pct?: number | null
+          futures_overnight_pct?: number | null
+          futures_score?: number | null
+          futures_state?: string | null
           gamma_migration_class?: string | null
           gamma_migration_score?: number | null
           gamma_regime?: string | null

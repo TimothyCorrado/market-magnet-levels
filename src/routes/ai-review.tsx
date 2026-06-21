@@ -24,7 +24,7 @@ export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
 });
 
-const APP_VERSION = "1.7.0";
+const APP_VERSION = "1.8.0";
 const BUILD_DATE = "2026-06-21";
 
 /**
@@ -65,6 +65,7 @@ const KNOWN_FEATURES: KnownFeature[] = [
   { feature: "50% Profit Analysis", description: "YES/NO/MAYBE verdict comparing Expected Move to target distance for the best setup.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21" },
   { feature: "Change Log Categories & Backfill", description: "Added category/version/author to change log, missing-entry detection, and one-click backfill.", category: "AI Review", version: "1.6.0", entry_date: "2026-06-21" },
   { feature: "Historical Setup Analytics v1", description: "Setup fingerprints, historical match engine, target/time-to-target analytics, and TCC integration that learns from past outcomes instead of relying purely on theoretical scoring.", category: "New Feature", version: "1.7.0", entry_date: "2026-06-21" },
+  { feature: "ES Futures Confirmation Engine v1", description: "Overnight ES E-mini quote, SPX-wall distance scoring (-10..+10), and TCC adjustments to bias / confidence / trade quality / setup grade. Designed as the first source of a pluggable Confirmation Engine (VIX/QQQ/breadth next).", category: "New Feature", version: "1.8.0", entry_date: "2026-06-21" },
 ];
 
 const CATEGORY_BADGE: Record<string, string> = {
@@ -544,6 +545,20 @@ ${tcc.bestPut ? `- Grade ${tcc.bestPut.grade} · ${tcc.bestPut.confidence}% conf
 - **Side**: ${tcc.fiftyPct.pickSide ?? "—"}
 - **Reason**: ${tcc.fiftyPct.reason}
 
+### ES Futures Confirmation
+${tcc.futuresConfirmation && tcc.futuresConfirmation.available ? `- **Symbol**: ${tcc.futuresConfirmation.symbol}
+- **Current**: ${tcc.futuresConfirmation.price?.toFixed?.(2) ?? "—"} (prev close ${tcc.futuresConfirmation.previousClose?.toFixed?.(2) ?? "—"})
+- **Overnight**: ${(tcc.futuresConfirmation.overnightPct ?? 0) >= 0 ? "+" : ""}${tcc.futuresConfirmation.overnightPct?.toFixed?.(2)}% (${(tcc.futuresConfirmation.overnightPoints ?? 0) >= 0 ? "+" : ""}${tcc.futuresConfirmation.overnightPoints?.toFixed?.(2)} pts)
+- **State**: ${tcc.futuresConfirmation.state}
+- **Score**: ${tcc.futuresConfirmation.score >= 0 ? "+" : ""}${tcc.futuresConfirmation.score} / ±10
+- **Bias Impact**: ${tcc.futuresConfirmation.biasImpact}
+- **Confidence Impact**: ${tcc.futuresConfirmation.confidenceImpact >= 0 ? "+" : ""}${tcc.futuresConfirmation.confidenceImpact}
+- **Trade Quality Impact**: ${tcc.futuresConfirmation.tradeQualityImpact >= 0 ? "+" : ""}${tcc.futuresConfirmation.tradeQualityImpact}
+- **Setup Grade Shift**: ${tcc.futuresConfirmation.gradeShift === 0 ? "no change" : tcc.futuresConfirmation.gradeShift > 0 ? "↑ upgraded by 1" : "↓ downgraded by 1"}
+- **Distances vs SPX Walls**: ${tcc.futuresConfirmation.distances.map((d: any) => `${d.label} ${d.level?.toFixed?.(2) ?? "—"} (${d.distance != null ? (d.distance >= 0 ? "+" : "") + d.distance.toFixed(2) : "—"})`).join(" · ")}
+- **Reasoning**: ${tcc.futuresConfirmation.reasons.join("; ")}
+- **Last Update**: ${tcc.futuresConfirmation.lastUpdate ?? "—"} · Source: Yahoo Finance` : `- _Futures data unavailable${tcc.futuresConfirmation?.errorReason ? ` (${tcc.futuresConfirmation.errorReason})` : ""} — TCC operating without futures confirmation._`}
+
 ### Historical Setup Analytics
 - **Setup Fingerprint**: \`${tcc.fingerprint ?? "—"}\`
 ${tcc.history ? `- **Historical Matches**: ${tcc.history.matches}
@@ -621,7 +636,7 @@ ${bullet(mem.discoveries)}
 | Trade Planner | Enabled | Combined recommendation | all signals | Medium | Production |
 | Probability Engine | Enabled | Outcome-calibrated hit-rates | setup_outcomes | Low-Medium | Experimental |
 | Wall Migration Analysis | Enabled | Day-over-day wall drift | snapshots history | Medium | Production |
-| Futures Confirmation | Not Implemented | ES futures confluence | — | — | Planned |
+| ES Futures Confirmation Engine | Enabled | Overnight ES vs SPX walls; feeds bias / confidence / trade quality / grade | Yahoo Finance (ES=F) | Medium | Production |
 | AI Review Package | Enabled | This report | All sources | — | Production |
 
 ---

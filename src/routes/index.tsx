@@ -11,6 +11,8 @@ import { fetchSnapshotHealth, type SnapshotHealth } from "@/lib/snapshot-health.
 import { fetchRecentDaily, type DailyBar } from "@/lib/planner.functions";
 import { fetchHistoricalMatches, type HistoricalSetupMatches } from "@/lib/historical-setup.functions";
 import { buildSetupFingerprint, describeFingerprint, positionVs } from "@/lib/setup-fingerprint";
+import { useFuturesQuote } from "@/lib/useFuturesQuote";
+import { computeFuturesConfirmation, shiftGrade, adjustBias, type Confirmation } from "@/lib/confirmation-engine";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -745,10 +747,58 @@ function TradeCommandCenter({
   const history = historyQ.data ?? null;
 
   // Final TCC including history (re-runs once history loads).
-  const tcc = useMemo(
+  const baseTcc = useMemo(
     () => computeTradeCommandCenter(data, levels, livePrice, regime, spxConfirm, liveGrades, history),
     [data, levels, livePrice, regime, spxConfirm, liveGrades, history],
   );
+
+  // ── Futures Confirmation Engine (v1: ES E-mini S&P 500) ───────────────────
+  const marketOpenForFutures = data.session?.state !== "CLOSED";
+  const futuresQ = useFuturesQuote("ES=F", marketOpenForFutures);
+  const futuresConf: Confirmation = useMemo(
+    () =>
+      computeFuturesConfirmation({
+        quote: futuresQ.data ?? null,
+        error: futuresQ.error ? (futuresQ.error as Error).message : null,
+        spxPutWall: spxConfirm?.spxLevels?.putWall?.strike ?? null,
+        spxCallWall: spxConfirm?.spxLevels?.callWall?.strike ?? null,
+        spxGammaWall: spxConfirm?.spxLevels?.gammaWall?.strike ?? null,
+        spxActiveMagnet:
+          spxConfirm?.spxLevels?.activeMagnet?.strike ??
+          spxConfirm?.spxLevels?.magnet?.strike ??
+          null,
+        spyBias: baseTcc.bias,
+      }),
+    [futuresQ.data, futuresQ.error, spxConfirm, baseTcc.bias],
+  );
+
+  // Apply confirmation adjustments post-hoc.
+  const tcc = useMemo(() => {
+    if (!futuresConf.available) return baseTcc;
+    const adjustedBias = adjustBias(baseTcc.bias, futuresConf);
+    const adjConfidence = Math.min(
+      100,
+      Math.max(0, baseTcc.confidence + futuresConf.confidenceImpact),
+    );
+    const adjTradeQuality = Math.min(
+      100,
+      Math.max(0, baseTcc.tradeQuality + futuresConf.tradeQualityImpact),
+    );
+    const adjBestCall = baseTcc.bestCall
+      ? { ...baseTcc.bestCall, grade: shiftGrade(baseTcc.bestCall.grade, futuresConf.gradeShift) }
+      : null;
+    const adjBestPut = baseTcc.bestPut
+      ? { ...baseTcc.bestPut, grade: shiftGrade(baseTcc.bestPut.grade, futuresConf.gradeShift) }
+      : null;
+    return {
+      ...baseTcc,
+      bias: adjustedBias,
+      confidence: adjConfidence,
+      tradeQuality: adjTradeQuality,
+      bestCall: adjBestCall,
+      bestPut: adjBestPut,
+    };
+  }, [baseTcc, futuresConf]);
 
   // Expose to window for AI Review aggregation.
   useEffect(() => {
@@ -762,8 +812,9 @@ function TradeCommandCenter({
       magnetOverriddenByGamma: levels.magnetOverriddenByGamma,
       activeMagnet: levels.activeMagnet?.strike ?? null,
       magnetDistPct: levels.magnetDistPct,
+      futuresConfirmation: futuresConf,
     };
-  }, [tcc, data, levels, livePrice]);
+  }, [tcc, data, levels, livePrice, futuresConf]);
 
   return (
     <section className="rounded-xl border-2 border-primary/40 bg-gradient-to-br from-primary/5 to-card p-4 sm:p-5 shadow-lg">
@@ -853,6 +904,14 @@ function TradeCommandCenter({
           )}
         </div>
       </div>
+
+      {/* SECTION A2 — FUTURES CONFIRMATION (ES) */}
+      <FuturesConfirmationPanel
+        conf={futuresConf}
+        loading={futuresQ.isFetching && !futuresQ.data}
+      />
+
+
 
       {/* SECTION B — BEST TRADE TODAY */}
       <div className="mb-4 grid gap-3 lg:grid-cols-2">
@@ -975,6 +1034,116 @@ function TradeCommandCenter({
     </section>
   );
 }
+
+function futuresStateTone(state: Confirmation["state"]): string {
+  if (state === "Bullish") return "bg-bull/15 text-bull border-bull/40";
+  if (state === "Bearish") return "bg-bear/15 text-bear border-bear/40";
+  if (state === "Neutral") return "bg-magnet/15 text-magnet border-magnet/40";
+  return "bg-muted/30 text-muted-foreground border-border";
+}
+
+function FuturesConfirmationPanel({ conf, loading }: { conf: Confirmation; loading?: boolean }) {
+  if (!conf.available) {
+    return (
+      <div className="mb-4 rounded-lg border border-dashed border-border bg-background/40 p-3">
+        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          A2 · Futures Confirmation (ES)
+        </div>
+        <div className="text-xs text-muted-foreground">
+          {loading ? "Loading ES futures…" : "Futures data unavailable — TCC operating without futures confirmation."}
+          {conf.errorReason && <span className="ml-1 text-bear">({conf.errorReason})</span>}
+        </div>
+      </div>
+    );
+  }
+  const pctSign = (conf.overnightPct ?? 0) >= 0 ? "+" : "";
+  const ptsSign = (conf.overnightPoints ?? 0) >= 0 ? "+" : "";
+  return (
+    <div className="mb-4 rounded-lg border border-border bg-background/40 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            A2 · Futures Confirmation
+          </div>
+          <div className="text-sm font-bold">
+            {conf.symbol} <span className="font-mono">{conf.price?.toFixed(2)}</span>
+            <span className="ml-2 text-xs text-muted-foreground">
+              prev close <span className="font-mono">{conf.previousClose?.toFixed(2)}</span>
+            </span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className={`rounded border px-1.5 py-0.5 font-semibold ${futuresStateTone(conf.state)}`}>
+            {conf.state}
+          </span>
+          <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono">
+            Score {conf.score >= 0 ? "+" : ""}{conf.score}
+          </span>
+          <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+            Overnight <span className={`font-mono font-semibold ${
+              (conf.overnightPct ?? 0) > 0 ? "text-bull" : (conf.overnightPct ?? 0) < 0 ? "text-bear" : ""
+            }`}>{pctSign}{conf.overnightPct?.toFixed(2)}%</span>
+          </span>
+          <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+            Points <span className="font-mono">{ptsSign}{conf.overnightPoints?.toFixed(2)}</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 text-[11px]">
+        {conf.distances.map((d) => (
+          <div key={d.label} className="rounded border border-border bg-muted/30 px-2 py-1">
+            <div className="text-[10px] uppercase text-muted-foreground">{d.label}</div>
+            <div className="font-mono">
+              {d.level != null ? d.level.toFixed(2) : "—"}
+              {d.distance != null && (
+                <span className={`ml-2 ${d.distance > 0 ? "text-bull" : d.distance < 0 ? "text-bear" : ""}`}>
+                  {d.distance >= 0 ? "+" : ""}{d.distance.toFixed(2)}
+                </span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+          Confidence Impact <span className={`font-mono font-semibold ${
+            conf.confidenceImpact > 0 ? "text-bull" : conf.confidenceImpact < 0 ? "text-bear" : ""
+          }`}>{conf.confidenceImpact >= 0 ? "+" : ""}{conf.confidenceImpact}</span>
+        </span>
+        <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+          Trade Quality Impact <span className={`font-mono font-semibold ${
+            conf.tradeQualityImpact > 0 ? "text-bull" : conf.tradeQualityImpact < 0 ? "text-bear" : ""
+          }`}>{conf.tradeQualityImpact >= 0 ? "+" : ""}{conf.tradeQualityImpact}</span>
+        </span>
+        {conf.gradeShift !== 0 && (
+          <span className={`rounded border px-1.5 py-0.5 ${
+            conf.gradeShift > 0 ? "bg-bull/15 text-bull border-bull/40" : "bg-bear/15 text-bear border-bear/40"
+          }`}>
+            Setup Grade {conf.gradeShift > 0 ? "↑ upgraded" : "↓ downgraded"}
+          </span>
+        )}
+        {conf.biasImpact !== "Neutral" && (
+          <span className={`rounded border px-1.5 py-0.5 ${
+            conf.biasImpact === "Reinforced" ? "bg-bull/15 text-bull border-bull/40" : "bg-bear/15 text-bear border-bear/40"
+          }`}>
+            Bias {conf.biasImpact}
+          </span>
+        )}
+      </div>
+
+      <div className="mt-2 text-[11px] text-muted-foreground">
+        {conf.reasons.join(" · ")}
+      </div>
+      <div className="mt-1 text-[10px] text-muted-foreground">
+        Source: Yahoo Finance · Updated {conf.lastUpdate ? new Date(conf.lastUpdate).toLocaleTimeString() : "—"}
+      </div>
+    </div>
+  );
+}
+
+
 
 function qualityBadge(q: HistoricalSetupMatches["quality"]) {
   switch (q) {
