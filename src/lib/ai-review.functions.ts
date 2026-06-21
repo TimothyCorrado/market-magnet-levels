@@ -248,3 +248,100 @@ export const recordReviewSession = createServerFn({ method: "POST" }).handler(
     return { sessionId: nextCount, lastReviewAt: now };
   },
 );
+
+/**
+ * Auto-sync the roadmap: any feature names listed in `implementedFeatures`
+ * that still appear under "planned" or "in_progress" are removed from those
+ * buckets and merged into "implemented". Prevents stale roadmap entries from
+ * contradicting the actual feature inventory.
+ */
+export const syncRoadmap = createServerFn({ method: "POST" })
+  .inputValidator((d: { implementedFeatures: string[] }) => d)
+  .handler(
+    async ({
+      data,
+    }): Promise<{
+      moved: { from: "planned" | "in_progress"; feature: string }[];
+      planned: string[];
+      in_progress: string[];
+      implemented: string[];
+    }> => {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { data: row } = await supabaseAdmin
+        .from("project_memory" as any)
+        .select("value")
+        .eq("key", "roadmap")
+        .maybeSingle();
+      const v = ((row as any)?.value ?? {}) as {
+        implemented?: string[];
+        in_progress?: string[];
+        planned?: string[];
+        future?: string[];
+        rejected?: string[];
+      };
+      const implemented = Array.isArray(v.implemented) ? [...v.implemented] : [];
+      const in_progress = Array.isArray(v.in_progress) ? [...v.in_progress] : [];
+      const planned = Array.isArray(v.planned) ? [...v.planned] : [];
+      const future = Array.isArray(v.future) ? v.future : [];
+      const rejected = Array.isArray(v.rejected) ? v.rejected : [];
+
+      const implementedLower = new Set(
+        data.implementedFeatures.map((f) => f.trim().toLowerCase()),
+      );
+      // Match if the roadmap item CONTAINS (or is contained in) any known feature name.
+      const matches = (item: string) => {
+        const lo = item.trim().toLowerCase();
+        for (const f of implementedLower) {
+          if (!f) continue;
+          if (lo === f || lo.includes(f) || f.includes(lo)) return true;
+        }
+        return false;
+      };
+
+      const moved: { from: "planned" | "in_progress"; feature: string }[] = [];
+      const nextPlanned = planned.filter((p) => {
+        if (matches(p)) {
+          moved.push({ from: "planned", feature: p });
+          return false;
+        }
+        return true;
+      });
+      const nextInProgress = in_progress.filter((p) => {
+        if (matches(p)) {
+          moved.push({ from: "in_progress", feature: p });
+          return false;
+        }
+        return true;
+      });
+      const implSet = new Set(implemented.map((s) => s.trim().toLowerCase()));
+      const nextImplemented = [...implemented];
+      for (const m of moved) {
+        if (!implSet.has(m.feature.trim().toLowerCase())) {
+          nextImplemented.push(m.feature);
+          implSet.add(m.feature.trim().toLowerCase());
+        }
+      }
+
+      if (moved.length) {
+        const value = {
+          implemented: nextImplemented,
+          in_progress: nextInProgress,
+          planned: nextPlanned,
+          future,
+          rejected,
+        };
+        const { error } = await supabaseAdmin
+          .from("project_memory" as any)
+          .upsert({ key: "roadmap", value, updated_at: new Date().toISOString() });
+        if (error) throw new Error(error.message);
+      }
+
+      return {
+        moved,
+        planned: nextPlanned,
+        in_progress: nextInProgress,
+        implemented: nextImplemented,
+      };
+    },
+  );
+
