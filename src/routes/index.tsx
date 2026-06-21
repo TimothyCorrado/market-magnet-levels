@@ -5517,7 +5517,7 @@ function useSpxConfirmation(
       .slice(0, 3)
       .map(({ strike, label }) => ({ strike, label }));
 
-    return { ratio, spxPrice, spxLevels, spyEq, topMarks, confirm };
+    return { ratio, spxPrice, spxChain, spxLevels, rangePct, spyEq, topMarks, confirm };
   }, [enabled, spyData, spyLevels, spyLivePrice, rangePct, spxSpotQ.data, spxChainQ.data]);
 }
 
