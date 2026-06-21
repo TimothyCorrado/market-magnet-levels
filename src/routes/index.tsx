@@ -526,6 +526,10 @@ function computeTradeCommandCenter(
     const best = Math.max(liveGrades.callScore, liveGrades.putScore);
     conf += Math.min(15, best * 1.5);
   }
+  // Historical confidence adjustment — only applied when sample size is
+  // Moderate (≥20) or High (≥100). See historical-setup.functions.
+  const historyConfAdj = history?.confidenceAdjustment ?? 0;
+  conf += historyConfAdj;
   const confidence = Math.min(100, Math.max(0, Math.round(conf)));
 
   // Trade quality — distinct: average of best-side grade strength + SPX align.
@@ -539,6 +543,10 @@ function computeTradeCommandCenter(
     tq += avgScore * 5;
   }
   if (levels.magnetQuality === "High") tq += 10;
+  // Historical trade-quality nudge: half the magnitude of the confidence delta.
+  if (history && (history.quality === "Moderate" || history.quality === "High")) {
+    tq += Math.round(historyConfAdj * 0.5);
+  }
   const tradeQuality = Math.min(100, Math.max(0, Math.round(tq)));
 
   const rangeLow = em != null ? price - em : null;
