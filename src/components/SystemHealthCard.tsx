@@ -93,14 +93,16 @@ export function SystemHealthCard({ knownFeatures }: { knownFeatures: KnownFeatur
     if (typeof window !== "undefined") {
       (window as any).__marketWallsHealth = h;
     }
-    // Self-healing: attempt snapshot recovery silently if coverage is low.
-    if (h.autoStatus.snapshotCoveragePct < 80) {
-      runRecovery({ data: { ticker: "SPY", staleMinutes: 8 } })
+    // Self-healing v2 (2.7.0): standard recovery at <80%, aggressive at <50%.
+    const cov = h.autoStatus.snapshotCoveragePct;
+    if (cov < 80) {
+      const mode = cov < 50 ? "aggressive" : "standard";
+      runRecovery({ data: { ticker: "SPY", mode } })
         .then((res) => {
           if (res.recovered) {
-            setRecoveryMsg(`✓ Auto-recovered missing snapshot (${res.ageMinutes ?? "?"} min gap)`);
+            setRecoveryMsg(`✓ Auto-recovered missing snapshot (${mode} mode, ${res.ageMinutes ?? "?"} min gap)`);
           } else if (res.attempted) {
-            setRecoveryMsg(`⚠ Recovery attempt failed (${res.reason})`);
+            setRecoveryMsg(`⚠ Recovery attempt failed (${mode} mode, ${res.reason})`);
           }
         })
         .catch(() => {});
