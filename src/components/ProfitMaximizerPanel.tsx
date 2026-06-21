@@ -57,17 +57,17 @@ function daysUntil(iso: string): number {
 function buildRawContracts(
   chain: SpxChainLike,
   side: "C" | "P",
-  spxTarget: number,
   spxPrice: number,
 ): RawContract[] {
-  // Wider window so cheap OTM strikes affordable on small budgets are included.
-  const lo = Math.min(spxPrice, spxTarget) - 150;
-  const hi = Math.max(spxPrice, spxTarget) + 150;
+  // Scan the FULL loaded SPX chain so cheap OTM strikes are not excluded.
+  // For PUTs: include strikes at or below spot (plus a small ITM buffer).
+  // For CALLs: include strikes at or above spot (plus a small ITM buffer).
   const out: RawContract[] = [];
   for (const r of chain.strikes) {
-    if (r.strike < lo || r.strike > hi) continue;
     const mid = side === "C" ? r.callMid : r.putMid;
     if (!mid || mid <= 0) continue;
+    if (side === "P" && r.strike > spxPrice + 50) continue;
+    if (side === "C" && r.strike < spxPrice - 50) continue;
     out.push({
       strike: r.strike,
       side,
@@ -78,6 +78,7 @@ function buildRawContracts(
   }
   return out;
 }
+
 
 // Persist budget so AI Review / TCC can mirror the value.
 function loadBudget(): number {
