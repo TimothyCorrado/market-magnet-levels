@@ -332,10 +332,10 @@ export function computeSignalAttribution(i: AttributionInputs): SignalAttributio
   // ── Trust Score ──────────────────────────────────────────────────────────
   let trust = 100;
   let trustDetails: string[] = [];
-  if (i.history == null || i.history.matches < 20) {
+  if (i.history == null || i.history.matches < 10) {
     trust -= 25;
     trustDetails.push("limited historical data");
-  } else if (i.history.matches < 50) {
+  } else if (i.history.matches < 30) {
     trust -= 10;
     trustDetails.push("moderate historical sample");
   }
