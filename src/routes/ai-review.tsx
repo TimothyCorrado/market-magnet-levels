@@ -155,7 +155,15 @@ function AIReviewPage() {
       return;
     }
     try {
-      await addLog({ data: { feature: logFeature.trim(), description: logDesc.trim() } });
+      await addLog({
+        data: {
+          feature: logFeature.trim(),
+          description: logDesc.trim(),
+          category: logCategory,
+          version: logVersion.trim() || undefined,
+          author: "User",
+        },
+      });
       setLogFeature("");
       setLogDesc("");
       toast.success("Change log entry added");
@@ -210,8 +218,8 @@ function AIReviewPage() {
         </CardContent>
       </Card>
 
+      <MissingChangesCard />
       <RecentChangesCard />
-
 
       <Card>
         <CardHeader>
@@ -228,12 +236,115 @@ function AIReviewPage() {
             value={logDesc}
             onChange={(e) => setLogDesc(e.target.value)}
           />
-          <Button size="sm" onClick={appendChange}>
-            Add to Change Log
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <select
+              className="rounded-md border border-border bg-background px-2 py-1 text-sm"
+              value={logCategory}
+              onChange={(e) => setLogCategory(e.target.value as ChangeCategory)}
+            >
+              {CHANGE_CATEGORIES.map((c) => (
+                <option key={c} value={c}>{CATEGORY_BADGE[c]} {c}</option>
+              ))}
+            </select>
+            <Input
+              placeholder="Version"
+              value={logVersion}
+              onChange={(e) => setLogVersion(e.target.value)}
+              className="w-32"
+            />
+            <Button size="sm" onClick={appendChange}>
+              Add to Change Log
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function MissingChangesCard() {
+  const getLog = useServerFn(fetchChangeLog);
+  const runBackfill = useServerFn(backfillChangeLog);
+  const [missing, setMissing] = useState<KnownFeature[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function scan() {
+    setBusy(true);
+    try {
+      const log = await getLog();
+      const have = new Set(log.map((e) => e.feature.trim().toLowerCase()));
+      setMissing(KNOWN_FEATURES.filter((f) => !have.has(f.feature.trim().toLowerCase())));
+    } catch {
+      setMissing([]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function backfill() {
+    setBusy(true);
+    try {
+      const res = await runBackfill({ data: { features: KNOWN_FEATURES } });
+      toast.success(`Backfilled ${res.inserted} change log ${res.inserted === 1 ? "entry" : "entries"}`);
+      await scan();
+    } catch (e: any) {
+      toast.error(e?.message ?? "Backfill failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle className="text-base">
+          Feature Inventory vs Change Log
+          {missing && (
+            <span className="ml-2 text-xs text-muted-foreground">
+              {missing.length === 0
+                ? "✓ in sync"
+                : `${missing.length} missing entr${missing.length === 1 ? "y" : "ies"}`}
+            </span>
+          )}
+        </CardTitle>
+        <div className="flex gap-2">
+          <Button size="sm" variant="outline" onClick={scan} disabled={busy}>
+            {missing === null ? "Scan" : "Rescan"}
+          </Button>
+          <Button size="sm" onClick={backfill} disabled={busy}>
+            Generate Missing Change Logs
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        {missing === null ? (
+          <p className="text-xs text-muted-foreground">
+            Click Scan to compare the {KNOWN_FEATURES.length} known features against the change log.
+            Use Generate Missing Change Logs to backfill any gaps.
+          </p>
+        ) : missing.length === 0 ? (
+          <p className="text-xs text-emerald-500">
+            ✓ All {KNOWN_FEATURES.length} known features have change log entries.
+          </p>
+        ) : (
+          <ul className="space-y-1.5 text-xs">
+            {missing.map((f) => (
+              <li key={f.feature} className="flex flex-wrap items-baseline gap-2">
+                <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-500">
+                  Missing
+                </span>
+                <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
+                  {CATEGORY_BADGE[f.category]} {f.category}
+                </span>
+                <span className="font-medium">{f.feature}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">v{f.version}</span>
+                <span className="text-muted-foreground">— {f.description}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
