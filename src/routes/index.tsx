@@ -5346,12 +5346,20 @@ function SnapshotHealthCard({ ticker }: { ticker: string }) {
             backend cron · every 5 min · 8:30 AM – 3:00 PM CT (Mon–Fri, holidays skipped)
           </span>
         </div>
-        <Link
-          to="/dev"
-          className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-muted/70"
-        >
-          Developer Settings →
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            to="/ai-review"
+            className="rounded border border-primary/40 bg-primary/10 px-2 py-0.5 font-mono text-[10px] text-primary hover:bg-primary/20"
+          >
+            🤖 AI Review →
+          </Link>
+          <Link
+            to="/dev"
+            className="rounded border border-border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground hover:bg-muted/70"
+          >
+            Developer Settings →
+          </Link>
+        </div>
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
