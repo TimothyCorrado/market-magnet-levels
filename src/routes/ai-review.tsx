@@ -79,6 +79,7 @@ const KNOWN_FEATURES: KnownFeature[] = [
   { feature: "Wall Agreement Engine v1", description: "Institutional cluster detection: groups SPY/SPX walls, gamma, magnet, and ES futures into clusters, emits 0–10 agreement score, primary support/resistance clusters, and confidence/trade-quality adjustments fed into the TCC.", category: "New Feature", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:30:00Z" },
   { feature: "AI Review Roadmap Auto-Sync", description: "Generate now auto-moves implemented features out of 'planned'/'in_progress' on every run; adds a Consistency Check section to the report.", category: "AI Review", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:35:00Z" },
   { feature: "Strike Range Sync", description: "AI Review Package now reports the LIVE strike range (Tight ±1% / Normal ±3% / Wide ±5%) from the running app rather than the historical default.", category: "Bug Fix", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:40:00Z" },
+  { feature: "ES Futures Reliability & Yahoo 401 Fix", description: "Switched ES=F fetch to Yahoo v8/chart (no crumb required), eliminating the 401 that disabled futures confirmation. Added data-age and reliability (High/Medium/Low) to the Confirmation object and AI Review.", category: "Bug Fix", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:55:00Z" },
 ];
 
 const CATEGORY_BADGE: Record<string, string> = {
@@ -663,7 +664,7 @@ ${tcc.futuresConfirmation && tcc.futuresConfirmation.available ? `- **Symbol**: 
 - **Setup Grade Shift**: ${tcc.futuresConfirmation.gradeShift === 0 ? "no change" : tcc.futuresConfirmation.gradeShift > 0 ? "↑ upgraded by 1" : "↓ downgraded by 1"}
 - **Distances vs SPX Walls**: ${tcc.futuresConfirmation.distances.map((d: any) => `${d.label} ${d.level?.toFixed?.(2) ?? "—"} (${d.distance != null ? (d.distance >= 0 ? "+" : "") + d.distance.toFixed(2) : "—"})`).join(" · ")}
 - **Reasoning**: ${tcc.futuresConfirmation.reasons.join("; ")}
-- **Last Update**: ${tcc.futuresConfirmation.lastUpdate ?? "—"} · Source: Yahoo Finance` : `- _Futures data unavailable${tcc.futuresConfirmation?.errorReason ? ` (${tcc.futuresConfirmation.errorReason})` : ""} — TCC operating without futures confirmation._`}
+- **Last Update**: ${tcc.futuresConfirmation.lastUpdate ?? "—"} · **Data Age**: ${tcc.futuresConfirmation.ageSeconds != null ? Math.round(tcc.futuresConfirmation.ageSeconds / 60) + " min" : "—"} · **Reliability**: ${tcc.futuresConfirmation.reliability} · Source: Yahoo Finance (v8/chart)` : `- _Futures data unavailable${tcc.futuresConfirmation?.errorReason ? ` (${tcc.futuresConfirmation.errorReason})` : ""} — TCC operating without futures confirmation._`}
 
 ### Historical Setup Analytics
 - **Setup Fingerprint**: \`${tcc.fingerprint ?? "—"}\`

@@ -41,27 +41,56 @@ export const fetchFuturesQuote = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<FuturesQuote> => {
     const num = (v: any): number | null =>
       typeof v === "number" && isFinite(v) ? v : null;
-    const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(
-      data.symbol,
-    )}`;
-    const res = await fetch(url, { headers: HEADERS });
-    if (!res.ok) throw new Error(`Yahoo HTTP ${res.status}`);
-    const json: any = await res.json();
-    const q = json?.quoteResponse?.result?.[0];
-    if (!q) throw new Error("No futures quote returned");
+
+    // Yahoo's v7/quote endpoint now requires a crumb cookie and returns 401
+    // anonymously. v8/chart works without auth and gives us last price + prev
+    // close via meta. Fall back to query2 if query1 rate-limits.
+    const path = `/v8/finance/chart/${encodeURIComponent(data.symbol)}?interval=1m&range=1d&includePrePost=true`;
+    const hosts = [
+      `https://query1.finance.yahoo.com${path}`,
+      `https://query2.finance.yahoo.com${path}`,
+    ];
+    let json: any = null;
+    let lastErr: string | null = null;
+    for (const url of hosts) {
+      try {
+        const res = await fetch(url, { headers: HEADERS });
+        if (!res.ok) { lastErr = `Yahoo HTTP ${res.status}`; continue; }
+        json = await res.json();
+        if (json) break;
+      } catch (e: any) {
+        lastErr = e?.message ?? "fetch failed";
+      }
+    }
+    if (!json) throw new Error(lastErr ?? "Futures fetch failed");
+
+    const result = json?.chart?.result?.[0];
+    const meta = result?.meta;
+    if (!meta) throw new Error("No futures quote returned");
+
     const price =
-      num(q.regularMarketPrice) ??
-      num(q.postMarketPrice) ??
-      num(q.preMarketPrice) ??
-      num(q.regularMarketPreviousClose);
+      num(meta.regularMarketPrice) ??
+      num(meta.postMarketPrice) ??
+      num(meta.preMarketPrice) ??
+      num(meta.chartPreviousClose);
     const previousClose =
-      num(q.regularMarketPreviousClose) ?? num(q.previousClose) ?? price;
+      num(meta.chartPreviousClose) ??
+      num(meta.previousClose) ??
+      num(meta.regularMarketPreviousClose) ??
+      price;
     if (price == null || previousClose == null)
       throw new Error("Futures price unavailable");
+
     const points = +(price - previousClose).toFixed(2);
     const pct = previousClose
       ? +(((price - previousClose) / previousClose) * 100).toFixed(3)
       : 0;
+    const tsSec =
+      num(meta.regularMarketTime) ??
+      num(result?.timestamp?.[result.timestamp.length - 1]);
+    const ts = tsSec
+      ? new Date(tsSec * 1000).toISOString()
+      : new Date().toISOString();
     return {
       symbol: data.symbol,
       price,
@@ -69,9 +98,9 @@ export const fetchFuturesQuote = createServerFn({ method: "GET" })
       overnightPoints: points,
       overnightPct: pct,
       state: classify(pct),
-      marketState: typeof q.marketState === "string" ? q.marketState : "UNKNOWN",
+      marketState: typeof meta.marketState === "string" ? meta.marketState : "UNKNOWN",
       source: "Yahoo Finance",
-      ts: new Date().toISOString(),
+      ts,
     };
   });
 
