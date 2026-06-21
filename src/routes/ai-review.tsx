@@ -501,7 +501,10 @@ function buildReport(d: {
   session: ReviewSessionInfo;
   generatedAt: string;
   roadmapSync: { moved: { from: "planned" | "in_progress"; feature: string }[] };
+  systemHealth: SystemHealth;
+  autoMaint: { ranAt: string; inserted: number; insertedFeatures: string[]; moved: { from: string; feature: string }[]; ok: boolean } | null;
 }): string {
+
   const generatedCT = fmtCT(d.generatedAt, true);
   const stats = d.stats ?? { totalSnapshots: 0, totalOutcomes: 0, totalTradingDays: 0, gradeCounts: { A: 0, B: 0, C: 0, D: 0 } };
   const mem = d.memory ?? {
