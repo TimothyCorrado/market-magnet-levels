@@ -800,9 +800,51 @@ function computeTradeCommandCenter(
 function biasTone(b: "Bullish" | "Bearish" | "Neutral") {
   return b === "Bullish" ? "text-bull" : b === "Bearish" ? "text-bear" : "text-magnet";
 }
-function verdictTone(v: "YES" | "NO" | "MAYBE") {
-  return v === "YES" ? "bg-bull/20 text-bull border-bull/40" : v === "NO" ? "bg-bear/20 text-bear border-bear/40" : "bg-magnet/15 text-magnet border-magnet/40";
+
+function DirectionalPullPanel({ pull }: { pull: DirectionalPull }) {
+  const tone =
+    pull.direction === "Bullish"
+      ? "bg-bull/10 border-bull/40 text-bull"
+      : pull.direction === "Bearish"
+        ? "bg-bear/10 border-bear/40 text-bear"
+        : "bg-secondary/40 border-border text-foreground";
+  return (
+    <div className={`mt-2 rounded-md border px-3 py-2 ${tone}`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <div className="text-[10px] uppercase tracking-wider opacity-80">
+            Directional Pull
+          </div>
+          <div className="text-sm font-bold">
+            {pull.direction}
+            {pull.target != null && pull.direction !== "Neutral"
+              ? ` toward ${fmt(pull.target)}`
+              : ""}
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="text-[10px] uppercase opacity-80">Pull Strength</div>
+          <div className="font-mono text-sm font-semibold">
+            {pull.strength.toFixed(1)}/10
+          </div>
+        </div>
+      </div>
+      {pull.reasons.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5 text-[11px] font-mono opacity-90">
+          {pull.reasons.slice(0, 4).map((r, i) => (
+            <li key={i}>· {r}</li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-1.5 text-[9px] uppercase tracking-wider opacity-60">
+        Hit rates: Magnet {(pull.inputs.magnetHitRate * 100).toFixed(1)}% · Gamma{" "}
+        {(pull.inputs.gammaHitRate * 100).toFixed(1)}%
+        {pull.inputs.sameStrike ? " · confluence ×1.5" : ""}
+      </div>
+    </div>
+  );
 }
+
 
 function TradeCommandCenter({
   data, levels, livePrice, regime, spxConfirm, liveGrades, strikeRange,
