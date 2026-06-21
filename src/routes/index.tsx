@@ -998,6 +998,11 @@ function TradeCommandCenter({
       {/* SECTION A3 — WALL AGREEMENT ENGINE */}
       <WallAgreementPanel agreement={wallAgreement} price={livePrice ?? data.price} />
 
+      {/* SECTION A4 — SIGNAL ATTRIBUTION (Confidence / Trade Quality / Trust) */}
+      <SignalAttributionPanel attribution={attribution} bias={tcc.bias} />
+
+
+
 
 
 
