@@ -104,7 +104,7 @@ export const fetchFuturesWinRates = createServerFn({ method: "GET" })
       .eq("ticker", data.ticker)
       .not("futures_state", "is", null)
       .limit(2000);
-    const arr = (rows ?? []) as Array<{
+    const arr = ((rows ?? []) as unknown) as Array<{
       futures_state: string | null;
       bias: string | null;
       call_success: boolean | null;
