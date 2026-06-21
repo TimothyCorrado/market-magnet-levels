@@ -271,7 +271,7 @@ export function computeSignalAttribution(i: AttributionInputs): SignalAttributio
     confContribs.push(p);
   }
 
-  if (i.magnetQuality === "Low") {
+  if (i.magnetQuality === "Low" || i.magnetQuality === "None") {
     const p: AttributionItem = {
       label: "Low Magnet Quality",
       points: -3,
@@ -358,7 +358,7 @@ export function computeSignalAttribution(i: AttributionInputs): SignalAttributio
     trust -= 5;
     trustDetails.push("SPX OI proxy");
   }
-  if (i.magnetQuality === "Low") {
+  if (i.magnetQuality === "Low" || i.magnetQuality === "None") {
     trust -= 5;
     trustDetails.push("weak magnet quality");
   }
