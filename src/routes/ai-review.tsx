@@ -132,7 +132,7 @@ function AIReviewPage() {
       });
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
-        roadmapSync: sync, systemHealth, autoMaint, backfill,
+        roadmapSync: sync, systemHealth, autoMaint, backfill, engineStatus,
       });
 
       setReport(out);
