@@ -782,13 +782,24 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     };
 
     const sideSummary = (r: SideResult | null) => {
-      if (!r) return { scanned: 0, valid: 0, affordable: 0, rejected: 0, best: null as any };
+      if (!r) return { scanned: 0, valid: 0, affordable: 0, rejected: 0, best: null as any, diagnostics: null as any };
       const rec = r.recommended;
       return {
         scanned: r.scored.length,
         valid: r.valid.length,
         affordable: r.affordable.length,
         rejected: r.scored.filter((s) => s.rejected).length,
+        diagnostics: r.diagnostics,
+        spxTarget: r.spxTarget,
+        expectedMove: r.expectedMove,
+        dte: r.dte,
+        cheapest: r.cheapest
+          ? {
+              contract: `SPX ${r.cheapest.pick.contract.strike.toFixed(0)}${r.side}`,
+              premium: r.cheapest.pick.currentPremium,
+              costPerContract: r.cheapest.pick.currentPremium * 100,
+            }
+          : null,
         best: rec
           ? {
               contract: `SPX ${rec.pick.contract.strike.toFixed(0)}${r.side}`,
