@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,7 +12,6 @@ import {
   fetchProjectMemory,
   fetchChangeLog,
   addChangeLogEntry,
-  backfillChangeLog,
   fetchReviewSession,
   recordReviewSession,
   syncRoadmap,
@@ -22,70 +21,27 @@ import {
   type ChangeCategory,
   type ReviewSessionInfo,
 } from "@/lib/ai-review.functions";
+
 import { fetchDbStats } from "@/routes/diagnostics";
 import { fmtCT, fmtCTDate, fmtCTTime, fmtCTRelative } from "@/lib/format-ct";
+import {
+  KNOWN_FEATURES,
+  APP_VERSION,
+  APP_BUILD_DATE,
+  type KnownFeature,
+} from "@/lib/known-features";
+import { useAutoMaintenance } from "@/lib/auto-maintenance";
+import {
+  computeSystemHealth,
+  confidenceLabelFor,
+  type SystemHealth,
+} from "@/lib/system-health";
 
 export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
 });
 
-const APP_VERSION = "2.2.0";
-const BUILD_DATE = "2026-06-21";
-
-/**
- * Authoritative feature inventory. Every shipped feature should appear here
- * so the change-log backfill can detect and insert missing entries.
- *
- * `entry_at` is the precise ship timestamp (Central Time). It is persisted as
- * `created_at` on backfill so the chronological timeline reflects ship order
- * even when multiple features land on the same calendar day.
- */
-type KnownFeature = {
-  feature: string;
-  description: string;
-  category: ChangeCategory;
-  version: string;
-  entry_date: string; // YYYY-MM-DD when shipped (UTC date)
-  entry_at: string;   // ISO timestamp — precise ship time
-};
-
-const KNOWN_FEATURES: KnownFeature[] = [
-  { feature: "Market Walls", description: "Live SPY put/call/magnet/gamma walls from the Yahoo option chain.", category: "New Feature", version: "1.0.0", entry_date: "2026-06-01", entry_at: "2026-06-01T14:30:00Z" },
-  { feature: "Strike Map", description: "Visual map of strikes and walls around current spot.", category: "New Feature", version: "1.0.0", entry_date: "2026-06-01", entry_at: "2026-06-01T15:00:00Z" },
-  { feature: "SPX Institutional Confirmation", description: "SPX walls converted to SPY-equivalent for confluence.", category: "New Feature", version: "1.1.0", entry_date: "2026-06-05", entry_at: "2026-06-05T15:30:00Z" },
-  { feature: "SPX Contract Optimizer", description: "Picks optimal SPX strike/expiration based on probability × payoff.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-10", entry_at: "2026-06-10T15:30:00Z" },
-  { feature: "Historical Intelligence", description: "Wall migration class + gamma regime derived from snapshot history.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-12", entry_at: "2026-06-12T15:30:00Z" },
-  { feature: "Setup Grades", description: "A/B/C/D scoring combining confluence, SPX confirmation, and historical hit rate.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-12", entry_at: "2026-06-12T16:00:00Z" },
-  { feature: "Auto Snapshot System", description: "5-minute pg_cron job collecting snapshots 8:30–15:00 CT.", category: "Infrastructure", version: "1.3.0", entry_date: "2026-06-14", entry_at: "2026-06-14T15:00:00Z" },
-  { feature: "Snapshot Audit", description: "Per-day coverage % and missing-block detection.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-15", entry_at: "2026-06-15T14:30:00Z" },
-  { feature: "Setup Outcome Tracker", description: "OHLC vs walls + favorable/adverse excursion stored per trading day.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-15", entry_at: "2026-06-15T16:00:00Z" },
-  { feature: "Trade Planner", description: "Combines walls, SPX confirmation, history into a recommendation with target/stop.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-16", entry_at: "2026-06-16T15:00:00Z" },
-  { feature: "SPX OI Proxy", description: "Yahoo does not publish SPX OI — replaced zeros with a premium-depth proxy (mid × 1000).", category: "Data Source Change", version: "1.4.0", entry_date: "2026-06-18", entry_at: "2026-06-18T14:00:00Z" },
-  { feature: "SPX Debug Panel", description: "Live SPX data-quality panel showing loaded contracts, OI stats, and top strikes.", category: "Enhancement", version: "1.4.0", entry_date: "2026-06-18", entry_at: "2026-06-18T15:00:00Z" },
-  { feature: "App Diagnostics", description: "/diagnostics page with full system overview and copyable report.", category: "New Feature", version: "1.4.0", entry_date: "2026-06-19", entry_at: "2026-06-19T15:00:00Z" },
-  { feature: "AI Review Package", description: "/ai-review page that generates a one-click Markdown report for AI review.", category: "AI Review", version: "1.5.0", entry_date: "2026-06-21", entry_at: "2026-06-21T15:30:00Z" },
-  { feature: "Project Memory", description: "Persistent project_memory and change_log tables seeded with goals, lessons, discoveries.", category: "Infrastructure", version: "1.5.0", entry_date: "2026-06-21", entry_at: "2026-06-21T15:35:00Z" },
-  { feature: "AI Review Accessibility", description: "Header button, floating shortcut, and Snapshot Status quick-link to /ai-review.", category: "UI Improvement", version: "1.5.0", entry_date: "2026-06-21", entry_at: "2026-06-21T15:45:00Z" },
-  { feature: "Trade Command Center v1", description: "Decision-engine view: bias, expected range, best call/put setups, SPX contract picks, 50% profit assessment.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T16:42:00Z" },
-  { feature: "SPX Magnet Fix", description: "Restricted magnet candidates to strikes within ±10% of spot to eliminate far-off-spot resolutions.", category: "Bug Fix", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T16:50:00Z" },
-  { feature: "Active Magnet Logic", description: "When magnet quality is Low and Gamma Wall is within 5% of spot, Gamma Wall overrides as primary gravity level.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T16:55:00Z" },
-  { feature: "Magnet Quality Scoring", description: "Classifies magnet as High/Medium/Low based on % distance from spot.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T17:00:00Z" },
-  { feature: "Trade Quality Scoring", description: "0–100 trade-quality and directional scores derived from wall positioning and SPX confirmation.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T17:05:00Z" },
-  { feature: "50% Profit Analysis", description: "YES/NO/MAYBE verdict comparing Expected Move to target distance for the best setup.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T17:10:00Z" },
-  { feature: "Change Log Categories & Backfill", description: "Added category/version/author to change log, missing-entry detection, and one-click backfill.", category: "AI Review", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T17:20:00Z" },
-  { feature: "Historical Setup Analytics v1", description: "Setup fingerprints, historical match engine, target/time-to-target analytics, and TCC integration that learns from past outcomes instead of relying purely on theoretical scoring.", category: "New Feature", version: "1.7.0", entry_date: "2026-06-21", entry_at: "2026-06-21T18:08:00Z" },
-  { feature: "ES Futures Confirmation Engine v1", description: "Overnight ES E-mini quote, SPX-wall distance scoring (-10..+10), and TCC adjustments to bias / confidence / trade quality / setup grade. Designed as the first source of a pluggable Confirmation Engine (VIX/QQQ/breadth next).", category: "New Feature", version: "1.8.0", entry_date: "2026-06-21", entry_at: "2026-06-21T18:25:00Z" },
-  { feature: "Change Log Timestamps & Review Sessions", description: "Central Time timestamps on every change log entry, optional source-prompt field, review session counter, and 'Timeline Since Last Review' in the AI Review Package.", category: "AI Review", version: "1.9.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:00:00Z" },
-  { feature: "Wall Agreement Engine v1", description: "Institutional cluster detection: groups SPY/SPX walls, gamma, magnet, and ES futures into clusters, emits 0–10 agreement score, primary support/resistance clusters, and confidence/trade-quality adjustments fed into the TCC.", category: "New Feature", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:30:00Z" },
-  { feature: "AI Review Roadmap Auto-Sync", description: "Generate now auto-moves implemented features out of 'planned'/'in_progress' on every run; adds a Consistency Check section to the report.", category: "AI Review", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:35:00Z" },
-  { feature: "Strike Range Sync", description: "AI Review Package now reports the LIVE strike range (Tight ±1% / Normal ±3% / Wide ±5%) from the running app rather than the historical default.", category: "Bug Fix", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:40:00Z" },
-  { feature: "ES Futures Reliability & Yahoo 401 Fix", description: "Switched ES=F fetch to Yahoo v8/chart (no crumb required), eliminating the 401 that disabled futures confirmation. Added data-age and reliability (High/Medium/Low) to the Confirmation object and AI Review.", category: "Bug Fix", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:55:00Z" },
-  { feature: "Decision-First Redesign (Simple/Advanced Modes)", description: "New Simple Mode shows only TCC, Market Summary, Why-This-Plan, Data-Quality Warning and snapshot health. Advanced Mode reveals all detailed sections. Mode persists in localStorage. AI Review Package still includes every backend calculation (Hidden Backend Details).", category: "UI Improvement", version: "2.1.0", entry_date: "2026-06-21", entry_at: "2026-06-21T20:10:00Z" },
-  { feature: "Signal Attribution Engine v1", description: "Itemised confidence and trade-quality breakdowns, bias attribution, reliability penalties, Trust Score (data reliability 0-100), and confidence calibration cap based on historical sample size. Replaces black-box scoring with explainable contributors fed into TCC, Why-This-Plan, and AI Review.", category: "New Feature", version: "2.2.0", entry_date: "2026-06-21", entry_at: "2026-06-21T20:40:00Z" },
-  { feature: "Confidence Calibration", description: "Hard caps on confidence based on historical sample size (n<20 → 75%, n<50 → 85%, n<100 → 95%). Prevents unrealistically high confidence when there is little historical validation.", category: "Calculation Change", version: "2.2.0", entry_date: "2026-06-21", entry_at: "2026-06-21T20:42:00Z" },
-  { feature: "Trust Score", description: "0-100 score quantifying confidence in the DATA (sample size, snapshot coverage, ES freshness, SPX proxy, magnet quality). Surfaced in TCC, Market Summary, and AI Review so users can tell setup confidence from data confidence.", category: "New Feature", version: "2.2.0", entry_date: "2026-06-21", entry_at: "2026-06-21T20:44:00Z" },
-  { feature: "Wall Agreement Score", description: "Already implemented as part of Wall Agreement Engine v1 — listed explicitly so roadmap auto-sync moves it from Planned to Implemented.", category: "New Feature", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:31:00Z" },
-];
+const BUILD_DATE = APP_BUILD_DATE;
 
 const CATEGORY_BADGE: Record<string, string> = {
   "New Feature": "✨",
@@ -97,6 +53,7 @@ const CATEGORY_BADGE: Record<string, string> = {
   "AI Review": "🤖",
   "Infrastructure": "🧱",
 };
+
 
 function AIReviewPage() {
   const [report, setReport] = useState("");
@@ -125,6 +82,12 @@ function AIReviewPage() {
   const stampSession = useServerFn(recordReviewSession);
   const runSyncRoadmap = useServerFn(syncRoadmap);
 
+  // Self-healing: silently backfill missing change-log entries and sync the
+  // roadmap on every mount so the user never needs to click "Rescan" or
+  // "Generate Missing Change Logs" manually.
+  const autoMaint = useAutoMaintenance(KNOWN_FEATURES);
+
+
   async function generate(): Promise<string | null> {
     setBusy(true);
     try {
@@ -148,10 +111,16 @@ function AIReviewPage() {
         getSession().catch(() => ({ sessionId: 1, lastReviewAt: null } as ReviewSessionInfo)),
       ]);
       const generatedAt = new Date().toISOString();
+      const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
+      const systemHealth = computeSystemHealth({
+        spyHealth, audit, dbStats: stats, changeLog: log,
+        knownFeatures: KNOWN_FEATURES, roadmap: memory?.roadmap ?? null, tcc,
+      });
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
-        roadmapSync: sync,
+        roadmapSync: sync, systemHealth, autoMaint,
       });
+
       setReport(out);
       setMeta({
         generatedAt,
@@ -329,7 +298,6 @@ function AIReviewPage() {
 
 function MissingChangesCard() {
   const getLog = useServerFn(fetchChangeLog);
-  const runBackfill = useServerFn(backfillChangeLog);
   const [missing, setMissing] = useState<KnownFeature[] | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -346,18 +314,13 @@ function MissingChangesCard() {
     }
   }
 
-  async function backfill() {
-    setBusy(true);
-    try {
-      const res = await runBackfill({ data: { features: KNOWN_FEATURES } });
-      toast.success(`Backfilled ${res.inserted} change log ${res.inserted === 1 ? "entry" : "entries"}`);
-      await scan();
-    } catch (e: any) {
-      toast.error(e?.message ?? "Backfill failed");
-    } finally {
-      setBusy(false);
-    }
-  }
+  // Auto-scan on mount. The auto-maintenance hook above has already
+  // backfilled, so this normally reports "in sync" with no user action.
+  useEffect(() => {
+    const t = setTimeout(scan, 800);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <Card>
@@ -367,36 +330,29 @@ function MissingChangesCard() {
           {missing && (
             <span className="ml-2 text-xs text-muted-foreground">
               {missing.length === 0
-                ? "✓ in sync"
-                : `${missing.length} missing entr${missing.length === 1 ? "y" : "ies"}`}
+                ? "✓ in sync (auto-maintained)"
+                : `${missing.length} pending auto-backfill`}
             </span>
           )}
         </CardTitle>
-        <div className="flex gap-2">
-          <Button size="sm" variant="outline" onClick={scan} disabled={busy}>
-            {missing === null ? "Scan" : "Rescan"}
-          </Button>
-          <Button size="sm" onClick={backfill} disabled={busy}>
-            Generate Missing Change Logs
-          </Button>
-        </div>
+        <Button size="sm" variant="outline" onClick={scan} disabled={busy}>
+          Refresh
+        </Button>
       </CardHeader>
       <CardContent>
         {missing === null ? (
-          <p className="text-xs text-muted-foreground">
-            Click Scan to compare the {KNOWN_FEATURES.length} known features against the change log.
-            Use Generate Missing Change Logs to backfill any gaps (timestamps preserved in CT).
-          </p>
+          <p className="text-xs text-muted-foreground">Scanning…</p>
         ) : missing.length === 0 ? (
           <p className="text-xs text-emerald-500">
             ✓ All {KNOWN_FEATURES.length} known features have change log entries.
+            Maintained automatically — no manual action required.
           </p>
         ) : (
           <ul className="space-y-1.5 text-xs">
             {missing.map((f) => (
               <li key={f.feature} className="flex flex-wrap items-baseline gap-2">
                 <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-500">
-                  Missing
+                  Pending auto-backfill
                 </span>
                 <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
                   {CATEGORY_BADGE[f.category]} {f.category}
@@ -413,6 +369,7 @@ function MissingChangesCard() {
     </Card>
   );
 }
+
 
 function RecentChangesCard() {
   const getLog = useServerFn(fetchChangeLog);
@@ -532,7 +489,10 @@ function buildReport(d: {
   session: ReviewSessionInfo;
   generatedAt: string;
   roadmapSync: { moved: { from: "planned" | "in_progress"; feature: string }[] };
+  systemHealth: SystemHealth;
+  autoMaint: { ranAt: string; inserted: number; insertedFeatures: string[]; moved: { from: string; feature: string }[]; ok: boolean } | null;
 }): string {
+
   const generatedCT = fmtCT(d.generatedAt, true);
   const stats = d.stats ?? { totalSnapshots: 0, totalOutcomes: 0, totalTradingDays: 0, gradeCounts: { A: 0, B: 0, C: 0, D: 0 } };
   const mem = d.memory ?? {
@@ -786,6 +746,42 @@ ${d.roadmapSync.moved.length === 0 ? "- _(no changes — roadmap already in sync
 - **Last UI Change**: ${lastTouch(lastUi)}
 
 ---
+
+## System Health (Auto-Maintained)
+
+- **Overall Health**: **${d.systemHealth.overall}/100 · ${d.systemHealth.tier}**
+${d.systemHealth.pillars.map((p) => `- **${p.label}**: ${p.score}/100 · ${p.tier} — ${p.detail}`).join("\n")}
+
+### Auto-Maintenance Status
+- **Change Log Missing**: ${d.systemHealth.autoStatus.changeLogMissing === 0 ? "✓ none — auto-backfill keeps log in sync" : `⚠ ${d.systemHealth.autoStatus.changeLogMissing} (auto-backfill will repair on next mount)`}
+- **Roadmap Stale Entries**: ${d.systemHealth.autoStatus.roadmapStale === 0 ? "✓ none — auto-sync keeps roadmap accurate" : `⚠ ${d.systemHealth.autoStatus.roadmapStale}`}
+- **Snapshot Coverage Today**: ${d.systemHealth.autoStatus.snapshotCoveragePct}% ${d.systemHealth.autoStatus.snapshotCoveragePct < 50 ? "(CRITICAL)" : d.systemHealth.autoStatus.snapshotCoveragePct < 80 ? "(warning — self-healing will attempt recovery)" : ""}
+- **Snapshot Recovery Rate (5-day)**: ${d.systemHealth.autoStatus.snapshotRecoveryRatePct}%
+- **Historical Data Progress**: ${d.systemHealth.autoStatus.outcomesProgress.current} / ${d.systemHealth.autoStatus.outcomesProgress.target} outcomes (${d.systemHealth.autoStatus.outcomesProgress.pct}%) · estimated confidence: **${confidenceLabelFor(d.systemHealth.autoStatus.outcomesProgress.current)}**
+- **Days Until Useful Sample**: ~${d.systemHealth.autoStatus.estimatedDaysUntilUsefulSample} trading days
+${d.autoMaint ? `- **Last Auto-Maintenance Run**: ${fmtCT(d.autoMaint.ranAt)} — inserted ${d.autoMaint.inserted} change-log entr${d.autoMaint.inserted === 1 ? "y" : "ies"}, moved ${d.autoMaint.moved.length} roadmap entr${d.autoMaint.moved.length === 1 ? "y" : "ies"} to Implemented` : "- **Last Auto-Maintenance Run**: _(running — refresh after a moment)_"}
+
+### Project Maturity
+- **Overall**: ${d.systemHealth.maturity.overall}%
+- **Architecture**: ${d.systemHealth.maturity.architecture}%
+- **Data Collection**: ${d.systemHealth.maturity.dataCollection}%
+- **Historical Validation**: ${d.systemHealth.maturity.historicalValidation}%
+- **Confidence Calibration**: ${d.systemHealth.maturity.confidenceCalibration}%
+
+**Next priority** (lowest maturity pillar): ${(() => {
+  const m = d.systemHealth.maturity;
+  const items = [
+    { k: "Historical Validation (collect more outcomes)", v: m.historicalValidation },
+    { k: "Data Collection (improve snapshot coverage)", v: m.dataCollection },
+    { k: "Confidence Calibration (cleaner futures + more outcomes)", v: m.confidenceCalibration },
+    { k: "Architecture (build remaining roadmap features)", v: m.architecture },
+  ].sort((a, b) => a.v - b.v);
+  return `${items[0].k} (${items[0].v}%)`;
+})()}
+
+---
+
+
 
 ## Timeline Since Last Review (Review #${d.session.sessionId})
 

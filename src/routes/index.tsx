@@ -21,6 +21,10 @@ import {
   DataQualityWarning,
   ViewModeToggle,
 } from "@/components/SimpleExtras";
+import { SystemHealthCard } from "@/components/SystemHealthCard";
+import { useAutoMaintenance } from "@/lib/auto-maintenance";
+import { KNOWN_FEATURES } from "@/lib/known-features";
+
 import { toast } from "sonner";
 import {
   Dialog,
@@ -1663,6 +1667,10 @@ function Dashboard() {
       window.localStorage.setItem("marketWalls_viewMode", viewMode);
     }
   }, [viewMode]);
+  // Self-healing: silently backfill missing change-log entries and sync the
+  // roadmap on dashboard load so the user never needs to click "Generate
+  // Missing Change Logs" or audit the roadmap manually.
+  useAutoMaintenance(KNOWN_FEATURES);
   const [detail, setDetail] = useState<{ kind: LevelKind; row: ScoredRow } | null>(null);
 
   const fetchFn = useServerFn(fetchOptions);
@@ -1880,8 +1888,10 @@ function Dashboard() {
             <DataQualityWarning />
             <MarketSummaryCard />
             <WhyThisPlanCard />
+            <SystemHealthCard knownFeatures={KNOWN_FEATURES} />
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
+
 
             {viewMode === "simple" && (
               <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-card/40 p-4 text-center">
