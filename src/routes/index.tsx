@@ -1371,6 +1371,129 @@ function WallAgreementPanel({
 
 
 
+function trustTone(label: SignalAttribution["trustLabel"]) {
+  return label === "High"
+    ? "border-bull/40 bg-bull/15 text-bull"
+    : label === "Moderate"
+      ? "border-magnet/40 bg-magnet/15 text-magnet"
+      : "border-bear/40 bg-bear/15 text-bear";
+}
+
+function SignalAttributionPanel({
+  attribution,
+  bias,
+}: {
+  attribution: SignalAttribution;
+  bias: "Bullish" | "Bearish" | "Neutral";
+}) {
+  const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+  const itemTone = (n: number) =>
+    n > 0 ? "text-bull" : n < 0 ? "text-bear" : "text-muted-foreground";
+  return (
+    <div className="mb-4 rounded-lg border border-border bg-background/40 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            A4 · Signal Attribution
+          </div>
+          <div className="text-sm font-bold">
+            Why this score?{" "}
+            <span className="ml-2 font-mono">{attribution.finalConfidence}%</span>
+            <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+              confidence · {attribution.finalTradeQuality}/100 trade quality
+            </span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className={`rounded border px-1.5 py-0.5 font-semibold ${trustTone(attribution.trustLabel)}`}>
+            Trust {attribution.trustScore}% · {attribution.trustLabel}
+          </span>
+          {attribution.confidenceCap != null && (
+            <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-amber-500">
+              cap {attribution.confidenceCap}%
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="grid gap-2 lg:grid-cols-2 text-[11px]">
+        {/* Confidence breakdown */}
+        <div className="rounded border border-border/60 bg-background/60 p-2">
+          <div className="mb-1 flex items-baseline justify-between">
+            <div className="text-[10px] uppercase text-muted-foreground">Confidence Breakdown</div>
+            <div className="font-mono text-sm font-bold">{attribution.finalConfidence}%</div>
+          </div>
+          <ul className="space-y-0.5">
+            {attribution.confidenceContributors.map((c, idx) => (
+              <li key={idx} className="flex items-baseline justify-between gap-2">
+                <span className="text-foreground">{c.label}</span>
+                <span className={`font-mono font-semibold ${itemTone(c.points)}`}>
+                  {sign(c.points)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {attribution.confidenceCapReason && (
+            <div className="mt-1 text-[10px] text-amber-500">⚠ {attribution.confidenceCapReason}</div>
+          )}
+        </div>
+
+        {/* Trade Quality breakdown */}
+        <div className="rounded border border-border/60 bg-background/60 p-2">
+          <div className="mb-1 flex items-baseline justify-between">
+            <div className="text-[10px] uppercase text-muted-foreground">Trade Quality Breakdown</div>
+            <div className="font-mono text-sm font-bold">{attribution.finalTradeQuality}/100</div>
+          </div>
+          <ul className="space-y-0.5">
+            {attribution.tradeQualityContributors.map((c, idx) => (
+              <li key={idx} className="flex items-baseline justify-between gap-2">
+                <span className="text-foreground">{c.label}</span>
+                <span className={`font-mono font-semibold ${itemTone(c.points)}`}>
+                  {sign(c.points)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* Bias attribution */}
+      <div className="mt-2 rounded border border-border/60 bg-background/60 p-2 text-[11px]">
+        <div className="mb-1 text-[10px] uppercase text-muted-foreground">
+          Why {bias}?
+        </div>
+        <ul className="space-y-0.5">
+          {attribution.biasReasons.map((r, idx) => (
+            <li key={idx} className="text-foreground">
+              <span className="mr-1 text-primary">•</span>{r}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Penalties */}
+      {attribution.reliabilityPenalties.length > 0 && (
+        <div className="mt-2 rounded border border-amber-500/30 bg-amber-500/5 p-2 text-[11px]">
+          <div className="mb-1 text-[10px] uppercase text-amber-500">Reliability Penalties</div>
+          <ul className="space-y-0.5">
+            {attribution.reliabilityPenalties.map((p, idx) => (
+              <li key={idx} className="flex items-baseline justify-between gap-2">
+                <span className="text-foreground">{p.label} — <span className="text-muted-foreground">{p.detail}</span></span>
+                <span className="font-mono font-semibold text-bear">{sign(p.points)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-2 text-[10px] text-muted-foreground">
+        Trust score reflects DATA reliability, not setup strength. {attribution.trustReason}
+      </div>
+    </div>
+  );
+}
+
+
 function qualityBadge(q: HistoricalSetupMatches["quality"]) {
   switch (q) {
     case "High": return { label: "High Confidence", tone: "border-bull/40 bg-bull/15 text-bull" };
