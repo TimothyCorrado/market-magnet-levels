@@ -12,7 +12,6 @@ import {
   fetchProjectMemory,
   fetchChangeLog,
   addChangeLogEntry,
-  backfillChangeLog,
   fetchReviewSession,
   recordReviewSession,
   syncRoadmap,
@@ -22,6 +21,7 @@ import {
   type ChangeCategory,
   type ReviewSessionInfo,
 } from "@/lib/ai-review.functions";
+
 import { fetchDbStats } from "@/routes/diagnostics";
 import { fmtCT, fmtCTDate, fmtCTTime, fmtCTRelative } from "@/lib/format-ct";
 import {
