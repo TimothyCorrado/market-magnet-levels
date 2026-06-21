@@ -583,6 +583,7 @@ function buildReport(d: {
   systemHealth: SystemHealth;
   autoMaint: { ranAt: string; inserted: number; insertedFeatures: string[]; moved: { from: string; feature: string }[]; ok: boolean } | null;
   backfill: BackfillStatus | null;
+  engineStatus: HistoricalEngineStatus | null;
 }): string {
 
   const generatedCT = fmtCT(d.generatedAt, true);
