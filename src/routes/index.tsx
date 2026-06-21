@@ -465,6 +465,7 @@ function computeTradeCommandCenter(
   regime: GammaRegimeResult | null,
   spxConfirm: SpxConfirmation | null,
   liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null,
+  history: HistoricalSetupMatches | null,
 ): TradeCommandCenterResult {
   const price = livePrice ?? data.price;
   const atm = findAtmStrike(data);
