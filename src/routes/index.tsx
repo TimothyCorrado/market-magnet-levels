@@ -2063,6 +2063,12 @@ function Dashboard() {
 
         {data && levels && (
           <>
+            <MarketMap
+              data={data}
+              levels={levels}
+              livePrice={live.price}
+              spxConfirm={spxConfirm}
+            />
             <TradeCommandCenter
               data={data}
               levels={levels}
