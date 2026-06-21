@@ -19,7 +19,7 @@ export type KnownFeature = {
   entry_at: string;
 };
 
-export const APP_VERSION = "2.8.0";
+export const APP_VERSION = "3.0.0";
 export const APP_BUILD_DATE = "2026-06-21";
 
 export const KNOWN_FEATURES: KnownFeature[] = [
@@ -97,4 +97,5 @@ export const KNOWN_FEATURES: KnownFeature[] = [
   { feature: "Adaptive Learning Engine v2", description: "Adaptive Learning aggregates run on every AI Review with no manual prompt; outcomes continuously update regime stats, target hit-rates, confidence calibration, trade-quality weights, setup grades, and wall-agreement weights as the database grows.", category: "Enhancement", version: "2.8.0", entry_date: "2026-06-21", entry_at: "2026-06-22T01:12:00Z" },
   { feature: "Outcome Validation Engine", description: "Random sampling audit of setup_outcomes: re-derives win/loss, target-hit, regime, and grade from stored OHLC; emits Audit Pass Rate and flags suspicious patterns (e.g. unusually high overall win rates, mismatched target hits, unknown regime labels).", category: "New Feature", version: "2.8.0", entry_date: "2026-06-21", entry_at: "2026-06-22T01:14:00Z" },
   { feature: "AI Review v2.8.0 Expansion", description: "AI Review Package now includes Snapshot Reliability Engine v3, Regime Intelligence v2 + explanation, Post-Target Decision, Outcome Validation Audit, Position Sizing status, Smart TP v2 inputs, and remains the authoritative source of truth.", category: "AI Review", version: "2.8.0", entry_date: "2026-06-21", entry_at: "2026-06-22T01:16:00Z" },
+  { feature: "Trade Budget Optimizer v3.0", description: "Profit Maximizer is now driven by a single Trade Budget input (default $500; presets $250/$500/$1k/$2.5k/$5k). Filters SPX chain to contracts whose cost (premium × 100) fits the budget, then ranks Best ROI / Best Balanced / Best Affordable. Auto-sizes contract count = floor(budget / cost) and recomputes Capital Required, Expected Gain, Expected ROI, and the TP1/TP2/TP3 sell-limit ladder in dollar terms on every budget change. Account Size / Max Risk % / Max Contracts moved to an opt-in Advanced panel.", category: "New Feature", version: "3.0.0", entry_date: "2026-06-21", entry_at: "2026-06-22T02:00:00Z" },
 ];
