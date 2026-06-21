@@ -100,6 +100,7 @@ function AIReviewPage() {
   const getBackfillStatus = useServerFn(fetchBackfillStatus);
   const runBackfill = useServerFn(runHistoricalBackfill);
   const getEngineStatus = useServerFn(fetchHistoricalEngineStatus);
+  const getLearning = useServerFn(fetchAdaptiveLearningStatus);
 
   // Self-healing: silently backfill missing change-log entries and sync the
   // roadmap on every mount so the user never needs to click "Rescan" or
