@@ -452,23 +452,28 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     );
   };
 
+  const targetSourceLabel = side === "C" ? "Best Call target" : "Best Put target";
+
   return (
     <div className={`mb-4 rounded-lg border-2 p-3 ${sideAccent}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className={`text-sm font-bold ${sideTone}`}>
-          Profit Maximizer v3.1 — Best {labelSide}
+          Profit Maximizer v3.2 — Best {labelSide}
         </div>
         <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
-          Target SPX ${fmt(spxTarget, 0)} · {dte}d · expMove ±{fmt(expectedMove, 1)} · scanned {scannedCount} · rejected {rejectedCount} · valid {valid.length} · affordable {affordable.length}
+          Target SPY {props.spyTarget != null ? fmt(props.spyTarget, 0) : "—"} → SPX {fmt(spxTarget, 0)} · {dte}d · expMove ±{fmt(expectedMove, 1)}
         </span>
       </div>
 
       {/* DIAGNOSTICS */}
       <div className="mb-2 grid grid-cols-2 gap-x-3 gap-y-0.5 rounded border border-border bg-background/30 p-2 font-mono text-[10px] sm:grid-cols-4">
+        <div><span className="text-muted-foreground">Target Source:</span> {targetSourceLabel}</div>
         <div><span className="text-muted-foreground">Budget:</span> {hasBudget ? dollars(effectiveBudget) : "—"}</div>
         <div><span className="text-muted-foreground">Evaluated:</span> {scannedCount}</div>
         <div><span className="text-muted-foreground">Rejected:</span> {rejectedCount}</div>
-        <div>
+        <div><span className="text-muted-foreground">Positive ROI:</span> {positiveRoiCount}</div>
+        <div><span className="text-muted-foreground">Affordable +ROI:</span> {affordablePositiveRoi}</div>
+        <div className="col-span-2">
           <span className="text-muted-foreground">Cheapest:</span>{" "}
           {cheapestAll
             ? `${cheapestAll.pick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} (${dollars(minAsk * 100)})`
