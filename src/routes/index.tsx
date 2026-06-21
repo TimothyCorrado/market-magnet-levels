@@ -1485,6 +1485,16 @@ function Dashboard() {
     if (typeof window !== "undefined") window.localStorage.setItem("marketWalls_strikeRange", range);
   }, [range]);
   const [debug, setDebug] = useState(false);
+  const [viewMode, setViewMode] = useState<"simple" | "advanced">(() => {
+    if (typeof window === "undefined") return "simple";
+    const saved = window.localStorage.getItem("marketWalls_viewMode");
+    return saved === "advanced" ? "advanced" : "simple";
+  });
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("marketWalls_viewMode", viewMode);
+    }
+  }, [viewMode]);
   const [detail, setDetail] = useState<{ kind: LevelKind; row: ScoredRow } | null>(null);
 
   const fetchFn = useServerFn(fetchOptions);
