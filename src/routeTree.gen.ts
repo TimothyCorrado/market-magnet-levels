@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SnapshotAuditRouteImport } from './routes/snapshot-audit'
+import { Route as DiagnosticsRouteImport } from './routes/diagnostics'
 import { Route as DevRouteImport } from './routes/dev'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiPublicHooksSnapshotCollectRouteImport } from './routes/api/public/hooks/snapshot-collect'
@@ -17,6 +18,11 @@ import { Route as ApiPublicHooksSnapshotCollectRouteImport } from './routes/api/
 const SnapshotAuditRoute = SnapshotAuditRouteImport.update({
   id: '/snapshot-audit',
   path: '/snapshot-audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DiagnosticsRoute = DiagnosticsRouteImport.update({
+  id: '/diagnostics',
+  path: '/diagnostics',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DevRoute = DevRouteImport.update({
@@ -39,12 +45,14 @@ const ApiPublicHooksSnapshotCollectRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/dev': typeof DevRoute
+  '/diagnostics': typeof DiagnosticsRoute
   '/snapshot-audit': typeof SnapshotAuditRoute
   '/api/public/hooks/snapshot-collect': typeof ApiPublicHooksSnapshotCollectRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/dev': typeof DevRoute
+  '/diagnostics': typeof DiagnosticsRoute
   '/snapshot-audit': typeof SnapshotAuditRoute
   '/api/public/hooks/snapshot-collect': typeof ApiPublicHooksSnapshotCollectRoute
 }
@@ -52,6 +60,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/dev': typeof DevRoute
+  '/diagnostics': typeof DiagnosticsRoute
   '/snapshot-audit': typeof SnapshotAuditRoute
   '/api/public/hooks/snapshot-collect': typeof ApiPublicHooksSnapshotCollectRoute
 }
@@ -60,14 +69,21 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/dev'
+    | '/diagnostics'
     | '/snapshot-audit'
     | '/api/public/hooks/snapshot-collect'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/dev' | '/snapshot-audit' | '/api/public/hooks/snapshot-collect'
+  to:
+    | '/'
+    | '/dev'
+    | '/diagnostics'
+    | '/snapshot-audit'
+    | '/api/public/hooks/snapshot-collect'
   id:
     | '__root__'
     | '/'
     | '/dev'
+    | '/diagnostics'
     | '/snapshot-audit'
     | '/api/public/hooks/snapshot-collect'
   fileRoutesById: FileRoutesById
@@ -75,6 +91,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DevRoute: typeof DevRoute
+  DiagnosticsRoute: typeof DiagnosticsRoute
   SnapshotAuditRoute: typeof SnapshotAuditRoute
   ApiPublicHooksSnapshotCollectRoute: typeof ApiPublicHooksSnapshotCollectRoute
 }
@@ -86,6 +103,13 @@ declare module '@tanstack/react-router' {
       path: '/snapshot-audit'
       fullPath: '/snapshot-audit'
       preLoaderRoute: typeof SnapshotAuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/diagnostics': {
+      id: '/diagnostics'
+      path: '/diagnostics'
+      fullPath: '/diagnostics'
+      preLoaderRoute: typeof DiagnosticsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/dev': {
@@ -115,6 +139,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DevRoute: DevRoute,
+  DiagnosticsRoute: DiagnosticsRoute,
   SnapshotAuditRoute: SnapshotAuditRoute,
   ApiPublicHooksSnapshotCollectRoute: ApiPublicHooksSnapshotCollectRoute,
 }
