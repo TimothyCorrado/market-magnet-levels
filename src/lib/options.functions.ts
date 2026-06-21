@@ -42,6 +42,31 @@ export type SessionInfo = {
   warning: string | null;
 };
 
+export type RawOptionSample = {
+  strike: number;
+  callOI: number | null;
+  putOI: number | null;
+  callVol: number | null;
+  putVol: number | null;
+  callIV: number | null;
+  putIV: number | null;
+};
+
+export type OIStats = {
+  callsLoaded: number;
+  putsLoaded: number;
+  callsWithOI: number;
+  putsWithOI: number;
+  avgCallOI: number;
+  avgPutOI: number;
+  maxCallOI: number;
+  maxPutOI: number;
+  totalCallOI: number;
+  totalPutOI: number;
+  totalCallVol: number;
+  totalPutVol: number;
+};
+
 export type OptionsData = {
   ticker: string;
   price: number;
@@ -57,6 +82,10 @@ export type OptionsData = {
   topSupports: { strike: number; oi: number }[];
   topResistances: { strike: number; oi: number }[];
   gammaAvailable: boolean;
+  /** "yahoo" = real OI reported by Yahoo; "proxy-premium" = Yahoo returned no OI for the entire chain (typical for ^SPX index options) so OI fields were synthesized as round(mid*1000) — a depth proxy — so OI-based ranking still produces meaningful walls. */
+  oiSource: "yahoo" | "proxy-premium";
+  oiStats: OIStats;
+  rawSample: RawOptionSample[];
   cached?: boolean;
   cachedAt?: string;
 };
