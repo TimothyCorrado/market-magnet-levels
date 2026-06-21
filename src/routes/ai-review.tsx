@@ -36,6 +36,11 @@ import {
   confidenceLabelFor,
   type SystemHealth,
 } from "@/lib/system-health";
+import {
+  runHistoricalBackfill,
+  fetchBackfillStatus,
+  type BackfillStatus,
+} from "@/lib/historical-backfill.functions";
 
 export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
