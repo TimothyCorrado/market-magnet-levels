@@ -397,7 +397,15 @@ export const fetchOptions = createServerFn({ method: "GET" })
         extendedChangePct: null,
         warning: null,
       };
-      return { ...(d as OptionsData), price, session, cached: true, cachedAt: updatedAt };
+      const oiSource: "yahoo" | "proxy-premium" =
+        (d as any).oiSource === "proxy-premium" ? "proxy-premium" : "yahoo";
+      const oiStats: OIStats = (d as any).oiStats ?? {
+        callsLoaded: 0, putsLoaded: 0, callsWithOI: 0, putsWithOI: 0,
+        avgCallOI: 0, avgPutOI: 0, maxCallOI: 0, maxPutOI: 0,
+        totalCallOI: 0, totalPutOI: 0, totalCallVol: 0, totalPutVol: 0,
+      };
+      const rawSample: RawOptionSample[] = (d as any).rawSample ?? [];
+      return { ...(d as OptionsData), price, session, oiSource, oiStats, rawSample, cached: true, cachedAt: updatedAt };
     };
 
     // 1. Try fresh cache
