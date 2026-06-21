@@ -1888,8 +1888,10 @@ function Dashboard() {
             <DataQualityWarning />
             <MarketSummaryCard />
             <WhyThisPlanCard />
+            <SystemHealthCard knownFeatures={KNOWN_FEATURES} />
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
+
 
             {viewMode === "simple" && (
               <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-card/40 p-4 text-center">
