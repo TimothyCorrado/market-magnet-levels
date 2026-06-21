@@ -597,6 +597,7 @@ function buildReport(d: {
   autoMaint: { ranAt: string; inserted: number; insertedFeatures: string[]; moved: { from: string; feature: string }[]; ok: boolean } | null;
   backfill: BackfillStatus | null;
   engineStatus: HistoricalEngineStatus | null;
+  futureTimestamps: number;
 }): string {
 
   const generatedCT = fmtCT(d.generatedAt, true);
