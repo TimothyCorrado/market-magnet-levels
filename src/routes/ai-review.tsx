@@ -1038,6 +1038,106 @@ ${d.engineStatus.regimeStats.length ? d.engineStatus.regimeStats.map((r) => `- *
 
 ---
 
+## v2.7.0 — Snapshot Coverage Recovery
+
+- **Coverage Trend**: ${d.coverageTrend.trend.toUpperCase()} (5-day **${d.coverageTrend.coverage5d}%** · 20-day **${d.coverageTrend.coverage20d}%**)
+- **Alarm Level**: ${d.coverageTrend.alarmLevel === "ok" ? "✓ OK" : d.coverageTrend.alarmLevel === "warning" ? "⚠ Warning (<80%) — standard recovery active" : "🚨 Critical (<50%) — aggressive recovery active (4-min staleness floor)"}
+- **Expected Snapshots (window)**: ${d.coverageTrend.expectedSnapshots}
+- **Actual Snapshots**: ${d.coverageTrend.actualSnapshots}
+- **Recovered Snapshots (≥50% days)**: ${d.coverageTrend.recoveredSnapshots}
+- **Recovery Success Rate**: ${d.coverageTrend.recoveryRate}%
+
+**Top Miss Reasons** (last 20 trading days):
+${d.coverageTrend.topMissReasons.length ? d.coverageTrend.topMissReasons.map((r) => `- ${r.reason} — ${r.days} day${r.days === 1 ? "" : "s"}`).join("\n") : "- _(no missed days — coverage at 100%)_"}
+
+**Per-Day Diagnosis (last 20 trading days)**:
+${d.coverageTrend.days.length ? d.coverageTrend.days.slice(0, 20).map((day) => `- **${day.date}** — ${day.actual}/${day.expected} (${day.coveragePct.toFixed(1)}%) · _${day.missReason}_ — ${day.explanation}`).join("\n") : "- _(no data)_"}
+
+---
+
+## v2.7.0 — Adaptive Learning Engine
+
+${d.learning ? `- **Outcomes Processed**: ${d.learning.outcomesProcessed}
+- **Adaptive Updates Applied**: ${d.learning.adaptiveUpdatesApplied}
+- **Regime Statistics Updated**: ${d.learning.regimeStatisticsUpdated}
+- **Confidence Recalibrations**: ${d.learning.confidenceRecalibrations}
+- **Grade Recalibrations**: ${d.learning.gradeRecalibrations}
+- **Last Outcome**: ${d.learning.lastOutcomeAt ?? "—"}
+
+**Regime Statistics (Adaptive)**:
+${d.learning.regimes.length ? d.learning.regimes.map((r) => `- **${r.regime}** — ${r.matches} matches · win ${r.winRatePct ?? "—"}% · avg move ${r.avgMovePct ?? "—"}% · fav ${r.avgFavorablePct ?? "—"}% · adv ${r.avgAdversePct ?? "—"}% · target-hit ${r.targetHitRatePct ?? "—"}%`).join("\n") : "- _(no outcomes yet)_"}
+
+**Grade Calibration** (does the grade label match realized win rate?):
+${d.learning.gradeCalibration.length ? d.learning.gradeCalibration.map((g) => `- Grade **${g.grade}** — ${g.samples} samples · realized win ${g.winRatePct ?? "—"}% · avg move ${g.avgMovePct ?? "—"}%`).join("\n") : "- _(no graded outcomes yet)_"}
+
+**Confidence Calibration** (does displayed confidence match realized outcome?):
+${d.learning.confidenceCalibration.filter((c) => c.samples > 0).map((c) => `- Confidence ${c.bucket} — ${c.samples} samples · realized win ${c.realizedWinRatePct ?? "—"}%`).join("\n") || "- _(insufficient samples per bucket)_"}
+
+**Wall Agreement Calibration**:
+${d.learning.wallAgreementCalibration.filter((w) => w.samples > 0).map((w) => `- Agreement ${w.bucket} — ${w.samples} samples · realized win ${w.realizedWinRatePct ?? "—"}% · avg move ${w.avgMovePct ?? "—"}%`).join("\n") || "- _(insufficient samples)_"}` : "- _(adaptive learning unavailable)_"}
+
+---
+
+## v2.7.0 — Historical Target Analytics
+
+${d.learning ? d.learning.targets.map((t) => `- **${t.target}** — hit rate **${t.hitRatePct}%** (${t.hits}/${t.totalSamples}) · failure ${t.failureRatePct}% · avg time-to-hit ${t.avgMinutesToHit ?? "—"} min · avg overshoot ${t.avgOvershootPct ?? "—"}%`).join("\n") : "- _(no learning data)_"}
+
+> Fed into: Take-Profit Engine (overshoot calibration), Contract Optimizer (probability boost), Confidence Engine (target-hit pillar).
+
+---
+
+## v2.7.0 — Regime Confidence
+
+${d.regimeConfidence.length ? d.regimeConfidence.map((r) => `- **${r.regime}** — Confidence **${r.confidence}%** · ${r.tier} · win ${r.winRate ?? "—"}% · sample ${r.sampleSize}\n  - _${r.notes}_`).join("\n") : "- _(insufficient regime data — run backfill)_"}
+
+---
+
+## v2.7.0 — Contract Optimizer Diagnostics
+
+> Optimizer v2 ranks contracts by **expected dollar gain at target**, not by raw delta. Live contract picks are surfaced in the TCC (\`spxCall\` / \`spxPut\`); the engine itself lives in \`src/lib/contract-optimizer-v2.ts\`.
+
+- **Optimizer Model**: intrinsic-at-target + extrinsic × sqrt(remainingDte / dte)
+- **Live SPX Call Pick**: ${(d as any).engineStatus && (typeof window !== "undefined" && (window as any).__marketWallsTCC?.spxCall) ? `${(window as any).__marketWallsTCC.spxCall.strike}${(window as any).__marketWallsTCC.spxCall.side} · prem ${(window as any).__marketWallsTCC.spxCall.premium ?? "—"} · exp return ${(window as any).__marketWallsTCC.spxCall.expectedReturnLow}–${(window as any).__marketWallsTCC.spxCall.expectedReturnHigh}%` : "—"}
+- **Live SPX Put Pick**: ${typeof window !== "undefined" && (window as any).__marketWallsTCC?.spxPut ? `${(window as any).__marketWallsTCC.spxPut.strike}${(window as any).__marketWallsTCC.spxPut.side} · prem ${(window as any).__marketWallsTCC.spxPut.premium ?? "—"} · exp return ${(window as any).__marketWallsTCC.spxPut.expectedReturnLow}–${(window as any).__marketWallsTCC.spxPut.expectedReturnHigh}%` : "—"}
+- **Position Sizing**: optional account-size / max-risk inputs (Part 4) plumb through \`optimizeContracts\` → \`contractsToBuy / capitalRequired / maxRiskDollars / expectedGainDollars\`.
+
+---
+
+## v2.7.0 — Take-Profit Engine Diagnostics
+
+> Auto-TP plan generated per setup; default rungs **TP1 33%**, **TP2 66%**, **TP3 100% + overshoot**. Overshoot is calibrated by regime (Trend → 30% · Range → 10% · Gamma Pinning → 5%) and overridden by historical avg-overshoot when available.
+
+- **Historical Overshoot Source**: ${d.learning?.targets?.length ? d.learning.targets.map((t) => `${t.target} ${t.avgOvershootPct ?? "—"}%`).join(" · ") : "—"}
+- **Wall-Capping**: TP3 is capped at the next wall beyond target when present (\`nextWallBeyondTarget\` input).
+- **R:R Reporting**: every plan exposes \`riskRewardAtTp2\` so the user can sanity-check the trade.
+
+---
+
+## v2.7.0 — Timestamp Integrity (final)
+
+- **UTC Now**: ${d.tsAudit.utcNowIso}
+- **CT Now**: ${d.tsAudit.ctNow}
+- **Server Now**: ${d.tsAudit.serverNow}
+- **Score**: ${d.tsAudit.score}/100
+- **Future Timestamps Detected**: ${d.tsAudit.futureCount === 0 ? "✓ none" : `⚠ ${d.tsAudit.futureCount}`}
+${d.tsAudit.futureSamples.length ? d.tsAudit.futureSamples.map((s) => `- ⚠ ${s.source} → ${s.ts} (clamped to now via clampToNow)`).join("\n") : ""}
+
+> All user-visible timestamps now flow through \`clampToNow()\` — future-dated values are physically impossible to render.
+
+---
+
+## v2.7.0 — SPX Magnet (final)
+
+- **Displayed Magnet (Validated)**: ${(typeof window !== "undefined" && (window as any).__marketWallsTCC?.activeMagnet) ?? "—"}
+- **Raw Magnet (audit only — never rendered)**: ${(typeof window !== "undefined" && (window as any).__marketWallsTCC?.magnetIntegrity?.rawMagnet) ?? "—"}
+- **Validation**: ${(typeof window !== "undefined" && (window as any).__marketWallsTCC?.magnetIntegrity?.pass) === false ? `⚠ corrected — ${(typeof window !== "undefined" && (window as any).__marketWallsTCC?.magnetIntegrity?.failReasons || []).join(", ")} → ${(typeof window !== "undefined" && (window as any).__marketWallsTCC?.magnetIntegrity?.correctionApplied)}` : "✓ raw magnet within integrity rules"}
+
+> The dashboard publishes only the validated magnet to TCC consumers. Raw magnets that fail integrity rules (>15% from spot, outside chain band) are replaced before any UI or AI Review surface sees them.
+
+---
+
+
+
 
 
 
