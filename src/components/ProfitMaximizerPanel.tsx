@@ -215,6 +215,28 @@ function score(
 // Per-side runner — runs the optimizer + scoring for a single side.
 // ----------------------------------------------------------------------------
 
+type SideDiagnostics = {
+  scanned: number;
+  rejected: number;
+  positiveRoi: number;
+  rejectedByRoi: number;
+  rejectedByProbability: number;
+  rejectedByQuality: number;
+  rejectedByTarget: number;
+  rejectedByBudget: number;
+  rejectedByOther: number;
+  rejectedSamples: Array<{
+    label: string;
+    premium: number;
+    estTarget: number;
+    roiPct: number;
+    probPct: number;
+    quality: string;
+    primary: RejectCat | "budget" | "ok";
+    reasons: string[];
+  }>;
+};
+
 type SideResult = {
   side: "C" | "P";
   opt: OptimizerOutput;
@@ -229,6 +251,7 @@ type SideResult = {
   bestRoi: Scored | null;
   bestBalanced: Scored | null;
   bestAffordable: Scored | null;
+  diagnostics: SideDiagnostics;
 };
 
 function runSide(args: {
@@ -280,10 +303,67 @@ function runSide(args: {
   const bestBalanced = byBalanced[0] ?? bestRoi;
   const bestAffordable = byAfford[0] ?? bestRoi;
   const recommended = bestBalanced ?? bestRoi;
+
+  // Diagnostics
+  const positiveRoi = scored.filter((s) => s.pick.expectedRoi > 0).length;
+  const has = (s: Scored, c: RejectCat) => s.rejectionCategories.includes(c);
+  const rejectedByRoi = scored.filter((s) => has(s, "roi") || has(s, "estZero")).length;
+  const rejectedByProbability = scored.filter((s) => has(s, "probability")).length;
+  const rejectedByQuality = scored.filter((s) => has(s, "quality") || has(s, "lottery")).length;
+  const rejectedByTarget = scored.filter((s) => has(s, "target")).length;
+  const rejectedByBudget =
+    effectiveBudget === Infinity
+      ? 0
+      : valid.filter((s) => s.pick.currentPremium * 100 > effectiveBudget).length;
+  const rejectedCount = scored.filter((s) => s.rejected).length;
+  const rejectedByOther = scored.filter((s) => s.rejected && s.rejectionCategories.length === 0).length;
+
+  // Sort rejected list for sampling: cheapest first, then closest to target
+  const overBudgetSet = new Set(
+    effectiveBudget === Infinity
+      ? []
+      : valid.filter((s) => s.pick.currentPremium * 100 > effectiveBudget),
+  );
+  const rejectedAll: Array<{ s: Scored; primary: RejectCat | "budget" | "ok" }> = [];
+  for (const s of scored) {
+    if (s.rejected) {
+      const primary = (s.rejectionCategories[0] ?? "ok") as RejectCat | "ok";
+      rejectedAll.push({ s, primary });
+    } else if (overBudgetSet.has(s)) {
+      rejectedAll.push({ s, primary: "budget" });
+    }
+  }
+  rejectedAll.sort((a, b) => a.s.distanceMoves - b.s.distanceMoves);
+  const rejectedSamples = rejectedAll.slice(0, 10).map(({ s, primary }) => ({
+    label: `${s.pick.contract.strike.toFixed(0)}${side}`,
+    premium: s.pick.currentPremium,
+    estTarget: s.pick.estimatedPremiumAtTarget,
+    roiPct: s.pick.expectedRoi * 100,
+    probPct: s.probabilityV2 * 100,
+    quality: s.qualityGrade,
+    primary,
+    reasons:
+      primary === "budget"
+        ? [`cost $${(s.pick.currentPremium * 100).toFixed(0)} exceeds budget`]
+        : s.rejectionReasons,
+  }));
+
   return {
     side, opt, spxTarget, dte, expectedMove,
     scored, valid, affordable, cheapest,
     recommended, bestRoi, bestBalanced, bestAffordable,
+    diagnostics: {
+      scanned: scored.length,
+      rejected: rejectedCount,
+      positiveRoi,
+      rejectedByRoi,
+      rejectedByProbability,
+      rejectedByQuality,
+      rejectedByTarget,
+      rejectedByBudget,
+      rejectedByOther,
+      rejectedSamples,
+    },
   };
 }
 
