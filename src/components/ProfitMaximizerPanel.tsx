@@ -110,6 +110,15 @@ function loadBudget(): number {
   return Number.isFinite(n) && n > 0 ? n : DEFAULT_BUDGET;
 }
 
+type RejectCat =
+  | "roi"
+  | "probability"
+  | "quality"
+  | "target"
+  | "estZero"
+  | "lottery"
+  | "premium";
+
 type Scored = {
   pick: ContractPick;
   distance: number;
@@ -121,6 +130,7 @@ type Scored = {
   lottery: boolean;
   rejected: boolean;
   rejectionReasons: string[];
+  rejectionCategories: RejectCat[];
 };
 
 function gradeOf(q: number): "A" | "B" | "C" | "D" {
@@ -140,6 +150,11 @@ function score(
   },
 ): Scored {
   const reasons: string[] = [];
+  const cats: RejectCat[] = [];
+  const add = (cat: RejectCat, msg: string) => {
+    reasons.push(msg);
+    if (!cats.includes(cat)) cats.push(cat);
+  };
   const distance = Math.abs(pick.contract.strike - ctx.targetPrice);
   const expMove = Math.max(1, ctx.expectedMove);
   const distanceMoves = distance / expMove;
@@ -154,15 +169,15 @@ function score(
   if (distanceMoves > 1) probV2 *= Math.max(0.1, 1 / (distanceMoves * distanceMoves));
   probV2 = Math.max(0, Math.min(MAX_PROBABILITY, probV2));
 
-  if (estTarget <= premium) reasons.push(`est@target ($${estTarget.toFixed(2)}) ≤ entry ($${premium.toFixed(2)})`);
-  if (pick.expectedRoi <= 0) reasons.push(`expected ROI ${(pick.expectedRoi * 100).toFixed(0)}% ≤ 0`);
-  if (distanceMoves > 3) reasons.push(`strike ${distanceMoves.toFixed(1)}× expected move from target`);
-  if (probV2 < MIN_PROBABILITY) reasons.push(`probability ${(probV2 * 100).toFixed(0)}% below ${(MIN_PROBABILITY * 100).toFixed(0)}% floor`);
-  if (estTarget < 0.05) reasons.push("estimated value at target ≈ $0");
-  if (premium < 0.1) reasons.push("premium < $0.10 (deep lottery)");
+  if (estTarget <= premium) add("roi", `est@target $${estTarget.toFixed(2)} ≤ entry $${premium.toFixed(2)}`);
+  if (pick.expectedRoi <= 0) add("roi", `ROI ${(pick.expectedRoi * 100).toFixed(0)}% ≤ 0`);
+  if (distanceMoves > 3) add("target", `${distanceMoves.toFixed(1)}× move from target`);
+  if (probV2 < MIN_PROBABILITY) add("probability", `prob ${(probV2 * 100).toFixed(0)}% < ${(MIN_PROBABILITY * 100).toFixed(0)}%`);
+  if (estTarget < 0.05) add("estZero", "est@target ≈ $0");
+  if (premium < 0.1) add("premium", "premium < $0.10");
 
   const lottery = premium < LOTTERY_THRESHOLD;
-  if (lottery && probV2 < 0.15) reasons.push(`lottery ticket (premium $${premium.toFixed(2)}, prob ${(probV2 * 100).toFixed(0)}%)`);
+  if (lottery && probV2 < 0.15) add("lottery", `lottery (prem $${premium.toFixed(2)}, prob ${(probV2 * 100).toFixed(0)}%)`);
 
   const roiPct = pick.expectedRoi * 100;
   let evScore = roiPct * probV2;
@@ -179,7 +194,7 @@ function score(
   }
   qualityScore = Math.max(0, Math.min(100, Math.round(qualityScore)));
   const qualityGrade = gradeOf(qualityScore);
-  if (qualityGrade === "D") reasons.push(`quality grade D (score ${qualityScore})`);
+  if (qualityGrade === "D") add("quality", `quality D (${qualityScore})`);
 
   return {
     pick,
@@ -192,12 +207,35 @@ function score(
     lottery,
     rejected: reasons.length > 0,
     rejectionReasons: reasons,
+    rejectionCategories: cats,
   };
 }
 
 // ----------------------------------------------------------------------------
 // Per-side runner — runs the optimizer + scoring for a single side.
 // ----------------------------------------------------------------------------
+
+type SideDiagnostics = {
+  scanned: number;
+  rejected: number;
+  positiveRoi: number;
+  rejectedByRoi: number;
+  rejectedByProbability: number;
+  rejectedByQuality: number;
+  rejectedByTarget: number;
+  rejectedByBudget: number;
+  rejectedByOther: number;
+  rejectedSamples: Array<{
+    label: string;
+    premium: number;
+    estTarget: number;
+    roiPct: number;
+    probPct: number;
+    quality: string;
+    primary: RejectCat | "budget" | "ok";
+    reasons: string[];
+  }>;
+};
 
 type SideResult = {
   side: "C" | "P";
@@ -213,6 +251,7 @@ type SideResult = {
   bestRoi: Scored | null;
   bestBalanced: Scored | null;
   bestAffordable: Scored | null;
+  diagnostics: SideDiagnostics;
 };
 
 function runSide(args: {
@@ -264,10 +303,67 @@ function runSide(args: {
   const bestBalanced = byBalanced[0] ?? bestRoi;
   const bestAffordable = byAfford[0] ?? bestRoi;
   const recommended = bestBalanced ?? bestRoi;
+
+  // Diagnostics
+  const positiveRoi = scored.filter((s) => s.pick.expectedRoi > 0).length;
+  const has = (s: Scored, c: RejectCat) => s.rejectionCategories.includes(c);
+  const rejectedByRoi = scored.filter((s) => has(s, "roi") || has(s, "estZero")).length;
+  const rejectedByProbability = scored.filter((s) => has(s, "probability")).length;
+  const rejectedByQuality = scored.filter((s) => has(s, "quality") || has(s, "lottery")).length;
+  const rejectedByTarget = scored.filter((s) => has(s, "target")).length;
+  const rejectedByBudget =
+    effectiveBudget === Infinity
+      ? 0
+      : valid.filter((s) => s.pick.currentPremium * 100 > effectiveBudget).length;
+  const rejectedCount = scored.filter((s) => s.rejected).length;
+  const rejectedByOther = scored.filter((s) => s.rejected && s.rejectionCategories.length === 0).length;
+
+  // Sort rejected list for sampling: cheapest first, then closest to target
+  const overBudgetSet = new Set(
+    effectiveBudget === Infinity
+      ? []
+      : valid.filter((s) => s.pick.currentPremium * 100 > effectiveBudget),
+  );
+  const rejectedAll: Array<{ s: Scored; primary: RejectCat | "budget" | "ok" }> = [];
+  for (const s of scored) {
+    if (s.rejected) {
+      const primary = (s.rejectionCategories[0] ?? "ok") as RejectCat | "ok";
+      rejectedAll.push({ s, primary });
+    } else if (overBudgetSet.has(s)) {
+      rejectedAll.push({ s, primary: "budget" });
+    }
+  }
+  rejectedAll.sort((a, b) => a.s.distanceMoves - b.s.distanceMoves);
+  const rejectedSamples = rejectedAll.slice(0, 10).map(({ s, primary }) => ({
+    label: `${s.pick.contract.strike.toFixed(0)}${side}`,
+    premium: s.pick.currentPremium,
+    estTarget: s.pick.estimatedPremiumAtTarget,
+    roiPct: s.pick.expectedRoi * 100,
+    probPct: s.probabilityV2 * 100,
+    quality: s.qualityGrade,
+    primary,
+    reasons:
+      primary === "budget"
+        ? [`cost $${(s.pick.currentPremium * 100).toFixed(0)} exceeds budget`]
+        : s.rejectionReasons,
+  }));
+
   return {
     side, opt, spxTarget, dte, expectedMove,
     scored, valid, affordable, cheapest,
     recommended, bestRoi, bestBalanced, bestAffordable,
+    diagnostics: {
+      scanned: scored.length,
+      rejected: rejectedCount,
+      positiveRoi,
+      rejectedByRoi,
+      rejectedByProbability,
+      rejectedByQuality,
+      rejectedByTarget,
+      rejectedByBudget,
+      rejectedByOther,
+      rejectedSamples,
+    },
   };
 }
 
@@ -440,19 +536,59 @@ function SideCard({
       : `${isChosen ? "border-bear bg-bear/10" : "border-bear/30 bg-bear/5"}`;
   const text = tone === "bull" ? "text-bull" : "text-bear";
   if (!res || !res.recommended) {
+    const d = res?.diagnostics;
     return (
       <div className={`rounded-md border-2 p-3 ${accent} text-[11px]`}>
-        <div className={`mb-1 text-sm font-bold ${text}`}>
-          {label}
-          {isChosen && <span className="ml-2 rounded bg-foreground px-1 text-[10px] text-background">CHOSEN</span>}
+        <div className={`mb-1 flex items-center justify-between text-sm font-bold ${text}`}>
+          <span>
+            {label}
+            {isChosen && <span className="ml-2 rounded bg-foreground px-1 text-[10px] text-background">CHOSEN</span>}
+          </span>
+          {res && (
+            <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              target SPX {fmt(res.spxTarget, 0)} · ±{fmt(res.expectedMove, 1)} · {res.dte}d
+            </span>
+          )}
         </div>
         <div className="text-muted-foreground">
-          No valid {tone === "bull" ? "call" : "put"} passes ROI ≥ 0, quality ≥ C, prob ≥ {(MIN_PROBABILITY * 100).toFixed(0)}%.
+          No {tone === "bull" ? "call" : "put"} passed all filters (ROI &gt; 0, quality ≥ C, prob ≥ {(MIN_PROBABILITY * 100).toFixed(0)}%, within budget).
         </div>
+        {d && (
+          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 rounded border border-border bg-background/40 p-1.5 font-mono text-[10px]">
+            <div><span className="text-muted-foreground">Scanned:</span> {d.scanned}</div>
+            <div><span className="text-muted-foreground">Rejected:</span> {d.rejected}</div>
+            <div><span className="text-muted-foreground">+ROI:</span> {d.positiveRoi}</div>
+            <div><span className="text-muted-foreground">By ROI:</span> {d.rejectedByRoi}</div>
+            <div><span className="text-muted-foreground">By Prob:</span> {d.rejectedByProbability}</div>
+            <div><span className="text-muted-foreground">By Quality:</span> {d.rejectedByQuality}</div>
+            <div><span className="text-muted-foreground">By Target:</span> {d.rejectedByTarget}</div>
+            <div><span className="text-muted-foreground">By Budget:</span> {d.rejectedByBudget}</div>
+          </div>
+        )}
         {res?.cheapest && (
           <div className="mt-1 font-mono text-[10px] text-muted-foreground">
-            Scanned {res.scored.length} · cheapest {res.cheapest.pick.contract.strike.toFixed(0)}
-            {res.side} @ ${fmt(res.cheapest.pick.currentPremium)}
+            Cheapest {res.cheapest.pick.contract.strike.toFixed(0)}
+            {res.side} @ ${fmt(res.cheapest.pick.currentPremium)} (cost ${(res.cheapest.pick.currentPremium * 100).toFixed(0)})
+          </div>
+        )}
+        {d && d.rejectedSamples.length > 0 && (
+          <div className="mt-2">
+            <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              First {d.rejectedSamples.length} rejected
+            </div>
+            <div className="max-h-40 overflow-auto rounded border border-border bg-background/40 p-1 font-mono text-[10px]">
+              {d.rejectedSamples.map((r, i) => (
+                <div key={i} className="border-b border-border/40 py-0.5 last:border-0">
+                  <span className={`font-bold ${text}`}>{r.label}</span>{" "}
+                  <span className="text-muted-foreground">
+                    @ ${r.premium.toFixed(2)} · est ${r.estTarget.toFixed(2)} · ROI {r.roiPct.toFixed(0)}% · P{r.probPct.toFixed(0)}% · Q{r.quality}
+                  </span>
+                  <div className="text-[9px] text-muted-foreground">
+                    → {r.primary === "budget" ? "Cost exceeds budget" : r.reasons.join("; ")}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -646,13 +782,24 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     };
 
     const sideSummary = (r: SideResult | null) => {
-      if (!r) return { scanned: 0, valid: 0, affordable: 0, rejected: 0, best: null as any };
+      if (!r) return { scanned: 0, valid: 0, affordable: 0, rejected: 0, best: null as any, diagnostics: null as any };
       const rec = r.recommended;
       return {
         scanned: r.scored.length,
         valid: r.valid.length,
         affordable: r.affordable.length,
         rejected: r.scored.filter((s) => s.rejected).length,
+        diagnostics: r.diagnostics,
+        spxTarget: r.spxTarget,
+        expectedMove: r.expectedMove,
+        dte: r.dte,
+        cheapest: r.cheapest
+          ? {
+              contract: `SPX ${r.cheapest.pick.contract.strike.toFixed(0)}${r.side}`,
+              premium: r.cheapest.pick.currentPremium,
+              costPerContract: r.cheapest.pick.currentPremium * 100,
+            }
+          : null,
         best: rec
           ? {
               contract: `SPX ${rec.pick.contract.strike.toFixed(0)}${r.side}`,
