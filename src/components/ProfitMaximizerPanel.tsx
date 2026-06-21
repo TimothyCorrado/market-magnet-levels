@@ -1,6 +1,7 @@
-// Profit Maximizer Panel v3.0 — Trade Budget Optimizer
-// Driven by a single Trade Budget input ("How much do I want to spend?")
-// and ranks affordable SPX contracts for the recommended trade direction.
+// Profit Maximizer Panel v3.1 — Expected-Value Optimizer
+// Adds: Reasonable Strike Filter, Expected Value scoring, Probability Model v2,
+// Contract Quality Score, Lottery-Ticket protection, and three meaningfully
+// distinct recommendations (Best ROI / Best Balanced / Best Affordable).
 
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -38,6 +39,11 @@ export type ProfitMaximizerInputs = {
 const BUDGET_KEY = "tradeBudgetUsd";
 const BUDGET_PRESETS = [250, 500, 1000, 2500, 5000];
 const DEFAULT_BUDGET = 500;
+const PROB_MODEL_VERSION = "v2.1";
+const MAX_PROBABILITY = 0.90;
+const MAX_CONFIDENCE = 0.90;
+const MIN_PROBABILITY = 0.05;
+const LOTTERY_THRESHOLD = 0.50;
 
 function fmt(n: number, d = 2): string {
   return n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
@@ -59,9 +65,6 @@ function buildRawContracts(
   side: "C" | "P",
   spxPrice: number,
 ): RawContract[] {
-  // Scan the FULL loaded SPX chain so cheap OTM strikes are not excluded.
-  // For PUTs: include strikes at or below spot (plus a small ITM buffer).
-  // For CALLs: include strikes at or above spot (plus a small ITM buffer).
   const out: RawContract[] = [];
   for (const r of chain.strikes) {
     const mid = side === "C" ? r.callMid : r.putMid;
@@ -79,13 +82,109 @@ function buildRawContracts(
   return out;
 }
 
-
-// Persist budget so AI Review / TCC can mirror the value.
 function loadBudget(): number {
   if (typeof window === "undefined") return DEFAULT_BUDGET;
   const raw = window.localStorage.getItem(BUDGET_KEY);
   const n = raw ? parseFloat(raw) : NaN;
   return Number.isFinite(n) && n > 0 ? n : DEFAULT_BUDGET;
+}
+
+// ----------------------------------------------------------------------------
+// v3.1 scoring model
+// ----------------------------------------------------------------------------
+
+type Scored = {
+  pick: ContractPick;
+  distance: number;          // |strike - target|
+  distanceMoves: number;     // distance / expectedMove
+  probabilityV2: number;     // 0..MAX_PROBABILITY
+  evScore: number;           // ROI% × probability
+  qualityScore: number;      // 0..100
+  qualityGrade: "A" | "B" | "C" | "D";
+  lottery: boolean;
+  rejected: boolean;
+  rejectionReasons: string[];
+};
+
+function gradeOf(q: number): "A" | "B" | "C" | "D" {
+  if (q >= 90) return "A";
+  if (q >= 75) return "B";
+  if (q >= 60) return "C";
+  return "D";
+}
+
+function score(
+  pick: ContractPick,
+  ctx: {
+    targetPrice: number;
+    expectedMove: number;
+    regimeConf: number;        // 0..1
+    historicalHit: number | null; // 0..1 if available
+  },
+): Scored {
+  const reasons: string[] = [];
+  const distance = Math.abs(pick.contract.strike - ctx.targetPrice);
+  const expMove = Math.max(1, ctx.expectedMove);
+  const distanceMoves = distance / expMove;
+  const premium = pick.currentPremium;
+  const estTarget = pick.estimatedPremiumAtTarget;
+
+  // ----- Probability v2 (multiplicative, clamped) -----
+  // base from optimizer's distance-from-target proximity, blended with regime
+  // confidence and historical hit rate, then hard-capped.
+  const proximityProb = Math.max(0, Math.min(1, pick.probabilityScore));
+  const regime = Math.max(0, Math.min(MAX_CONFIDENCE, ctx.regimeConf));
+  const hist = ctx.historicalHit != null
+    ? Math.max(0, Math.min(1, ctx.historicalHit))
+    : null;
+  // weighted blend
+  let probV2 = proximityProb * 0.55 + regime * 0.30;
+  if (hist != null) probV2 = probV2 * 0.75 + hist * 0.25;
+  // distance decay — far-OTM relative to expected move kills probability
+  if (distanceMoves > 1) probV2 *= Math.max(0.10, 1 / (distanceMoves * distanceMoves));
+  probV2 = Math.max(0, Math.min(MAX_PROBABILITY, probV2));
+
+  // ----- Rejection: Reasonable Strike Filter -----
+  if (distanceMoves > 3) reasons.push(`strike ${distanceMoves.toFixed(1)}× expected move from target`);
+  if (probV2 < MIN_PROBABILITY) reasons.push(`probability ${(probV2 * 100).toFixed(0)}% below ${(MIN_PROBABILITY * 100).toFixed(0)}% floor`);
+  if (estTarget < 0.05) reasons.push("estimated value at target ≈ $0");
+  if (premium < 0.10) reasons.push("premium < $0.10 (deep lottery)");
+
+  // ----- Lottery penalty -----
+  const lottery = premium < LOTTERY_THRESHOLD;
+  // Require meaningful probability (>=15%) to keep a sub-$0.50 contract.
+  if (lottery && probV2 < 0.15) reasons.push(`lottery ticket (premium $${premium.toFixed(2)}, prob ${(probV2 * 100).toFixed(0)}%)`);
+
+  const roiPct = pick.expectedRoi * 100;
+  let evScore = roiPct * probV2;
+
+  // ----- Contract Quality Score (0..100) -----
+  // Probability (40), distance (20), liquidity proxy/lottery (15),
+  // historical hit (10), regime confidence (15)
+  const probComp = (probV2 / MAX_PROBABILITY) * 40;
+  const distComp = Math.max(0, 1 - Math.min(1, distanceMoves / 2)) * 20;
+  const liquidityComp = premium >= 1.00 ? 15 : premium >= 0.50 ? 10 : premium >= 0.25 ? 5 : 0;
+  const histComp = hist != null ? hist * 10 : 5;
+  const regimeComp = regime * 15;
+  let qualityScore = probComp + distComp + liquidityComp + histComp + regimeComp;
+  if (lottery) {
+    qualityScore -= 25;
+    evScore *= 0.35; // severe EV penalty for lottery contracts
+  }
+  qualityScore = Math.max(0, Math.min(100, Math.round(qualityScore)));
+
+  return {
+    pick,
+    distance,
+    distanceMoves,
+    probabilityV2: probV2,
+    evScore,
+    qualityScore,
+    qualityGrade: gradeOf(qualityScore),
+    lottery,
+    rejected: reasons.length > 0,
+    rejectionReasons: reasons,
+  };
 }
 
 export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
@@ -106,7 +205,6 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     }
   }, [budget]);
 
-  // Advanced: if Account + Risk% provided, derive an alternative cap and use the smaller.
   const acct = parseFloat(accountSize);
   const rp = parseFloat(riskPct);
   const advancedCap =
@@ -132,6 +230,8 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     opt: OptimizerOutput;
     spxTarget: number;
     dte: number;
+    expectedMove: number;
+    scored: Scored[];
   } | null>(() => {
     if (!ready) return null;
     const side = props.side!;
@@ -142,18 +242,25 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     const chain = props.spxChain!;
     const spxTarget = spxPrice + (spyTarget - spyPrice) * ratio;
     const dte = daysUntil(chain.expiration);
-    const expectedMove = Math.abs(spxTarget - spxPrice);
+    const expectedMove = Math.max(1, Math.abs(spxTarget - spxPrice));
     const contracts = buildRawContracts(chain, side, spxPrice);
     const opt = optimizeContracts({
       side,
       spot: spxPrice,
       targetPrice: spxTarget,
       expectedMove,
-      probability: Math.max(0.1, Math.min(0.95, props.confidence / 100)),
+      probability: Math.max(0.1, Math.min(MAX_PROBABILITY, props.confidence / 100)),
       daysToExpiration: dte,
       contracts,
     });
-    return { opt, spxTarget, dte };
+    const regimeConf = Math.max(0, Math.min(MAX_CONFIDENCE, props.confidence / 100));
+    const histHit = props.targetHitRate != null && props.targetHitRate > 0
+      ? props.targetHitRate / 100
+      : null;
+    const scored = opt.ranked.map((p) =>
+      score(p, { targetPrice: spxTarget, expectedMove, regimeConf, historicalHit: histHit }),
+    );
+    return { opt, spxTarget, dte, expectedMove, scored };
   }, [
     ready,
     props.side,
@@ -163,7 +270,33 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     props.ratio,
     props.spxChain,
     props.confidence,
+    props.targetHitRate,
   ]);
+
+  // Publish diagnostics for AI Review
+  useEffect(() => {
+    if (typeof window === "undefined" || !result) return;
+    const total = result.scored.length;
+    const rejected = result.scored.filter((s) => s.rejected);
+    const reasonsCount: Record<string, number> = {};
+    for (const s of rejected) {
+      for (const r of s.rejectionReasons) reasonsCount[r] = (reasonsCount[r] ?? 0) + 1;
+    }
+    (window as unknown as { __profitMaximizerDiag?: unknown }).__profitMaximizerDiag = {
+      version: "3.1.0",
+      probabilityModel: PROB_MODEL_VERSION,
+      evFormula: "EV = ROI% × Probability (lottery contracts ×0.35)",
+      budgetUsd: budget,
+      effectiveBudget: effectiveBudget === Infinity ? null : effectiveBudget,
+      contractsEvaluated: total,
+      contractsRejected: rejected.length,
+      rejectionReasons: reasonsCount,
+      probabilityCap: MAX_PROBABILITY,
+      confidenceCap: MAX_CONFIDENCE,
+      lotteryThresholdUsd: LOTTERY_THRESHOLD,
+      reasonableStrikeFilter: "|strike-target| ≤ 3× expectedMove · prob ≥ 5% · estAtTarget ≥ $0.05 · premium ≥ $0.10",
+    };
+  }, [result, budget, effectiveBudget]);
 
   if (!ready || !result || !result.opt.bestRoi) {
     return (
@@ -171,63 +304,88 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
         <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider">
           Profit Maximizer
         </div>
-        Waiting for SPX chain + recommended target to rank contracts by ROI.
+        Waiting for SPX chain + recommended target to rank contracts by expected value.
       </div>
     );
   }
 
-  const { opt, spxTarget, dte } = result;
+  const { opt, spxTarget, dte, expectedMove, scored } = result;
   const side = props.side!;
   const sideTone = side === "C" ? "text-bull" : "text-bear";
   const sideAccent = side === "C" ? "border-bull/40 bg-bull/5" : "border-bear/40 bg-bear/5";
   const labelSide = side === "C" ? "Call" : "Put";
 
-  // ---- Affordability filter over the FULL ranked candidate list ----
-  const allRanked: ContractPick[] = opt.ranked;
   const scannedCount = opt.diagnostics.sampledCount;
-  const cheapestPick = allRanked.length
-    ? [...allRanked].sort((a, b) => a.currentPremium - b.currentPremium)[0]
-    : null;
-  const minAsk = cheapestPick ? cheapestPick.currentPremium : 0;
+  const rejectedCount = scored.filter((s) => s.rejected).length;
 
-  const affordable: ContractPick[] = effectiveBudget === Infinity
-    ? allRanked.slice()
-    : allRanked.filter((p) => p.currentPremium * 100 <= effectiveBudget);
+  // Valid = passes Reasonable Strike Filter + lottery checks
+  const valid: Scored[] = scored.filter((s) => !s.rejected);
+
+  // Cheapest among ALL scanned (for diagnostics)
+  const cheapestAll = scored.length
+    ? [...scored].sort((a, b) => a.pick.currentPremium - b.pick.currentPremium)[0]
+    : null;
+  const minAsk = cheapestAll ? cheapestAll.pick.currentPremium : 0;
+
+  // Affordability over valid contracts
+  const affordable: Scored[] = effectiveBudget === Infinity
+    ? valid.slice()
+    : valid.filter((s) => s.pick.currentPremium * 100 <= effectiveBudget);
 
   const hasBudget = budget > 0;
   const noAffordable = hasBudget && affordable.length === 0;
 
-  // Rank affordable contracts: ROI, balanced, probability.
-  const byRoi = [...affordable].sort((a, b) => b.expectedRoi - a.expectedRoi);
+  // ----- Three DISTINCT recommendations -----
+  // BEST ROI — highest projected return (valid + affordable)
+  const byRoi = [...affordable].sort((a, b) => b.pick.expectedRoi - a.pick.expectedRoi);
+  // BEST BALANCED — EV × quality (favours probability + liquidity + distance)
   const byBalanced = [...affordable].sort(
-    (a, b) => b.expectedRoi * b.probabilityScore - a.expectedRoi * a.probabilityScore,
+    (a, b) => b.evScore * (b.qualityScore / 100) - a.evScore * (a.qualityScore / 100),
   );
-  const byProb = [...affordable].sort((a, b) => b.probabilityScore - a.probabilityScore);
+  // BEST AFFORDABLE — best EV among contracts that USE ≥50% of budget
+  //   so it stops collapsing to the same cheap pick. Falls back to top EV.
+  const utilizationFloor = effectiveBudget === Infinity ? 0 : effectiveBudget * 0.50;
+  const utilizers = affordable.filter(
+    (s) => s.pick.currentPremium * 100 >= utilizationFloor && s.probabilityV2 >= MIN_PROBABILITY,
+  );
+  const byAfford = (utilizers.length ? utilizers : affordable)
+    .slice()
+    .sort((a, b) => b.evScore - a.evScore);
 
-  // Best Affordable = highest projected ROI within budget.
-  const bestRoiPick = byRoi[0] ?? opt.bestRoi!;
-  const bestBalancedPick = byBalanced[0] ?? opt.bestRiskAdjusted ?? bestRoiPick;
-  const bestAffordablePick = byRoi[0] ?? bestRoiPick;
-  const bestProbabilityPick = byProb[0] ?? bestRoiPick;
-  void bestProbabilityPick;
+  const bestRoi = byRoi[0] ?? null;
+  const bestBalanced = byBalanced[0] ?? bestRoi;
+  const bestAffordable = byAfford[0] ?? bestRoi;
 
-  // Recommendation = Best Affordable when budget is set; otherwise unconstrained best ROI.
-  const recommended = hasBudget ? bestAffordablePick : bestRoiPick;
+  // Avoid duplicates: if balanced collides with ROI, take #2 of its list
+  const distinctBalanced = bestBalanced && bestRoi && bestBalanced.pick === bestRoi.pick
+    ? (byBalanced[1] ?? bestBalanced)
+    : bestBalanced;
+  const distinctAfford = bestAffordable && (
+      (bestRoi && bestAffordable.pick === bestRoi.pick) ||
+      (distinctBalanced && bestAffordable.pick === distinctBalanced.pick)
+    )
+    ? (byAfford.find((s) =>
+        s.pick !== bestRoi?.pick && s.pick !== distinctBalanced?.pick,
+      ) ?? bestAffordable)
+    : bestAffordable;
 
-  // ---- TP ladder (explicit math, scales to target) ----
-  const entryPx = recommended.currentPremium;
-  const targetPx = recommended.estimatedPremiumAtTarget;
+  // Recommendation = Best Balanced when budget is set; Best ROI unconstrained.
+  const recommended = hasBudget ? (distinctBalanced ?? bestRoi) : bestRoi;
+
+  // ---- TP ladder ----
+  const entryPx = recommended?.pick.currentPremium ?? 0;
+  const targetPx = recommended?.pick.estimatedPremiumAtTarget ?? 0;
   const projectedGain = Math.max(0, targetPx - entryPx);
   const tp1Px = entryPx + projectedGain * 0.33;
   const tp2Px = entryPx + projectedGain * 0.66;
   const tp3Px = entryPx + projectedGain;
   const sellLimitPx = tp3Px;
 
-  // ---- Contract count optimization ----
+  // ---- Contract sizing ----
   const perContractCost = entryPx * 100;
   const perContractGain = projectedGain * 100;
   const rawContracts = perContractCost > 0
-    ? Math.floor(effectiveBudget / perContractCost)
+    ? Math.floor((effectiveBudget === Infinity ? perContractCost : effectiveBudget) / perContractCost)
     : 0;
   const contracts = Math.max(0, Math.min(rawContracts, maxContractsCap));
   const capitalRequired = contracts * perContractCost;
@@ -236,22 +394,48 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     ? (expectedGainDollars / capitalRequired) * 100
     : 0;
 
-  const renderPick = (label: string, pick: ContractPick, tone: string) => {
-    const cost = pick.currentPremium * 100;
-    const gain = Math.max(0, pick.estimatedPremiumAtTarget - pick.currentPremium) * 100;
+  const reasonFor = (label: "Best ROI" | "Best Balanced" | "Best Affordable", s: Scored | null) => {
+    if (!s) return "—";
+    if (label === "Best ROI") return `Highest projected return (${pct(s.pick.expectedRoi * 100)}).`;
+    if (label === "Best Balanced") return `Highest expected value × quality (EV ${s.evScore.toFixed(0)}, Q${s.qualityScore}).`;
+    return `Best EV among contracts using ≥50% of ${dollars(effectiveBudget)} budget while keeping probability ≥${(MIN_PROBABILITY*100).toFixed(0)}%.`;
+  };
+
+  const renderPick = (label: "Best ROI" | "Best Balanced" | "Best Affordable", s: Scored | null, tone: string) => {
+    if (!s) {
+      return (
+        <div className="rounded border border-dashed border-border bg-background/40 p-2 text-[11px] text-muted-foreground">
+          <div className="text-[10px] font-semibold uppercase">{label}</div>
+          <div>no valid contract</div>
+        </div>
+      );
+    }
+    const p = s.pick;
+    const cost = p.currentPremium * 100;
     return (
       <div className="rounded border border-border bg-background/40 p-2 text-[11px]">
-        <div className="text-[10px] font-semibold uppercase text-muted-foreground">{label}</div>
+        <div className="flex items-center justify-between">
+          <div className="text-[10px] font-semibold uppercase text-muted-foreground">{label}</div>
+          <span className={`rounded px-1 text-[10px] font-bold ${
+            s.qualityGrade === "A" ? "bg-bull/20 text-bull" :
+            s.qualityGrade === "B" ? "bg-foreground/10" :
+            s.qualityGrade === "C" ? "bg-magnet/20 text-magnet" :
+            "bg-bear/20 text-bear"
+          }`}>
+            {s.qualityGrade} · Q{s.qualityScore}
+          </span>
+        </div>
         <div className={`font-mono font-bold ${tone}`}>
-          SPX {pick.contract.strike.toFixed(0)}{side}
+          SPX {p.contract.strike.toFixed(0)}{side}
         </div>
         <div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-[10px]">
-          <div><span className="text-muted-foreground">Premium:</span> ${fmt(pick.currentPremium)}</div>
+          <div><span className="text-muted-foreground">Premium:</span> ${fmt(p.currentPremium)}</div>
           <div><span className="text-muted-foreground">Cost:</span> {dollars(cost)}</div>
-          <div><span className="text-muted-foreground">Gain:</span> <span className={tone}>{dollars(gain)}</span></div>
-          <div><span className="text-muted-foreground">ROI:</span> <span className={tone}>{pct(pick.expectedRoi * 100)}</span></div>
-          <div className="col-span-2"><span className="text-muted-foreground">Prob:</span> {(pick.probabilityScore * 100).toFixed(0)}%</div>
+          <div><span className="text-muted-foreground">ROI:</span> <span className={tone}>{pct(p.expectedRoi * 100)}</span></div>
+          <div><span className="text-muted-foreground">Prob:</span> {(s.probabilityV2 * 100).toFixed(0)}%</div>
+          <div className="col-span-2"><span className="text-muted-foreground">EV Score:</span> <span className="font-bold">{s.evScore.toFixed(0)}</span></div>
         </div>
+        <div className="mt-1 text-[10px] text-muted-foreground italic">{reasonFor(label, s)}</div>
       </div>
     );
   };
@@ -260,22 +444,22 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     <div className={`mb-4 rounded-lg border-2 p-3 ${sideAccent}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className={`text-sm font-bold ${sideTone}`}>
-          Profit Maximizer — Best {labelSide}
+          Profit Maximizer v3.1 — Best {labelSide}
         </div>
         <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
-          Target SPX ${fmt(spxTarget, 0)} · {dte}d · scanned {scannedCount} · affordable {affordable.length}
+          Target SPX ${fmt(spxTarget, 0)} · {dte}d · expMove ±{fmt(expectedMove, 1)} · scanned {scannedCount} · rejected {rejectedCount} · valid {valid.length} · affordable {affordable.length}
         </span>
       </div>
 
       {/* DIAGNOSTICS */}
       <div className="mb-2 grid grid-cols-2 gap-x-3 gap-y-0.5 rounded border border-border bg-background/30 p-2 font-mono text-[10px] sm:grid-cols-4">
         <div><span className="text-muted-foreground">Budget:</span> {hasBudget ? dollars(effectiveBudget) : "—"}</div>
-        <div><span className="text-muted-foreground">Scanned:</span> {scannedCount}</div>
-        <div><span className="text-muted-foreground">Affordable:</span> {affordable.length}</div>
+        <div><span className="text-muted-foreground">Evaluated:</span> {scannedCount}</div>
+        <div><span className="text-muted-foreground">Rejected:</span> {rejectedCount}</div>
         <div>
           <span className="text-muted-foreground">Cheapest:</span>{" "}
-          {cheapestPick
-            ? `${cheapestPick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} (${dollars(minAsk * 100)})`
+          {cheapestAll
+            ? `${cheapestAll.pick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} (${dollars(minAsk * 100)})`
             : "—"}
         </div>
       </div>
@@ -360,64 +544,56 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
       {noAffordable && (
         <div className="mb-3 rounded-md border border-bear/50 bg-bear/10 p-2 text-[11px] text-bear">
           <div className="font-semibold">
-            No SPX {labelSide} fits {dollars(effectiveBudget)} after scanning the full chain.
+            No realistic SPX {labelSide} fits {dollars(effectiveBudget)}.
           </div>
           <div className="mt-1 font-mono text-[10px]">
-            Scanned {scannedCount} · Affordable 0 ·{" "}
+            Scanned {scannedCount} · Rejected {rejectedCount} (lottery / out-of-band) · Valid+Affordable 0 ·{" "}
             Cheapest{" "}
-            {cheapestPick
-              ? `SPX ${cheapestPick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} = ${dollars(minAsk * 100)}`
+            {cheapestAll
+              ? `SPX ${cheapestAll.pick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} = ${dollars(minAsk * 100)}`
               : "n/a"}
           </div>
-          <div className="mt-1">Try a larger budget, SPY, or XSP.</div>
+          <div className="mt-1">Try a larger budget, SPY, or XSP. Lottery-ticket strikes are excluded by design.</div>
         </div>
       )}
-
-      {/* RECOMMENDATION REASON */}
-      {!noAffordable && hasBudget && (
-        <div className="mb-2 rounded border border-border bg-background/40 p-2 font-mono text-[10px] text-muted-foreground">
-          <span className="text-foreground font-semibold">Selected:</span>{" "}
-          SPX {recommended.contract.strike.toFixed(0)}{side} @ ${fmt(entryPx)} ({dollars(perContractCost)}).{" "}
-          <span className="text-foreground">Reason:</span> highest projected ROI among {affordable.length} contracts ≤ {dollars(effectiveBudget)}.
-        </div>
-      )}
-
 
       {/* RECOMMENDED TRADE */}
-      {!noAffordable && (
+      {!noAffordable && recommended && (
         <div className="mb-3 rounded-md border border-border bg-background/60 p-3">
           <div className="mb-1 flex items-center justify-between">
             <div className={`font-mono text-base font-bold ${sideTone}`}>
-              SPX {recommended.contract.strike.toFixed(0)}{side}
+              SPX {recommended.pick.contract.strike.toFixed(0)}{side}
             </div>
             <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-mono">
-              {hasBudget ? "Best Affordable" : "Best ROI"}
+              {hasBudget ? "Recommended (Balanced)" : "Recommended (Best ROI)"} · {recommended.qualityGrade} Q{recommended.qualityScore}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] sm:grid-cols-3">
             <div><span className="text-muted-foreground">Premium:</span> ${fmt(entryPx)}</div>
             <div><span className="text-muted-foreground">Cost / contract:</span> {dollars(perContractCost)}</div>
             <div><span className="text-muted-foreground">Est. @ Target:</span> <span className={sideTone}>${fmt(targetPx)}</span></div>
+            <div><span className="text-muted-foreground">Probability:</span> {(recommended.probabilityV2 * 100).toFixed(0)}%</div>
+            <div><span className="text-muted-foreground">EV Score:</span> <span className="font-bold">{recommended.evScore.toFixed(0)}</span></div>
+            <div><span className="text-muted-foreground">Quality:</span> <span className="font-bold">{recommended.qualityGrade} ({recommended.qualityScore})</span></div>
             <div><span className="text-muted-foreground">Contracts:</span> <span className="font-bold">{contracts}</span></div>
             <div><span className="text-muted-foreground">Capital Req:</span> {dollars(capitalRequired)}</div>
-            <div><span className="text-muted-foreground">Probability:</span> {(recommended.probabilityScore * 100).toFixed(0)}%</div>
             <div><span className="text-muted-foreground">Expected Gain:</span> <span className={sideTone}>{dollars(expectedGainDollars)}</span></div>
             <div><span className="text-muted-foreground">Expected ROI:</span> <span className={sideTone}>{pct(expectedRoiPct)}</span></div>
             <div><span className="text-muted-foreground">Sell Limit (TP3):</span> <span className="font-bold">${fmt(sellLimitPx)}</span></div>
+            <div><span className="text-muted-foreground">Dist. from target:</span> {recommended.distanceMoves.toFixed(2)}× move</div>
           </div>
           <div className="mt-2 text-[11px] text-muted-foreground">
-            Why: highest-quality SPX {labelSide} contract whose cost ({dollars(perContractCost)}) fits a {dollars(effectiveBudget)} budget.
-            {contracts > 1 && ` Sized to ${contracts}× for budget utilization.`}
+            Why: {reasonFor(hasBudget ? "Best Balanced" : "Best ROI", recommended)} Probability is blended (proximity + regime{props.targetHitRate != null ? " + historical hit" : ""}), capped at {(MAX_PROBABILITY * 100).toFixed(0)}%.
           </div>
         </div>
       )}
 
-      {/* THREE PICKS */}
+      {/* THREE DISTINCT PICKS */}
       {!noAffordable && (
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
-          {renderPick("Best ROI", bestRoiPick, sideTone)}
-          {renderPick("Best Balanced", bestBalancedPick, "text-foreground")}
-          {renderPick("Best Affordable", bestAffordablePick, "text-muted-foreground")}
+          {renderPick("Best ROI", bestRoi, sideTone)}
+          {renderPick("Best Balanced", distinctBalanced, "text-foreground")}
+          {renderPick("Best Affordable", distinctAfford, "text-muted-foreground")}
         </div>
       )}
 
@@ -429,9 +605,9 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
           </div>
           <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
             {[
-              { label: "TP1", px: tp1Px, frac: 0.33 },
-              { label: "TP2", px: tp2Px, frac: 0.66 },
-              { label: "TP3", px: tp3Px, frac: 1.0 },
+              { label: "TP1", px: tp1Px },
+              { label: "TP2", px: tp2Px },
+              { label: "TP3", px: tp3Px },
             ].map((lvl) => {
               const roiPct = entryPx > 0 ? ((lvl.px - entryPx) / entryPx) * 100 : 0;
               const dollarsAt = contracts * (lvl.px - entryPx) * 100;
