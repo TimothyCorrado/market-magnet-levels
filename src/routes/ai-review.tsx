@@ -924,14 +924,20 @@ ${visibleCount < audit.length ? `**Missing from AI Review** (${audit.length - vi
 
 ---
 
-## Timestamp Integrity (v2.6.0)
+## Timestamp Integrity (v3.1.1)
 
-- **Server Time (UTC)**: ${new Date(d.generatedAt).toISOString()}
-- **Server Time (CT)**: ${fmtCT(d.generatedAt, true)}
-- **Current CT (rendered now)**: ${fmtCT(new Date().toISOString(), true)}
-- **Latest Change Log Timestamp**: ${d.log[0] ? fmtCT(d.log[0].created_at, true) + ` — ${d.log[0].feature}` : "—"}
-- **Future Timestamps Detected**: ${d.futureTimestamps === 0 ? "✓ none" : `⚠ ${d.futureTimestamps} entr${d.futureTimestamps === 1 ? "y" : "ies"} dated in the future`}
-- **Timezone Status**: ${d.futureTimestamps === 0 ? "✓ Pass — all timestamps ≤ current CT" : "⚠ Fail — see entries above"}
+- **Storage Rule**: All timestamps stored in UTC via \`new Date().toISOString()\`. No manual offset arithmetic anywhere in the change-log pipeline.
+- **Display Rule**: UTC → America/Chicago via \`Intl.DateTimeFormat({ timeZone: "America/Chicago" })\` at render time only.
+- **Insert Clamp**: Every change-log insert path (manual add, auto-backfill, roadmap promotion, AI Review generation, feature audit, system-generated) is clamped to \`<= now() UTC\` in JS, then re-clamped server-side by the \`change_log_clamp_timestamps\` trigger.
+- **Repair**: Existing future-dated rows were repaired to \`now()\` in migration \`20260621-clamp\`.
+- **Current UTC**: ${new Date().toISOString()}
+- **Current CT**: ${fmtCT(new Date().toISOString(), true)}
+- **Server Generated UTC**: ${new Date(d.generatedAt).toISOString()}
+- **Server Generated CT**: ${fmtCT(d.generatedAt, true)}
+- **Latest Change Log (UTC)**: ${d.log[0]?.created_at ?? "—"}
+- **Latest Change Log (CT)**: ${d.log[0] ? fmtCT(d.log[0].created_at, true) + ` — ${d.log[0].feature}` : "—"}
+- **Future Timestamps Detected**: ${d.futureTimestamps === 0 ? "✓ 0" : `⚠ ${d.futureTimestamps} entr${d.futureTimestamps === 1 ? "y" : "ies"} dated in the future`}
+- **Timezone Status**: ${d.futureTimestamps === 0 ? "✓ Pass — all timestamps ≤ current UTC" : "⚠ Fail — see entries above"}
 
 ---
 
