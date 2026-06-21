@@ -964,6 +964,34 @@ function TradeCommandCenter({
     });
   }, [baseTcc, futuresConf, wallAgreement, history, spxConfirm, levels, data, livePrice, snapshotCoveragePct]);
 
+  // ── Directional Pull Engine v4 ─────────────────────────────────────────────
+  // Distinct from Market Bias. Considers ONLY price location vs Magnet,
+  // Gamma Wall, and Expected Range Midpoint. Magnet/Gamma hit rates from
+  // historical setup outcomes (defaults 92.9% from current calibration).
+  const directionalPull: DirectionalPull = useMemo(() => {
+    const price = livePrice ?? data.price;
+    const rangeMid =
+      baseTcc.rangeLow != null && baseTcc.rangeHigh != null
+        ? (baseTcc.rangeLow + baseTcc.rangeHigh) / 2
+        : null;
+    const magnetHitRate =
+      history?.targets?.magnet?.hitRatePct != null
+        ? history.targets.magnet.hitRatePct / 100
+        : 0.929;
+    const gammaHitRate =
+      history?.targets?.gammaWall?.hitRate != null
+        ? history.targets.gammaWall.hitRate / 100
+        : 0.929;
+    return computeDirectionalPull({
+      price,
+      magnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+      gammaWall: levels.gammaWall?.strike ?? null,
+      rangeMid,
+      magnetHitRate,
+      gammaHitRate,
+    });
+  }, [livePrice, data.price, baseTcc.rangeLow, baseTcc.rangeHigh, levels, history]);
+
   // Apply attribution-derived final scores + futures bias/grade shifts.
   const tcc = useMemo(() => {
     let next = baseTcc;
