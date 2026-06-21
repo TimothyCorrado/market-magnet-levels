@@ -80,6 +80,7 @@ const KNOWN_FEATURES: KnownFeature[] = [
   { feature: "AI Review Roadmap Auto-Sync", description: "Generate now auto-moves implemented features out of 'planned'/'in_progress' on every run; adds a Consistency Check section to the report.", category: "AI Review", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:35:00Z" },
   { feature: "Strike Range Sync", description: "AI Review Package now reports the LIVE strike range (Tight ±1% / Normal ±3% / Wide ±5%) from the running app rather than the historical default.", category: "Bug Fix", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:40:00Z" },
   { feature: "ES Futures Reliability & Yahoo 401 Fix", description: "Switched ES=F fetch to Yahoo v8/chart (no crumb required), eliminating the 401 that disabled futures confirmation. Added data-age and reliability (High/Medium/Low) to the Confirmation object and AI Review.", category: "Bug Fix", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:55:00Z" },
+  { feature: "Decision-First Redesign (Simple/Advanced Modes)", description: "New Simple Mode shows only TCC, Market Summary, Why-This-Plan, Data-Quality Warning and snapshot health. Advanced Mode reveals all detailed sections. Mode persists in localStorage. AI Review Package still includes every backend calculation (Hidden Backend Details).", category: "UI Improvement", version: "2.1.0", entry_date: "2026-06-21", entry_at: "2026-06-21T20:10:00Z" },
 ];
 
 const CATEGORY_BADGE: Record<string, string> = {
