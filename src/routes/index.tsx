@@ -1614,6 +1614,24 @@ function HistoricalSetupPanel({
               <TargetStat label="Put Wall" t={history.targets.putWall} tone="bear" />
             </div>
           </div>
+
+          {/* Match Engine diagnostics — explains why this sample was chosen */}
+          <details className="mt-3 rounded border border-border bg-background/30 p-2 text-[11px]">
+            <summary className="cursor-pointer text-muted-foreground">
+              Match Engine diagnostics
+            </summary>
+            <div className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-3">
+              <div>Exact: <span className="font-mono">{history.tierCounts.exact}</span></div>
+              <div>Near (G+B+R): <span className="font-mono">{history.tierCounts.near}</span></div>
+              <div>Broad (B+R): <span className="font-mono">{history.tierCounts.broad}</span></div>
+              <div>Bias only: <span className="font-mono">{history.tierCounts.bias}</span></div>
+              <div>Regime only: <span className="font-mono">{history.tierCounts.regime}</span></div>
+              <div>Any (all rows): <span className="font-mono">{history.tierCounts.any}</span></div>
+            </div>
+            <div className="mt-2 text-muted-foreground">
+              Selected tier: <span className="text-foreground font-semibold">{history.matchTier}</span> ({history.matches} rows) — {history.tierReason}
+            </div>
+          </details>
         </>
       )}
     </div>
