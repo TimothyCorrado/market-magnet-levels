@@ -24,7 +24,7 @@ export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
 });
 
-const APP_VERSION = "1.6.0";
+const APP_VERSION = "1.7.0";
 const BUILD_DATE = "2026-06-21";
 
 /**
@@ -64,6 +64,7 @@ const KNOWN_FEATURES: KnownFeature[] = [
   { feature: "Trade Quality Scoring", description: "0–100 trade-quality and directional scores derived from wall positioning and SPX confirmation.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21" },
   { feature: "50% Profit Analysis", description: "YES/NO/MAYBE verdict comparing Expected Move to target distance for the best setup.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21" },
   { feature: "Change Log Categories & Backfill", description: "Added category/version/author to change log, missing-entry detection, and one-click backfill.", category: "AI Review", version: "1.6.0", entry_date: "2026-06-21" },
+  { feature: "Historical Setup Analytics v1", description: "Setup fingerprints, historical match engine, target/time-to-target analytics, and TCC integration that learns from past outcomes instead of relying purely on theoretical scoring.", category: "New Feature", version: "1.7.0", entry_date: "2026-06-21" },
 ];
 
 const CATEGORY_BADGE: Record<string, string> = {
@@ -542,6 +543,21 @@ ${tcc.bestPut ? `- Grade ${tcc.bestPut.grade} · ${tcc.bestPut.confidence}% conf
 - **Verdict**: ${tcc.fiftyPct.verdict}
 - **Side**: ${tcc.fiftyPct.pickSide ?? "—"}
 - **Reason**: ${tcc.fiftyPct.reason}
+
+### Historical Setup Analytics
+- **Setup Fingerprint**: \`${tcc.fingerprint ?? "—"}\`
+${tcc.history ? `- **Historical Matches**: ${tcc.history.matches}
+- **Sample Quality**: ${tcc.history.quality}
+- **Win Rate**: ${tcc.history.winRate ?? "—"}%
+- **Loss Rate**: ${tcc.history.lossRate ?? "—"}%
+- **Avg Move**: ${tcc.history.avgMovePct != null ? tcc.history.avgMovePct.toFixed(2) + "%" : "—"}
+- **Avg Favorable Excursion**: ${tcc.history.avgFavorablePct != null ? tcc.history.avgFavorablePct.toFixed(2) + "%" : "—"}
+- **Avg Adverse Excursion**: ${tcc.history.avgAdversePct != null ? tcc.history.avgAdversePct.toFixed(2) + "%" : "—"}
+- **Best / Worst**: ${tcc.history.bestPct != null ? tcc.history.bestPct.toFixed(2) + "%" : "—"} / ${tcc.history.worstPct != null ? tcc.history.worstPct.toFixed(2) + "%" : "—"}
+- **Avg Time to First Target**: ${tcc.history.avgMinutesToFirstTarget ?? "—"} min
+- **Historical Verdict**: ${tcc.history.verdict}
+- **Confidence Adjustment Applied**: ${tcc.history.confidenceAdjustment >= 0 ? "+" : ""}${tcc.history.confidenceAdjustment}
+- **Target Hit Rates**: Gamma ${tcc.history.targets.gammaWall.hitRate ?? "—"}% (avg ${tcc.history.targets.gammaWall.avgMinutes ?? "—"} min) · Magnet ${tcc.history.targets.magnet.hitRate ?? "—"}% (${tcc.history.targets.magnet.avgMinutes ?? "—"} min) · Call Wall ${tcc.history.targets.callWall.hitRate ?? "—"}% (${tcc.history.targets.callWall.avgMinutes ?? "—"} min) · Put Wall ${tcc.history.targets.putWall.hitRate ?? "—"}% (${tcc.history.targets.putWall.avgMinutes ?? "—"} min)` : "- _(no historical matches yet)_"}
 
 ---
 

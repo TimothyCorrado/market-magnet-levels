@@ -9,6 +9,8 @@ import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/l
 import { fetchHistory, type HistSnap } from "@/lib/history.functions";
 import { fetchSnapshotHealth, type SnapshotHealth } from "@/lib/snapshot-health.functions";
 import { fetchRecentDaily, type DailyBar } from "@/lib/planner.functions";
+import { fetchHistoricalMatches, type HistoricalSetupMatches } from "@/lib/historical-setup.functions";
+import { buildSetupFingerprint, describeFingerprint, positionVs } from "@/lib/setup-fingerprint";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -420,6 +422,9 @@ type TradeCommandCenterResult = {
   spxCall: SpxContractPick | null;
   spxPut: SpxContractPick | null;
   fiftyPct: { verdict: "YES" | "NO" | "MAYBE"; reason: string; pickSide: "call" | "put" | null };
+  /** Historical analytics — undefined until first fetch completes. */
+  fingerprint: string;
+  history: HistoricalSetupMatches | null;
 };
 type TradeSetup = {
   side: "call" | "put";
@@ -460,6 +465,7 @@ function computeTradeCommandCenter(
   regime: GammaRegimeResult | null,
   spxConfirm: SpxConfirmation | null,
   liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null,
+  history: HistoricalSetupMatches | null,
 ): TradeCommandCenterResult {
   const price = livePrice ?? data.price;
   const atm = findAtmStrike(data);
@@ -520,6 +526,10 @@ function computeTradeCommandCenter(
     const best = Math.max(liveGrades.callScore, liveGrades.putScore);
     conf += Math.min(15, best * 1.5);
   }
+  // Historical confidence adjustment — only applied when sample size is
+  // Moderate (≥20) or High (≥100). See historical-setup.functions.
+  const historyConfAdj = history?.confidenceAdjustment ?? 0;
+  conf += historyConfAdj;
   const confidence = Math.min(100, Math.max(0, Math.round(conf)));
 
   // Trade quality — distinct: average of best-side grade strength + SPX align.
@@ -533,6 +543,10 @@ function computeTradeCommandCenter(
     tq += avgScore * 5;
   }
   if (levels.magnetQuality === "High") tq += 10;
+  // Historical trade-quality nudge: half the magnitude of the confidence delta.
+  if (history && (history.quality === "Moderate" || history.quality === "High")) {
+    tq += Math.round(historyConfAdj * 0.5);
+  }
   const tradeQuality = Math.min(100, Math.max(0, Math.round(tq)));
 
   const rangeLow = em != null ? price - em : null;
@@ -658,6 +672,34 @@ function computeTradeCommandCenter(
     }
   }
 
+  // Fingerprint for historical match lookup
+  const bestGradeStr = (liveGrades && liveGrades.callScore >= liveGrades.putScore
+    ? liveGrades.callGrade
+    : liveGrades?.putGrade) as "A" | "B" | "C" | "D" | undefined;
+  const positionVsGamma = positionVs(price, levels.gammaWall?.strike ?? null);
+  const spxStrength: "None" | "Moderate" | "Strong" | null =
+    !spxConfirm
+      ? "None"
+      : spxConfirm.topMarks?.length && (callWall || putWall)
+        ? (() => {
+            const refs = [callWall, putWall].filter((x): x is number => x != null);
+            const max = Math.max(
+              ...refs.map((s) => {
+                const c = spxConfirm.confirm(s);
+                return c.strength === "Strong" ? 3 : c.strength === "Moderate" ? 2 : 1;
+              }),
+            );
+            return max >= 3 ? "Strong" : max >= 2 ? "Moderate" : "None";
+          })()
+        : "None";
+  const fingerprint = buildSetupFingerprint({
+    grade: bestGradeStr ?? null,
+    bias,
+    regime: regime?.type ?? null,
+    positionVsGamma,
+    spxConfirmStrength: spxStrength,
+  });
+
   return {
     bias, biasScore, directional, tradeQuality, confidence,
     regime: regime?.type ?? "Unknown",
@@ -665,6 +707,8 @@ function computeTradeCommandCenter(
     primarySupport, primaryResistance, institutionalCluster,
     bestCall, bestPut, spxCall, spxPut,
     fiftyPct: { verdict, reason, pickSide },
+    fingerprint,
+    history,
   };
 }
 
@@ -685,9 +729,25 @@ function TradeCommandCenter({
   spxConfirm: SpxConfirmation | null;
   liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null;
 }) {
-  const tcc = useMemo(
-    () => computeTradeCommandCenter(data, levels, livePrice, regime, spxConfirm, liveGrades),
+  // Compute the fingerprint first (cheap & pure) so we can fetch matching history.
+  const preview = useMemo(
+    () => computeTradeCommandCenter(data, levels, livePrice, regime, spxConfirm, liveGrades, null),
     [data, levels, livePrice, regime, spxConfirm, liveGrades],
+  );
+
+  const fetchHistory = useServerFn(fetchHistoricalMatches);
+  const historyQ = useQuery<HistoricalSetupMatches>({
+    queryKey: ["historical-setup", data.ticker, preview.fingerprint],
+    queryFn: () => fetchHistory({ data: { fingerprint: preview.fingerprint, ticker: data.ticker } }),
+    enabled: !!preview.fingerprint,
+    staleTime: 5 * 60_000,
+  });
+  const history = historyQ.data ?? null;
+
+  // Final TCC including history (re-runs once history loads).
+  const tcc = useMemo(
+    () => computeTradeCommandCenter(data, levels, livePrice, regime, spxConfirm, liveGrades, history),
+    [data, levels, livePrice, regime, spxConfirm, liveGrades, history],
   );
 
   // Expose to window for AI Review aggregation.
@@ -905,7 +965,160 @@ function TradeCommandCenter({
           </div>
         </div>
       </div>
+
+      {/* SECTION E — HISTORICAL SETUP PERFORMANCE */}
+      <HistoricalSetupPanel
+        fingerprint={tcc.fingerprint}
+        history={tcc.history}
+        loading={historyQ.isFetching}
+      />
     </section>
+  );
+}
+
+function qualityBadge(q: HistoricalSetupMatches["quality"]) {
+  switch (q) {
+    case "High": return { label: "High Confidence", tone: "border-bull/40 bg-bull/15 text-bull" };
+    case "Moderate": return { label: "Moderate Confidence", tone: "border-magnet/40 bg-magnet/15 text-magnet" };
+    case "Low": return { label: "Low Sample Size", tone: "border-yellow-500/40 bg-yellow-500/15 text-yellow-300" };
+    default: return { label: "Insufficient Data", tone: "border-border bg-muted text-muted-foreground" };
+  }
+}
+function verdictBadge(v: HistoricalSetupMatches["verdict"]) {
+  switch (v) {
+    case "Favorable": return "border-bull/40 bg-bull/15 text-bull";
+    case "Unfavorable": return "border-bear/40 bg-bear/15 text-bear";
+    case "Mixed": return "border-magnet/40 bg-magnet/15 text-magnet";
+    default: return "border-border bg-muted text-muted-foreground";
+  }
+}
+
+function HistoricalSetupPanel({
+  fingerprint,
+  history,
+  loading,
+}: {
+  fingerprint: string;
+  history: HistoricalSetupMatches | null;
+  loading: boolean;
+}) {
+  const q = history ? qualityBadge(history.quality) : qualityBadge("Insufficient");
+  const fmtPct = (v: number | null | undefined, signed = false) =>
+    typeof v === "number" && isFinite(v)
+      ? `${signed && v >= 0 ? "+" : ""}${v.toFixed(2)}%`
+      : "—";
+  const fmtMin = (v: number | null | undefined) =>
+    typeof v === "number" && isFinite(v) ? `${v} min` : "—";
+  const fmtRate = (v: number | null | undefined) =>
+    typeof v === "number" && isFinite(v) ? `${v}%` : "—";
+
+  return (
+    <div className="mt-4 rounded-lg border border-border bg-background/40 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            E · Historical Setup Performance
+          </div>
+          <div className="text-sm font-semibold">{describeFingerprint(fingerprint)}</div>
+          <div className="font-mono text-[10px] text-muted-foreground">{fingerprint}</div>
+        </div>
+        <div className="flex flex-wrap gap-1.5 text-[11px]">
+          <span className={`rounded border px-2 py-0.5 ${q.tone}`}>{q.label}</span>
+          {history && (
+            <span className={`rounded border px-2 py-0.5 ${verdictBadge(history.verdict)}`}>
+              {history.verdict}
+            </span>
+          )}
+          {history && history.confidenceAdjustment !== 0 && (
+            <span className="rounded border border-border bg-muted px-2 py-0.5">
+              Conf {history.confidenceAdjustment > 0 ? "+" : ""}{history.confidenceAdjustment}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {loading && !history ? (
+        <div className="text-xs text-muted-foreground">Matching historical setups…</div>
+      ) : !history || history.matches === 0 ? (
+        <div className="rounded border border-dashed border-border bg-muted/20 p-2 text-xs text-muted-foreground">
+          No historical outcomes match this fingerprint yet. New outcomes are auto-saved after each
+          close; the more setups we record, the more reliable this section becomes.
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 lg:grid-cols-7">
+            <HistStat label="Matches" value={history.matches.toString()} />
+            <HistStat label="Win Rate" value={fmtRate(history.winRate)} tone="bull" />
+            <HistStat label="Loss Rate" value={fmtRate(history.lossRate)} tone="bear" />
+            <HistStat label="Avg Move" value={fmtPct(history.avgMovePct, true)} />
+            <HistStat label="Avg MFE" value={fmtPct(history.avgFavorablePct, true)} tone="bull" />
+            <HistStat label="Avg MAE" value={fmtPct(history.avgAdversePct, true)} tone="bear" />
+            <HistStat label="Time → 1st Target" value={fmtMin(history.avgMinutesToFirstTarget)} />
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+            <HistStat label="Best" value={fmtPct(history.bestPct, true)} tone="bull" />
+            <HistStat label="Worst" value={fmtPct(history.worstPct, true)} tone="bear" />
+            <HistStat
+              label="Hist. Verdict"
+              value={history.verdict}
+              tone={history.verdict === "Favorable" ? "bull" : history.verdict === "Unfavorable" ? "bear" : undefined}
+            />
+            <HistStat
+              label="Confidence Adj"
+              value={history.confidenceAdjustment === 0 ? "0" : `${history.confidenceAdjustment > 0 ? "+" : ""}${history.confidenceAdjustment}`}
+              tone={history.confidenceAdjustment > 0 ? "bull" : history.confidenceAdjustment < 0 ? "bear" : undefined}
+            />
+          </div>
+
+          {/* Target Analytics — hit rate and avg time per wall */}
+          <div className="mt-4">
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Target Analytics — what historically gets hit
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              <TargetStat label="Gamma Wall" t={history.targets.gammaWall} tone="magnet" />
+              <TargetStat label="Magnet" t={history.targets.magnet} tone="magnet" />
+              <TargetStat label="Call Wall" t={history.targets.callWall} tone="bull" />
+              <TargetStat label="Put Wall" t={history.targets.putWall} tone="bear" />
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function HistStat({ label, value, tone }: { label: string; value: string; tone?: "bull" | "bear" }) {
+  const toneCls = tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : "text-foreground";
+  return (
+    <div className="rounded border border-border bg-background/50 p-1.5">
+      <div className="text-[10px] uppercase text-muted-foreground">{label}</div>
+      <div className={`font-mono text-sm font-semibold ${toneCls}`}>{value}</div>
+    </div>
+  );
+}
+
+function TargetStat({
+  label,
+  t,
+  tone,
+}: {
+  label: string;
+  t: { hitRate: number | null; avgMinutes: number | null };
+  tone?: "bull" | "bear" | "magnet";
+}) {
+  const toneCls = tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : tone === "magnet" ? "text-magnet" : "text-foreground";
+  return (
+    <div className="rounded border border-border bg-background/50 p-2">
+      <div className="text-[10px] uppercase text-muted-foreground">{label}</div>
+      <div className={`font-mono text-sm font-semibold ${toneCls}`}>
+        {t.hitRate != null ? `${t.hitRate}% hit` : "—"}
+      </div>
+      <div className="text-[10px] text-muted-foreground">
+        avg {t.avgMinutes != null ? `${t.avgMinutes} min` : "—"}
+      </div>
+    </div>
   );
 }
 
@@ -5020,6 +5233,13 @@ type OutcomeDerived = {
   favorablePct: number;
   adversePct: number;
   movePct: number;
+  /** Per-target hit/minutes — populated when wall levels are passed in. */
+  targets: {
+    gammaWall: { hit: boolean | null; minutes: number | null };
+    magnet: { hit: boolean | null; minutes: number | null };
+    callWall: { hit: boolean | null; minutes: number | null };
+    putWall: { hit: boolean | null; minutes: number | null };
+  };
 };
 
 // ET time helpers
@@ -5066,6 +5286,13 @@ function deriveOutcomeForDate(
   snapshots: SnapRow[],
   live: { price: number | null; series: { t: number; p: number }[] },
   includeLive: boolean,
+  /** Optional wall levels used to compute per-target hit + minutes-to-target. */
+  targetLevels?: {
+    gammaWall: number | null;
+    magnet: number | null;
+    callWall: number | null;
+    putWall: number | null;
+  },
 ): OutcomeDerived | null {
   const daySnaps = snapshots
     .filter((s) => getEtParts(new Date(s.created_at)).dateKey === dateKey)
@@ -5106,7 +5333,45 @@ function deriveOutcomeForDate(
   const favorablePct = +(((high - open) / open) * 100).toFixed(2);
   const adversePct = +(((open - low) / open) * 100).toFixed(2);
   const movePct = +(((close - open) / open) * 100).toFixed(2);
-  return { open, close, high, low, callSuccess, putSuccess, favorablePct, adversePct, movePct };
+
+  // Per-target hit + minutes-to-target. A target is "hit" when intraday price
+  // touches the level relative to open: support levels (PutWall, Magnet/Gamma
+  // below open) require low ≤ level; resistance levels above open require
+  // high ≥ level. Magnet/Gamma are bidirectional — either side counts.
+  const openT = points[0].t;
+  function computeTarget(
+    level: number | null | undefined,
+    direction: "above" | "below" | "either",
+  ) {
+    if (level == null || !isFinite(level)) return { hit: null as boolean | null, minutes: null as number | null };
+    let hitAt: number | null = null;
+    for (const pt of points) {
+      const okAbove = direction !== "below" && pt.p >= level;
+      const okBelow = direction !== "above" && pt.p <= level;
+      if (okAbove || okBelow) {
+        hitAt = pt.t;
+        break;
+      }
+    }
+    if (hitAt == null) return { hit: false, minutes: null };
+    return { hit: true, minutes: Math.max(0, Math.round((hitAt - openT) / 60000)) };
+  }
+
+  const targets = targetLevels
+    ? {
+        gammaWall: computeTarget(targetLevels.gammaWall, "either"),
+        magnet: computeTarget(targetLevels.magnet, "either"),
+        callWall: computeTarget(targetLevels.callWall, "above"),
+        putWall: computeTarget(targetLevels.putWall, "below"),
+      }
+    : {
+        gammaWall: { hit: null, minutes: null },
+        magnet: { hit: null, minutes: null },
+        callWall: { hit: null, minutes: null },
+        putWall: { hit: null, minutes: null },
+      };
+
+  return { open, close, high, low, callSuccess, putSuccess, favorablePct, adversePct, movePct, targets };
 }
 
 type GradeKey = "A" | "B" | "C" | "D";
@@ -5202,9 +5467,18 @@ function SetupOutcomeTracker({
     return latestSessionDateKey(snapshots) ?? phaseInfo.et.dateKey;
   }, [phaseInfo, snapshots]);
   const includeLive = targetDateKey === phaseInfo.et.dateKey && phaseInfo.phase !== "closedDay";
+  const targetLevels = useMemo(
+    () => ({
+      gammaWall: levels.gammaWall?.strike ?? null,
+      magnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+      callWall: levels.callWall?.strike ?? null,
+      putWall: levels.putWall?.strike ?? null,
+    }),
+    [levels],
+  );
   const derived = useMemo(
-    () => deriveOutcomeForDate(targetDateKey, snapshots, live, includeLive),
-    [targetDateKey, snapshots, live, includeLive],
+    () => deriveOutcomeForDate(targetDateKey, snapshots, live, includeLive, targetLevels),
+    [targetDateKey, snapshots, live, includeLive, targetLevels],
   );
   const dayType = useMemo(() => classifyDayType(data, levels, snapshots).type, [data, levels, snapshots]);
   const topConfluence = confluence.levels[0] ?? null;
@@ -5218,6 +5492,28 @@ function SetupOutcomeTracker({
   const saveOutcome = useCallback(
     async (opts: { auto: boolean }) => {
       if (!derived || !liveGrades) throw new Error("Not enough data to record outcome yet.");
+      // Derive bias + fingerprint from live snapshot.
+      const callS = liveGrades.callScore ?? 0;
+      const putS = liveGrades.putScore ?? 0;
+      const bias: "Bullish" | "Bearish" | "Neutral" =
+        callS - putS >= 1.5 ? "Bullish" : putS - callS >= 1.5 ? "Bearish" : "Neutral";
+      const bestGrade = callS >= putS ? liveGrades.callGrade : liveGrades.putGrade;
+      const positionVsGamma = positionVs(derived.open, targetLevels.gammaWall);
+      const positionVsMagnet = positionVs(derived.open, targetLevels.magnet);
+      // SPX confirm strength is not directly tracked here; derive a coarse proxy
+      // from confluence gravity if available.
+      const spxStrength: "None" | "Moderate" | "Strong" | null =
+        confluence?.gravity == null ? null
+          : confluence.gravity >= 8 ? "Strong"
+            : confluence.gravity >= 4 ? "Moderate"
+              : "None";
+      const fingerprint = buildSetupFingerprint({
+        grade: (bestGrade as any) ?? null,
+        bias,
+        regime: regime.type,
+        positionVsGamma,
+        spxConfirmStrength: spxStrength,
+      });
       await upsertFn({
         data: {
           trade_date: targetDateKey,
@@ -5244,12 +5540,35 @@ function SetupOutcomeTracker({
           favorable_excursion_pct: derived.favorablePct,
           adverse_excursion_pct: derived.adversePct,
           move_pct: derived.movePct,
+          setup_fingerprint: fingerprint,
+          bias,
+          spx_confirm_strength: spxStrength,
+          position_vs_gamma: positionVsGamma,
+          position_vs_magnet: positionVsMagnet,
+          wall_agreement_score: confluence.gravity ?? null,
+          trade_quality_score:
+            typeof (window as any).__marketWallsTCC?.tradeQuality === "number"
+              ? (window as any).__marketWallsTCC.tradeQuality
+              : null,
+          confidence_score:
+            typeof (window as any).__marketWallsTCC?.confidence === "number"
+              ? (window as any).__marketWallsTCC.confidence
+              : null,
+          target_hit_gamma_wall: derived.targets.gammaWall.hit,
+          target_hit_magnet: derived.targets.magnet.hit,
+          target_hit_call_wall: derived.targets.callWall.hit,
+          target_hit_put_wall: derived.targets.putWall.hit,
+          minutes_to_gamma_wall: derived.targets.gammaWall.minutes,
+          minutes_to_magnet: derived.targets.magnet.minutes,
+          minutes_to_call_wall: derived.targets.callWall.minutes,
+          minutes_to_put_wall: derived.targets.putWall.minutes,
         },
       });
       return opts.auto;
     },
-    [derived, liveGrades, upsertFn, targetDateKey, data.ticker, dayType, regime, migration, gammaMigration, confluence, topConfluence],
+    [derived, liveGrades, upsertFn, targetDateKey, data.ticker, dayType, regime, migration, gammaMigration, confluence, topConfluence, targetLevels],
   );
+
 
   const save = useMutation<boolean, Error, { auto: boolean }>({
     mutationFn: saveOutcome,

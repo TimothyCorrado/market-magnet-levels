@@ -89,10 +89,12 @@ export type Database = {
       setup_outcomes: {
         Row: {
           adverse_excursion_pct: number | null
+          bias: string | null
           call_grade: string | null
           call_score: number | null
           call_success: boolean | null
           close_price: number
+          confidence_score: number | null
           created_at: string
           day_type: string | null
           favorable_excursion_pct: number | null
@@ -103,25 +105,41 @@ export type Database = {
           id: string
           institutional_gravity: number | null
           low_price: number | null
+          minutes_to_call_wall: number | null
+          minutes_to_gamma_wall: number | null
+          minutes_to_magnet: number | null
+          minutes_to_put_wall: number | null
           move_pct: number | null
           open_price: number
+          position_vs_gamma: string | null
+          position_vs_magnet: string | null
           put_grade: string | null
           put_score: number | null
           put_success: boolean | null
+          setup_fingerprint: string | null
+          spx_confirm_strength: string | null
+          target_hit_call_wall: boolean | null
+          target_hit_gamma_wall: boolean | null
+          target_hit_magnet: boolean | null
+          target_hit_put_wall: boolean | null
           ticker: string
           top_confluence_score: number | null
           top_confluence_strike: number | null
           trade_date: string
+          trade_quality_score: number | null
           updated_at: string
+          wall_agreement_score: number | null
           wall_migration_class: string | null
           wall_migration_score: number | null
         }
         Insert: {
           adverse_excursion_pct?: number | null
+          bias?: string | null
           call_grade?: string | null
           call_score?: number | null
           call_success?: boolean | null
           close_price: number
+          confidence_score?: number | null
           created_at?: string
           day_type?: string | null
           favorable_excursion_pct?: number | null
@@ -132,25 +150,41 @@ export type Database = {
           id?: string
           institutional_gravity?: number | null
           low_price?: number | null
+          minutes_to_call_wall?: number | null
+          minutes_to_gamma_wall?: number | null
+          minutes_to_magnet?: number | null
+          minutes_to_put_wall?: number | null
           move_pct?: number | null
           open_price: number
+          position_vs_gamma?: string | null
+          position_vs_magnet?: string | null
           put_grade?: string | null
           put_score?: number | null
           put_success?: boolean | null
+          setup_fingerprint?: string | null
+          spx_confirm_strength?: string | null
+          target_hit_call_wall?: boolean | null
+          target_hit_gamma_wall?: boolean | null
+          target_hit_magnet?: boolean | null
+          target_hit_put_wall?: boolean | null
           ticker: string
           top_confluence_score?: number | null
           top_confluence_strike?: number | null
           trade_date: string
+          trade_quality_score?: number | null
           updated_at?: string
+          wall_agreement_score?: number | null
           wall_migration_class?: string | null
           wall_migration_score?: number | null
         }
         Update: {
           adverse_excursion_pct?: number | null
+          bias?: string | null
           call_grade?: string | null
           call_score?: number | null
           call_success?: boolean | null
           close_price?: number
+          confidence_score?: number | null
           created_at?: string
           day_type?: string | null
           favorable_excursion_pct?: number | null
@@ -161,16 +195,30 @@ export type Database = {
           id?: string
           institutional_gravity?: number | null
           low_price?: number | null
+          minutes_to_call_wall?: number | null
+          minutes_to_gamma_wall?: number | null
+          minutes_to_magnet?: number | null
+          minutes_to_put_wall?: number | null
           move_pct?: number | null
           open_price?: number
+          position_vs_gamma?: string | null
+          position_vs_magnet?: string | null
           put_grade?: string | null
           put_score?: number | null
           put_success?: boolean | null
+          setup_fingerprint?: string | null
+          spx_confirm_strength?: string | null
+          target_hit_call_wall?: boolean | null
+          target_hit_gamma_wall?: boolean | null
+          target_hit_magnet?: boolean | null
+          target_hit_put_wall?: boolean | null
           ticker?: string
           top_confluence_score?: number | null
           top_confluence_strike?: number | null
           trade_date?: string
+          trade_quality_score?: number | null
           updated_at?: string
+          wall_agreement_score?: number | null
           wall_migration_class?: string | null
           wall_migration_score?: number | null
         }
