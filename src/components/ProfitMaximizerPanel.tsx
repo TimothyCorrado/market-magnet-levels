@@ -143,7 +143,7 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     const spxTarget = spxPrice + (spyTarget - spyPrice) * ratio;
     const dte = daysUntil(chain.expiration);
     const expectedMove = Math.abs(spxTarget - spxPrice);
-    const contracts = buildRawContracts(chain, side, spxTarget, spxPrice);
+    const contracts = buildRawContracts(chain, side, spxPrice);
     const opt = optimizeContracts({
       side,
       spot: spxPrice,
