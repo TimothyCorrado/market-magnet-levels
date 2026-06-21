@@ -86,6 +86,8 @@ function AIReviewPage() {
   const getSession = useServerFn(fetchReviewSession);
   const stampSession = useServerFn(recordReviewSession);
   const runSyncRoadmap = useServerFn(syncRoadmap);
+  const getBackfillStatus = useServerFn(fetchBackfillStatus);
+  const runBackfill = useServerFn(runHistoricalBackfill);
 
   // Self-healing: silently backfill missing change-log entries and sync the
   // roadmap on every mount so the user never needs to click "Rescan" or
