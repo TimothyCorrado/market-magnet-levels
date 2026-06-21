@@ -127,6 +127,26 @@ export const updateProjectMemory = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+// Clamp any provided timestamp to <= now() UTC so future-dated entries can
+// never enter the change log. Returns ISO string in UTC.
+function clampToNowIso(iso?: string | null): string {
+  const nowMs = Date.now();
+  if (!iso) return new Date(nowMs).toISOString();
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t) || t > nowMs) return new Date(nowMs).toISOString();
+  return new Date(t).toISOString();
+}
+
+function clampEntryDate(d?: string | null): string {
+  // YYYY-MM-DD in America/Chicago for "today"
+  const todayCT = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+    year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+  if (!d) return todayCT;
+  return d > todayCT ? todayCT : d;
+}
+
 export const addChangeLogEntry = createServerFn({ method: "POST" })
   .inputValidator(
     (d: {
@@ -141,6 +161,7 @@ export const addChangeLogEntry = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const nowIso = new Date().toISOString();
     const { error } = await supabaseAdmin
       .from("change_log" as any)
       .insert({
@@ -151,6 +172,8 @@ export const addChangeLogEntry = createServerFn({ method: "POST" })
         version: data.version ?? null,
         author: data.author ?? "User",
         source_prompt: data.source_prompt ?? null,
+        created_at: nowIso,
+        entry_date: clampEntryDate(),
       });
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -158,8 +181,9 @@ export const addChangeLogEntry = createServerFn({ method: "POST" })
 
 /**
  * Backfills change_log with any KNOWN_FEATURES rows that are missing.
- * Compared case-insensitively on `feature`. When `entry_at` is provided it is
- * persisted as `created_at` so timeline ordering reflects ship order.
+ * Compared case-insensitively on `feature`. Provided `entry_at` is clamped to
+ * `now()` UTC so future-dated entries never reach the database. `entry_date`
+ * is clamped to today in America/Chicago.
  */
 export const backfillChangeLog = createServerFn({ method: "POST" })
   .inputValidator(
@@ -194,8 +218,8 @@ export const backfillChangeLog = createServerFn({ method: "POST" })
       version: f.version ?? null,
       status: f.status ?? "shipped",
       author: "System",
-      ...(f.entry_date ? { entry_date: f.entry_date } : {}),
-      ...(f.entry_at ? { created_at: f.entry_at } : {}),
+      entry_date: clampEntryDate(f.entry_date),
+      created_at: clampToNowIso(f.entry_at),
     }));
     const { error } = await supabaseAdmin.from("change_log" as any).insert(rows);
     if (error) throw new Error(error.message);
