@@ -63,11 +63,19 @@ type ScoredRow = StrikeRow & {
   distPct: number;
 };
 
+type MagnetQuality = "High" | "Medium" | "Low" | "None";
 type Levels = {
   callWall: ScoredRow | null;
   putWall: ScoredRow | null;
   magnet: ScoredRow | null;
   gammaWall: ScoredRow | null;
+  /** Magnet, but only when within 10% of spot; else null. */
+  activeMagnet: ScoredRow | null;
+  magnetQuality: MagnetQuality;
+  /** Absolute distance of the chosen magnet from spot, in %. */
+  magnetDistPct: number | null;
+  /** True when low-quality magnet was overridden by a nearer Gamma Wall. */
+  magnetOverriddenByGamma: boolean;
   supports: ScoredRow[]; // top 5
   resistances: ScoredRow[]; // top 5
   visible: ScoredRow[]; // top 15 nearest
