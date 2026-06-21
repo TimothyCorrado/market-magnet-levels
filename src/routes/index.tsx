@@ -1081,7 +1081,7 @@ function TradeCommandCenter({
         </div>
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6 text-xs">
           <div>
-            <div className="text-[10px] uppercase text-muted-foreground">Bias</div>
+            <div className="text-[10px] uppercase text-muted-foreground">Market Bias</div>
             <div className={`text-lg font-bold ${biasTone(tcc.bias)}`}>{tcc.bias}</div>
           </div>
           <div>
