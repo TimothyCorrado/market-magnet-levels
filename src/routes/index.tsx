@@ -747,10 +747,58 @@ function TradeCommandCenter({
   const history = historyQ.data ?? null;
 
   // Final TCC including history (re-runs once history loads).
-  const tcc = useMemo(
+  const baseTcc = useMemo(
     () => computeTradeCommandCenter(data, levels, livePrice, regime, spxConfirm, liveGrades, history),
     [data, levels, livePrice, regime, spxConfirm, liveGrades, history],
   );
+
+  // ── Futures Confirmation Engine (v1: ES E-mini S&P 500) ───────────────────
+  const marketOpenForFutures = data.session?.state !== "CLOSED";
+  const futuresQ = useFuturesQuote("ES=F", marketOpenForFutures);
+  const futuresConf: Confirmation = useMemo(
+    () =>
+      computeFuturesConfirmation({
+        quote: futuresQ.data ?? null,
+        error: futuresQ.error ? (futuresQ.error as Error).message : null,
+        spxPutWall: spxConfirm?.spxLevels?.putWall?.strike ?? null,
+        spxCallWall: spxConfirm?.spxLevels?.callWall?.strike ?? null,
+        spxGammaWall: spxConfirm?.spxLevels?.gammaWall?.strike ?? null,
+        spxActiveMagnet:
+          spxConfirm?.spxLevels?.activeMagnet?.strike ??
+          spxConfirm?.spxLevels?.magnet?.strike ??
+          null,
+        spyBias: baseTcc.bias,
+      }),
+    [futuresQ.data, futuresQ.error, spxConfirm, baseTcc.bias],
+  );
+
+  // Apply confirmation adjustments post-hoc.
+  const tcc = useMemo(() => {
+    if (!futuresConf.available) return baseTcc;
+    const adjustedBias = adjustBias(baseTcc.bias, futuresConf);
+    const adjConfidence = Math.min(
+      100,
+      Math.max(0, baseTcc.confidence + futuresConf.confidenceImpact),
+    );
+    const adjTradeQuality = Math.min(
+      100,
+      Math.max(0, baseTcc.tradeQuality + futuresConf.tradeQualityImpact),
+    );
+    const adjBestCall = baseTcc.bestCall
+      ? { ...baseTcc.bestCall, grade: shiftGrade(baseTcc.bestCall.grade, futuresConf.gradeShift) }
+      : null;
+    const adjBestPut = baseTcc.bestPut
+      ? { ...baseTcc.bestPut, grade: shiftGrade(baseTcc.bestPut.grade, futuresConf.gradeShift) }
+      : null;
+    return {
+      ...baseTcc,
+      bias: adjustedBias,
+      confidence: adjConfidence,
+      tradeQuality: adjTradeQuality,
+      bestCall: adjBestCall,
+      bestPut: adjBestPut,
+    };
+  }, [baseTcc, futuresConf]);
 
   // Expose to window for AI Review aggregation.
   useEffect(() => {
@@ -764,8 +812,9 @@ function TradeCommandCenter({
       magnetOverriddenByGamma: levels.magnetOverriddenByGamma,
       activeMagnet: levels.activeMagnet?.strike ?? null,
       magnetDistPct: levels.magnetDistPct,
+      futuresConfirmation: futuresConf,
     };
-  }, [tcc, data, levels, livePrice]);
+  }, [tcc, data, levels, livePrice, futuresConf]);
 
   return (
     <section className="rounded-xl border-2 border-primary/40 bg-gradient-to-br from-primary/5 to-card p-4 sm:p-5 shadow-lg">
