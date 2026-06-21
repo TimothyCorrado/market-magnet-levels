@@ -40,8 +40,19 @@ export type Confirmation = {
   overnightPoints: number | null;
   distances: LevelDistance[];
   lastUpdate: string | null;
+  /** Age of underlying data in seconds (null if unknown). */
+  ageSeconds: number | null;
+  /** Plain-text reliability tier based on data age. */
+  reliability: "High" | "Medium" | "Low" | "Unknown";
   errorReason: string | null;
 };
+
+function reliabilityFor(ageSec: number | null): Confirmation["reliability"] {
+  if (ageSec == null) return "Unknown";
+  if (ageSec <= 120) return "High";
+  if (ageSec <= 600) return "Medium";
+  return "Low";
+}
 
 function unavailable(error?: string | null): Confirmation {
   return {
