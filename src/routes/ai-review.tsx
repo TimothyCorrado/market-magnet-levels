@@ -621,7 +621,7 @@ ${bullet(mem.discoveries)}
 | Trade Planner | Enabled | Combined recommendation | all signals | Medium | Production |
 | Probability Engine | Enabled | Outcome-calibrated hit-rates | setup_outcomes | Low-Medium | Experimental |
 | Wall Migration Analysis | Enabled | Day-over-day wall drift | snapshots history | Medium | Production |
-| Futures Confirmation | Not Implemented | ES futures confluence | — | — | Planned |
+| ES Futures Confirmation Engine | Enabled | Overnight ES vs SPX walls; feeds bias / confidence / trade quality / grade | Yahoo Finance (ES=F) | Medium | Production |
 | AI Review Package | Enabled | This report | All sources | — | Production |
 
 ---
