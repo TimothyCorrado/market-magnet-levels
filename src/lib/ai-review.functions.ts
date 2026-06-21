@@ -1,0 +1,114 @@
+import { createServerFn } from "@tanstack/react-start";
+
+export type ProjectMemory = {
+  goal: string;
+  trading_style: string;
+  target_user: string;
+  philosophy: string;
+  lessons: string[];
+  discoveries: string[];
+  roadmap: {
+    implemented: string[];
+    in_progress: string[];
+    planned: string[];
+    future: string[];
+    rejected: string[];
+  };
+};
+
+export type ChangeLogEntry = {
+  id: string;
+  entry_date: string;
+  feature: string;
+  description: string;
+  status: string;
+};
+
+const DEFAULT_MEMORY: ProjectMemory = {
+  goal: "",
+  trading_style: "",
+  target_user: "",
+  philosophy: "",
+  lessons: [],
+  discoveries: [],
+  roadmap: { implemented: [], in_progress: [], planned: [], future: [], rejected: [] },
+};
+
+export const fetchProjectMemory = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ProjectMemory> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin
+      .from("project_memory" as any)
+      .select("key, value");
+    const mem: ProjectMemory = { ...DEFAULT_MEMORY };
+    for (const row of (data ?? []) as any[]) {
+      const v = row.value ?? {};
+      switch (row.key) {
+        case "goal":
+        case "trading_style":
+        case "target_user":
+        case "philosophy":
+          (mem as any)[row.key] = v.text ?? "";
+          break;
+        case "lessons":
+        case "discoveries":
+          (mem as any)[row.key] = Array.isArray(v.items) ? v.items : [];
+          break;
+        case "roadmap":
+          mem.roadmap = {
+            implemented: v.implemented ?? [],
+            in_progress: v.in_progress ?? [],
+            planned: v.planned ?? [],
+            future: v.future ?? [],
+            rejected: v.rejected ?? [],
+          };
+          break;
+      }
+    }
+    return mem;
+  },
+);
+
+export const fetchChangeLog = createServerFn({ method: "GET" }).handler(
+  async (): Promise<ChangeLogEntry[]> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data } = await supabaseAdmin
+      .from("change_log" as any)
+      .select("id, entry_date, feature, description, status")
+      .order("entry_date", { ascending: false })
+      .limit(50);
+    return ((data ?? []) as any[]).map((r) => ({
+      id: r.id,
+      entry_date: r.entry_date,
+      feature: r.feature,
+      description: r.description,
+      status: r.status,
+    }));
+  },
+);
+
+export const updateProjectMemory = createServerFn({ method: "POST" })
+  .inputValidator((d: { key: string; value: any }) => d)
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin
+      .from("project_memory" as any)
+      .upsert({ key: data.key, value: data.value, updated_at: new Date().toISOString() });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const addChangeLogEntry = createServerFn({ method: "POST" })
+  .inputValidator((d: { feature: string; description: string; status?: string }) => d)
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin
+      .from("change_log" as any)
+      .insert({
+        feature: data.feature,
+        description: data.description,
+        status: data.status ?? "shipped",
+      });
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
