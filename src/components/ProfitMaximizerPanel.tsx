@@ -548,7 +548,7 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     <div className={`mb-4 rounded-lg border-2 p-3 ${sideAccent}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className={`text-sm font-bold ${sideTone}`}>
-          Profit Maximizer v3.2 — Best {labelSide}
+          Profit Maximizer v3.3 — Best {labelSide}
         </div>
         <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
           Target SPY {props.spyTarget != null ? fmt(props.spyTarget, 0) : "—"} → SPX {fmt(spxTarget, 0)} · {dte}d · expMove ±{fmt(expectedMove, 1)}
