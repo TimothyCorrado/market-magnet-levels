@@ -286,21 +286,30 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     for (const s of rejected) {
       for (const r of s.rejectionReasons) reasonsCount[r] = (reasonsCount[r] ?? 0) + 1;
     }
+    const positiveRoi = result.scored.filter((s) => s.pick.expectedRoi > 0).length;
+    const affordablePos = effectiveBudget === Infinity
+      ? positiveRoi
+      : result.scored.filter((s) => s.pick.expectedRoi > 0 && !s.rejected && s.pick.currentPremium * 100 <= effectiveBudget).length;
     (window as unknown as { __profitMaximizerDiag?: unknown }).__profitMaximizerDiag = {
-      version: "3.1.0",
+      version: "3.2.0",
       probabilityModel: PROB_MODEL_VERSION,
       evFormula: "EV = ROI% × Probability (lottery contracts ×0.35)",
       budgetUsd: budget,
       effectiveBudget: effectiveBudget === Infinity ? null : effectiveBudget,
       contractsEvaluated: total,
       contractsRejected: rejected.length,
+      positiveRoiContracts: positiveRoi,
+      affordablePositiveRoi: affordablePos,
       rejectionReasons: reasonsCount,
       probabilityCap: MAX_PROBABILITY,
       confidenceCap: MAX_CONFIDENCE,
       lotteryThresholdUsd: LOTTERY_THRESHOLD,
-      reasonableStrikeFilter: "|strike-target| ≤ 3× expectedMove · prob ≥ 5% · estAtTarget ≥ $0.05 · premium ≥ $0.10",
+      targetSource: props.side === "C" ? "Trade Command Center · Best Call target" : props.side === "P" ? "Trade Command Center · Best Put target" : "n/a",
+      targetSpyPrice: props.spyTarget,
+      targetSpxPrice: result.spxTarget,
+      filters: "ROI > 0 · prob ≥ 10% · quality ≥ C · estAtTarget > entry · |strike-target| ≤ 3× expectedMove",
     };
-  }, [result, budget, effectiveBudget]);
+  }, [result, budget, effectiveBudget, props.side, props.spyTarget]);
 
   if (!ready || !result || !result.opt.bestRoi) {
     return (
