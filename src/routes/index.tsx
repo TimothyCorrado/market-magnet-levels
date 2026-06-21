@@ -1047,24 +1047,24 @@ function HistoricalSetupPanel({
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 lg:grid-cols-7">
-            <Stat label="Matches" value={history.matches.toString()} />
-            <Stat label="Win Rate" value={fmtRate(history.winRate)} tone="bull" />
-            <Stat label="Loss Rate" value={fmtRate(history.lossRate)} tone="bear" />
-            <Stat label="Avg Move" value={fmtPct(history.avgMovePct, true)} />
-            <Stat label="Avg MFE" value={fmtPct(history.avgFavorablePct, true)} tone="bull" />
-            <Stat label="Avg MAE" value={fmtPct(history.avgAdversePct, true)} tone="bear" />
-            <Stat label="Time → 1st Target" value={fmtMin(history.avgMinutesToFirstTarget)} />
+            <HistStat label="Matches" value={history.matches.toString()} />
+            <HistStat label="Win Rate" value={fmtRate(history.winRate)} tone="bull" />
+            <HistStat label="Loss Rate" value={fmtRate(history.lossRate)} tone="bear" />
+            <HistStat label="Avg Move" value={fmtPct(history.avgMovePct, true)} />
+            <HistStat label="Avg MFE" value={fmtPct(history.avgFavorablePct, true)} tone="bull" />
+            <HistStat label="Avg MAE" value={fmtPct(history.avgAdversePct, true)} tone="bear" />
+            <HistStat label="Time → 1st Target" value={fmtMin(history.avgMinutesToFirstTarget)} />
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-            <Stat label="Best" value={fmtPct(history.bestPct, true)} tone="bull" />
-            <Stat label="Worst" value={fmtPct(history.worstPct, true)} tone="bear" />
-            <Stat
+            <HistStat label="Best" value={fmtPct(history.bestPct, true)} tone="bull" />
+            <HistStat label="Worst" value={fmtPct(history.worstPct, true)} tone="bear" />
+            <HistStat
               label="Hist. Verdict"
               value={history.verdict}
               tone={history.verdict === "Favorable" ? "bull" : history.verdict === "Unfavorable" ? "bear" : undefined}
             />
-            <Stat
+            <HistStat
               label="Confidence Adj"
               value={history.confidenceAdjustment === 0 ? "0" : `${history.confidenceAdjustment > 0 ? "+" : ""}${history.confidenceAdjustment}`}
               tone={history.confidenceAdjustment > 0 ? "bull" : history.confidenceAdjustment < 0 ? "bear" : undefined}
