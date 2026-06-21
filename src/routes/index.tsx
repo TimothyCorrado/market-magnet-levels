@@ -1046,9 +1046,10 @@ function TradeCommandCenter({
       strikeRangePct: RANGE_PCT[strikeRange],
       attribution,
       snapshotCoveragePct,
+      directionalPull,
       generatedAtUtc: new Date().toISOString(),
     };
-  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange, attribution, snapshotCoveragePct]);
+  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange, attribution, snapshotCoveragePct, directionalPull]);
 
   return (
     <section className="rounded-xl border-2 border-primary/40 bg-gradient-to-br from-primary/5 to-card p-4 sm:p-5 shadow-lg">
