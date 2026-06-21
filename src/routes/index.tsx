@@ -1047,18 +1047,18 @@ function HistoricalSetupPanel({
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 lg:grid-cols-7">
-            <HStat label="Matches" value={history.matches.toString()} />
-            <HStat label="Win Rate" value={fmtRate(history.winRate)} tone="bull" />
-            <HStat label="Loss Rate" value={fmtRate(history.lossRate)} tone="bear" />
-            <HStat label="Avg Move" value={fmtPct(history.avgMovePct, true)} />
-            <HStat label="Avg MFE" value={fmtPct(history.avgFavorablePct, true)} tone="bull" />
-            <HStat label="Avg MAE" value={fmtPct(history.avgAdversePct, true)} tone="bear" />
-            <HStat label="Time → 1st Target" value={fmtMin(history.avgMinutesToFirstTarget)} />
+            <Stat label="Matches" value={history.matches.toString()} />
+            <Stat label="Win Rate" value={fmtRate(history.winRate)} tone="bull" />
+            <Stat label="Loss Rate" value={fmtRate(history.lossRate)} tone="bear" />
+            <Stat label="Avg Move" value={fmtPct(history.avgMovePct, true)} />
+            <Stat label="Avg MFE" value={fmtPct(history.avgFavorablePct, true)} tone="bull" />
+            <Stat label="Avg MAE" value={fmtPct(history.avgAdversePct, true)} tone="bear" />
+            <Stat label="Time → 1st Target" value={fmtMin(history.avgMinutesToFirstTarget)} />
           </div>
 
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-            <HStat label="Best" value={fmtPct(history.bestPct, true)} tone="bull" />
-            <HStat label="Worst" value={fmtPct(history.worstPct, true)} tone="bear" />
+            <Stat label="Best" value={fmtPct(history.bestPct, true)} tone="bull" />
+            <Stat label="Worst" value={fmtPct(history.worstPct, true)} tone="bear" />
             <Stat
               label="Hist. Verdict"
               value={history.verdict}
@@ -1089,7 +1089,7 @@ function HistoricalSetupPanel({
   );
 }
 
-function HStat({ label, value, tone }: { label: string; value: string; tone?: "bull" | "bear" }) {
+function HistStat({ label, value, tone }: { label: string; value: string; tone?: "bull" | "bear" }) {
   const toneCls = tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : "text-foreground";
   return (
     <div className="rounded border border-border bg-background/50 p-1.5">
@@ -2502,10 +2502,10 @@ function WallMigrationClassification({
           <div className="mb-3 font-mono text-lg font-bold">{m.classification}</div>
 
           <div className="mb-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
-            <HStat label="Call Wall Δ" value={m.deltas.call != null ? fmtDelta(m.deltas.call) || "0" : "—"} />
-            <HStat label="Put Wall Δ" value={m.deltas.put != null ? fmtDelta(m.deltas.put) || "0" : "—"} />
-            <HStat label="Gamma Wall Δ" value={m.deltas.gamma != null ? fmtDelta(m.deltas.gamma) || "0" : "—"} />
-            <HStat label="Magnet Δ" value={m.deltas.magnet != null ? fmtDelta(m.deltas.magnet) || "0" : "—"} />
+            <Stat label="Call Wall Δ" value={m.deltas.call != null ? fmtDelta(m.deltas.call) || "0" : "—"} />
+            <Stat label="Put Wall Δ" value={m.deltas.put != null ? fmtDelta(m.deltas.put) || "0" : "—"} />
+            <Stat label="Gamma Wall Δ" value={m.deltas.gamma != null ? fmtDelta(m.deltas.gamma) || "0" : "—"} />
+            <Stat label="Magnet Δ" value={m.deltas.magnet != null ? fmtDelta(m.deltas.magnet) || "0" : "—"} />
           </div>
 
           <div className="mb-3">
@@ -2759,17 +2759,17 @@ function GammaMigrationIntelligence({
           <div className="mb-3 font-mono text-lg font-bold">{g.classification}</div>
 
           <div className="mb-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
-            <HStat label="Current Gamma" value={g.current != null ? fmt(g.current) : "—"} />
-            <HStat label="Yesterday" value={g.previous != null ? fmt(g.previous) : "—"} />
-            <HStat label="5-Day Avg" value={g.avg5 != null ? fmt(g.avg5) : "—"} />
-            <HStat label="20-Day Avg" value={g.avg20 != null ? fmt(g.avg20) : "—"} />
+            <Stat label="Current Gamma" value={g.current != null ? fmt(g.current) : "—"} />
+            <Stat label="Yesterday" value={g.previous != null ? fmt(g.previous) : "—"} />
+            <Stat label="5-Day Avg" value={g.avg5 != null ? fmt(g.avg5) : "—"} />
+            <Stat label="20-Day Avg" value={g.avg20 != null ? fmt(g.avg20) : "—"} />
           </div>
 
           <div className="mb-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
-            <HStat label="Change (1D)" value={g.change1 != null ? fmtDelta(g.change1) || "0" : "—"} />
-            <HStat label="Change (5D)" value={g.change5 != null ? fmtDelta(g.change5) || "0" : "—"} />
-            <HStat label="Velocity" value={g.velocity != null ? fmtDelta(g.velocity) || "0" : "—"} />
-            <HStat label="Acceleration" value={g.acceleration != null ? fmtDelta(g.acceleration) || "0" : "—"} />
+            <Stat label="Change (1D)" value={g.change1 != null ? fmtDelta(g.change1) || "0" : "—"} />
+            <Stat label="Change (5D)" value={g.change5 != null ? fmtDelta(g.change5) || "0" : "—"} />
+            <Stat label="Velocity" value={g.velocity != null ? fmtDelta(g.velocity) || "0" : "—"} />
+            <Stat label="Acceleration" value={g.acceleration != null ? fmtDelta(g.acceleration) || "0" : "—"} />
           </div>
 
           {g.trail.length >= 2 && (
@@ -2810,10 +2810,10 @@ function GammaMigrationIntelligence({
             ) : (
               <>
                 <div className="mb-2 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-4">
-                  <HStat label="Sessions" value={String(g.sampleSize)} />
-                  <HStat label="Up / Down" value={`${g.upDays} / ${g.downDays}`} />
-                  <HStat label="Avg Move" value={g.avgMovePct != null ? `${g.avgMovePct > 0 ? "+" : ""}${g.avgMovePct.toFixed(2)}%` : "—"} />
-                  <HStat label="Win Rate" value={g.winRate != null ? `${g.winRate}%` : "—"} />
+                  <Stat label="Sessions" value={String(g.sampleSize)} />
+                  <Stat label="Up / Down" value={`${g.upDays} / ${g.downDays}`} />
+                  <Stat label="Avg Move" value={g.avgMovePct != null ? `${g.avgMovePct > 0 ? "+" : ""}${g.avgMovePct.toFixed(2)}%` : "—"} />
+                  <Stat label="Win Rate" value={g.winRate != null ? `${g.winRate}%` : "—"} />
                 </div>
                 <div className="mt-2">
                   <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground">Most Recent Similar Days</div>
@@ -3653,13 +3653,13 @@ function AutoSnapshot({
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-2 md:grid-cols-4">
-        <HStat label="Last snapshot" value={lastSnapMs ? new Date(lastSnapMs).toLocaleTimeString() : "—"} />
+        <Stat label="Last snapshot" value={lastSnapMs ? new Date(lastSnapMs).toLocaleTimeString() : "—"} />
         <Stat
           label="Next snapshot"
           value={enabled && inMarket ? new Date(nextMs).toLocaleTimeString() : "—"}
         />
-        <HStat label="Today's snapshots" value={String(totalToday)} />
-        <HStat label="Schedule" value="8:30a–3:00p CT · Mon–Fri" />
+        <Stat label="Today's snapshots" value={String(totalToday)} />
+        <Stat label="Schedule" value="8:30a–3:00p CT · Mon–Fri" />
       </div>
 
       <p className="mt-2 text-[11px] text-muted-foreground">
@@ -5156,12 +5156,12 @@ function TradePlanner({ data, levels, migration, regime, confluence, holdStats, 
           </ul>
           {callPlan && (
             <div className="mt-3 grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-              <HStat label="Entry" value={`$${fmt(callPlan.entryLo)} – $${fmt(callPlan.entryHi)}`} />
-              <HStat label="Stop" value={`$${fmt(callPlan.stop)}`} />
-              <HStat label="Target" value={`$${fmt(callPlan.target)}`} />
-              <HStat label="R:R" value={callPlan.rr != null ? `${callPlan.rr.toFixed(2)}x` : "—"} />
-              <HStat label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
-              <HStat label="Dist → Resistance" value={distResistance != null ? `${fmt(distResistance)} pts` : "—"} />
+              <Stat label="Entry" value={`$${fmt(callPlan.entryLo)} – $${fmt(callPlan.entryHi)}`} />
+              <Stat label="Stop" value={`$${fmt(callPlan.stop)}`} />
+              <Stat label="Target" value={`$${fmt(callPlan.target)}`} />
+              <Stat label="R:R" value={callPlan.rr != null ? `${callPlan.rr.toFixed(2)}x` : "—"} />
+              <Stat label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
+              <Stat label="Dist → Resistance" value={distResistance != null ? `${fmt(distResistance)} pts` : "—"} />
             </div>
           )}
         </div>
@@ -5178,12 +5178,12 @@ function TradePlanner({ data, levels, migration, regime, confluence, holdStats, 
           </ul>
           {putPlan && (
             <div className="mt-3 grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-              <HStat label="Entry" value={`$${fmt(putPlan.entryLo)} – $${fmt(putPlan.entryHi)}`} />
-              <HStat label="Stop" value={`$${fmt(putPlan.stop)}`} />
-              <HStat label="Target" value={`$${fmt(putPlan.target)}`} />
-              <HStat label="R:R" value={putPlan.rr != null ? `${putPlan.rr.toFixed(2)}x` : "—"} />
-              <HStat label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
-              <HStat label="Dist → Support" value={distSupport != null ? `${fmt(distSupport)} pts` : "—"} />
+              <Stat label="Entry" value={`$${fmt(putPlan.entryLo)} – $${fmt(putPlan.entryHi)}`} />
+              <Stat label="Stop" value={`$${fmt(putPlan.stop)}`} />
+              <Stat label="Target" value={`$${fmt(putPlan.target)}`} />
+              <Stat label="R:R" value={putPlan.rr != null ? `${putPlan.rr.toFixed(2)}x` : "—"} />
+              <Stat label="Dist → Magnet" value={distMagnet != null ? `${fmt(distMagnet)} pts` : "—"} />
+              <Stat label="Dist → Support" value={distSupport != null ? `${fmt(distSupport)} pts` : "—"} />
             </div>
           )}
         </div>
@@ -5666,11 +5666,11 @@ function SetupOutcomeTracker({
 
       {derived ? (
         <div className="mb-3 grid grid-cols-2 gap-2 font-mono text-xs sm:grid-cols-5">
-          <HStat label="Open" value={`$${fmt(derived.open)}`} />
-          <HStat label="Now/Close" value={`$${fmt(derived.close)}`} />
-          <HStat label="Move" value={`${derived.movePct > 0 ? "+" : ""}${derived.movePct.toFixed(2)}%`} />
-          <HStat label="Call ✓" value={derived.callSuccess === null ? "Neutral" : derived.callSuccess ? "Win" : "Loss"} />
-          <HStat label="Put ✓" value={derived.putSuccess === null ? "Neutral" : derived.putSuccess ? "Win" : "Loss"} />
+          <Stat label="Open" value={`$${fmt(derived.open)}`} />
+          <Stat label="Now/Close" value={`$${fmt(derived.close)}`} />
+          <Stat label="Move" value={`${derived.movePct > 0 ? "+" : ""}${derived.movePct.toFixed(2)}%`} />
+          <Stat label="Call ✓" value={derived.callSuccess === null ? "Neutral" : derived.callSuccess ? "Win" : "Loss"} />
+          <Stat label="Put ✓" value={derived.putSuccess === null ? "Neutral" : derived.putSuccess ? "Win" : "Loss"} />
         </div>
       ) : (
         <p className="mb-3 font-mono text-xs text-muted-foreground">
