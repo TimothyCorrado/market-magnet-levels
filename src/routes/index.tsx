@@ -13,6 +13,7 @@ import { fetchHistoricalMatches, type HistoricalSetupMatches } from "@/lib/histo
 import { buildSetupFingerprint, describeFingerprint, positionVs } from "@/lib/setup-fingerprint";
 import { useFuturesQuote } from "@/lib/useFuturesQuote";
 import { computeFuturesConfirmation, shiftGrade, adjustBias, type Confirmation } from "@/lib/confirmation-engine";
+import { buildStandardContributors, computeWallAgreement, type WallAgreementResult } from "@/lib/wall-agreement";
 import { toast } from "sonner";
 import {
   Dialog,
