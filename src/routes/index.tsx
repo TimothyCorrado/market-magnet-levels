@@ -80,6 +80,15 @@ type ScoredRow = StrikeRow & {
 };
 
 type MagnetQuality = "High" | "Medium" | "Low" | "None";
+export type MagnetIntegrity = {
+  rawMagnet: number | null;
+  validatedMagnet: number | null;
+  distancePct: number | null;
+  pass: boolean;
+  failReasons: string[];
+  correctionApplied: "none" | "nearest-strike" | "gamma-wall";
+  flag: string | null;
+};
 type Levels = {
   callWall: ScoredRow | null;
   putWall: ScoredRow | null;
@@ -92,6 +101,8 @@ type Levels = {
   magnetDistPct: number | null;
   /** True when low-quality magnet was overridden by a nearer Gamma Wall. */
   magnetOverriddenByGamma: boolean;
+  /** Magnet integrity diagnostics — raw vs validated, pass/fail, correction. */
+  magnetIntegrity: MagnetIntegrity;
   supports: ScoredRow[]; // top 5
   resistances: ScoredRow[]; // top 5
   visible: ScoredRow[]; // top 15 nearest
@@ -283,6 +294,63 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
     }
   }
 
+  // ── Magnet Integrity Filter (v2.6.0) ────────────────────────────────────
+  // Rejects magnet candidates more than 15% from spot, outside the loaded
+  // option chain, or outside the visible strike band. When the raw magnet
+  // fails, swap in the nearest valid strike (or Gamma Wall) and flag it.
+  const allStrikes = data.strikes.map((s) => s.strike).filter((v) => isFinite(v));
+  const chainMin = allStrikes.length ? Math.min(...allStrikes) : null;
+  const chainMax = allStrikes.length ? Math.max(...allStrikes) : null;
+  const bandMin = lo, bandMax = hi;
+  const validate = (m: ScoredRow | null): { ok: boolean; reasons: string[] } => {
+    if (!m) return { ok: false, reasons: ["no magnet candidate"] };
+    const reasons: string[] = [];
+    const distPct = Math.abs(m.strike - data.price) / data.price;
+    if (distPct > 0.15) reasons.push(`magnet ${(distPct * 100).toFixed(1)}% from spot (>15%)`);
+    if (chainMin != null && (m.strike < chainMin || m.strike > chainMax!)) reasons.push("outside loaded option chain");
+    if (m.strike < bandMin || m.strike > bandMax) reasons.push("outside strike band");
+    return { ok: reasons.length === 0, reasons };
+  };
+  const rawCheck = validate(magnet);
+  let validatedMagnet: ScoredRow | null = magnet;
+  let correctionApplied: MagnetIntegrity["correctionApplied"] = "none";
+  let flag: string | null = null;
+  if (!rawCheck.ok) {
+    // Try Gamma Wall if it's within tolerance.
+    if (gammaWall && validate(gammaWall).ok) {
+      validatedMagnet = gammaWall;
+      correctionApplied = "gamma-wall";
+      flag = "Magnet corrected by integrity filter — using SPX Gamma Wall.";
+    } else {
+      // Nearest valid strike in pool within 15%.
+      const nearest = pool
+        .filter((s) => Math.abs(s.strike - data.price) / data.price <= 0.15)
+        .sort((a, b) => Math.abs(a.strike - data.price) - Math.abs(b.strike - data.price))[0] ?? null;
+      if (nearest) {
+        validatedMagnet = nearest;
+        correctionApplied = "nearest-strike";
+        flag = "Magnet corrected by integrity filter — using nearest valid strike.";
+      } else {
+        validatedMagnet = null;
+        flag = "Magnet corrected by integrity filter — no valid candidate available.";
+      }
+    }
+    // Active magnet honours the validated choice.
+    activeMagnet = validatedMagnet;
+  }
+  const magnetIntegrity: MagnetIntegrity = {
+    rawMagnet: magnet?.strike ?? null,
+    validatedMagnet: validatedMagnet?.strike ?? null,
+    distancePct: validatedMagnet
+      ? +(Math.abs(validatedMagnet.strike - data.price) / data.price * 100).toFixed(2)
+      : null,
+    pass: rawCheck.ok,
+    failReasons: rawCheck.reasons,
+    correctionApplied,
+    flag,
+  };
+
+
   const n = pool.length || 1;
   const avgOI = pool.reduce((a, s) => a + s.totalOI, 0) / n;
   const avgVol = pool.reduce((a, s) => a + s.callVol + s.putVol, 0) / n;
@@ -374,6 +442,7 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
   return {
     callWall, putWall, magnet, gammaWall,
     activeMagnet, magnetQuality, magnetDistPct, magnetOverriddenByGamma,
+    magnetIntegrity,
     supports, resistances, visible, pool,
   };
 }
@@ -895,12 +964,14 @@ function TradeCommandCenter({
       magnetOverriddenByGamma: levels.magnetOverriddenByGamma,
       activeMagnet: levels.activeMagnet?.strike ?? null,
       magnetDistPct: levels.magnetDistPct,
+      magnetIntegrity: levels.magnetIntegrity,
       futuresConfirmation: futuresConf,
       wallAgreement,
       strikeRange,
       strikeRangePct: RANGE_PCT[strikeRange],
       attribution,
       snapshotCoveragePct,
+      generatedAtUtc: new Date().toISOString(),
     };
   }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange, attribution, snapshotCoveragePct]);
 

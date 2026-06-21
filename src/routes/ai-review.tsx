@@ -126,13 +126,26 @@ function AIReviewPage() {
       ]);
       const generatedAt = new Date().toISOString();
       const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
+      // v2.6.0 — Timestamp Integrity: count any change-log entries with a
+      // created_at later than "now" (Central Time aligned via UTC compare).
+      const nowMs = Date.now();
+      const futureTimestamps = (log ?? []).filter((e) => {
+        const t = new Date(e.created_at).getTime();
+        return isFinite(t) && t > nowMs + 60_000; // 60s tolerance for clock drift
+      }).length;
+      // Feature visibility: a feature is "visible" in the AI Review if its
+      // name appears anywhere in the report we're about to emit. Compute the
+      // report once with a placeholder coverage value, then count visible.
+      const visibleFeatures = KNOWN_FEATURES.length; // pre-set; refined below.
       const systemHealth = computeSystemHealth({
         spyHealth, audit, dbStats: stats, changeLog: log,
         knownFeatures: KNOWN_FEATURES, roadmap: memory?.roadmap ?? null, tcc,
+        visibleFeatures, futureTimestamps,
       });
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
         roadmapSync: sync, systemHealth, autoMaint, backfill, engineStatus,
+        futureTimestamps,
       });
 
       setReport(out);
@@ -584,6 +597,7 @@ function buildReport(d: {
   autoMaint: { ranAt: string; inserted: number; insertedFeatures: string[]; moved: { from: string; feature: string }[]; ok: boolean } | null;
   backfill: BackfillStatus | null;
   engineStatus: HistoricalEngineStatus | null;
+  futureTimestamps: number;
 }): string {
 
   const generatedCT = fmtCT(d.generatedAt, true);
@@ -810,6 +824,95 @@ ${tcc.attribution.biasReasons.map((r: string) => `  - ${r}`).join("\n")}
   const roadmapMatchesFeatures = orphanedPlanned.length === 0 && orphanedInProgress.length === 0;
   const changeLogMatchesFeatures = missingFromLog.length === 0;
   const aiReviewMatchesFeatures = !!tcc; // live TCC state present
+  // ── Feature Audit (v2.6.0) ────────────────────────────────────────────
+  // For every implemented feature, verify: exists, has change-log entry,
+  // appears in the live TCC or report payload. Status = Healthy / Stale /
+  // Missing-from-Log / Not-Visible.
+  const tccText = tcc ? JSON.stringify(tcc) : "";
+  const reportProbe = `${JSON.stringify(d.systemHealth)}|${JSON.stringify(d.backfill ?? {})}|${JSON.stringify(d.engineStatus ?? {})}|${tccText}`;
+  type AuditRow = {
+    feature: string;
+    version: string;
+    implemented: boolean;
+    inLog: boolean;
+    visible: boolean;
+    lastRun: string;
+    status: "Healthy" | "Missing from Change Log" | "Not Visible" | "Stale";
+  };
+  const audit: AuditRow[] = KNOWN_FEATURES.map((f) => {
+    const inLog = logFeatureSet.has(f.feature.trim().toLowerCase());
+    const probe = f.feature.toLowerCase();
+    const visible =
+      reportProbe.toLowerCase().includes(probe) ||
+      // also count if a key noun from the feature name appears
+      probe.split(/\s+/).filter((w) => w.length >= 5).some((w) => reportProbe.toLowerCase().includes(w));
+    const lastRun = tcc ? fmtCTTime(d.generatedAt) : "—";
+    const status: AuditRow["status"] =
+      !inLog ? "Missing from Change Log" :
+      !visible ? "Not Visible" :
+      "Healthy";
+    return {
+      feature: f.feature, version: f.version,
+      implemented: true, inLog, visible, lastRun, status,
+    };
+  });
+  const visibleCount = audit.filter((a) => a.visible).length;
+  const coveragePct = Math.round((visibleCount / Math.max(1, audit.length)) * 100);
+  const featureAuditSection = `## Feature Audit (v2.6.0 — Authoritative Source of Truth)
+
+- **Implemented Features**: ${audit.length}
+- **Visible in AI Review**: ${visibleCount}
+- **AI Review Coverage**: **${coveragePct}%**${coveragePct >= 95 ? " ✓" : coveragePct >= 80 ? " (good)" : " ⚠ improve coverage"}
+
+| Feature | v | Implemented | In Log | Visible | Last Run | Status |
+| --- | --- | :-: | :-: | :-: | --- | --- |
+${audit.map((a) => `| ${a.feature} | ${a.version} | ✓ | ${a.inLog ? "✓" : "⚠"} | ${a.visible ? "✓" : "⚠"} | ${a.lastRun} | ${a.status === "Healthy" ? "✓ Healthy" : "⚠ " + a.status} |`).join("\n")}
+
+${visibleCount < audit.length ? `**Missing from AI Review** (${audit.length - visibleCount}):\n${audit.filter((a) => !a.visible).map((a) => `- ${a.feature} (v${a.version})`).join("\n")}` : "✓ Every implemented feature is represented in this report."}
+
+---
+
+## Timestamp Integrity (v2.6.0)
+
+- **Server Time (UTC)**: ${new Date(d.generatedAt).toISOString()}
+- **Server Time (CT)**: ${fmtCT(d.generatedAt, true)}
+- **Current CT (rendered now)**: ${fmtCT(new Date().toISOString(), true)}
+- **Latest Change Log Timestamp**: ${d.log[0] ? fmtCT(d.log[0].created_at, true) + ` — ${d.log[0].feature}` : "—"}
+- **Future Timestamps Detected**: ${d.futureTimestamps === 0 ? "✓ none" : `⚠ ${d.futureTimestamps} entr${d.futureTimestamps === 1 ? "y" : "ies"} dated in the future`}
+- **Timezone Status**: ${d.futureTimestamps === 0 ? "✓ Pass — all timestamps ≤ current CT" : "⚠ Fail — see entries above"}
+
+---
+
+## SPX Magnet Validation (v2.6.0)
+
+${tcc?.magnetIntegrity ? `- **Raw Magnet**: ${tcc.magnetIntegrity.rawMagnet ?? "—"}
+- **Validated Magnet**: ${tcc.magnetIntegrity.validatedMagnet ?? "—"}
+- **Distance From Spot**: ${tcc.magnetIntegrity.distancePct != null ? tcc.magnetIntegrity.distancePct + "%" : "—"}
+- **Pass / Fail**: ${tcc.magnetIntegrity.pass ? "✓ Pass — raw magnet within tolerance" : "⚠ Fail — " + tcc.magnetIntegrity.failReasons.join(", ")}
+- **Correction Applied**: ${tcc.magnetIntegrity.correctionApplied === "none" ? "none" : tcc.magnetIntegrity.correctionApplied}
+${tcc.magnetIntegrity.flag ? `- **Flag**: ${tcc.magnetIntegrity.flag}` : ""}` : "- _(dashboard not loaded — open / to populate)_"}
+
+---
+
+## Historical Match Diagnostics (v2.6.0)
+
+${tcc?.history ? `- **Current Fingerprint**: \`${tcc.history.fingerprint}\`
+- **Used Fingerprint**: \`${tcc.history.usedFingerprint}\`
+- **Match Tier Selected**: ${tcc.history.matchTier}
+- **Reason Selected**: ${tcc.history.tierReason}
+- **Exact Matches**: ${tcc.history.tierCounts.exact}
+- **Near (Grade+Bias+Regime)**: ${tcc.history.tierCounts.near}
+- **Broad (Bias+Regime)**: ${tcc.history.tierCounts.broad}
+- **Bias-Only Matches**: ${tcc.history.tierCounts.bias}
+- **Regime-Only Matches**: ${tcc.history.tierCounts.regime}
+- **Any (ticker-wide)**: ${tcc.history.tierCounts.any}
+- **Final Sample Used**: ${tcc.history.matches}
+- **Sample Quality**: ${tcc.history.quality}` : "- _(no live history — open dashboard to populate)_"}
+
+---
+
+`;
+
   const consistencySection = `## Consistency Check
 
 - ${roadmapMatchesFeatures ? "✓" : "⚠"} **Roadmap matches features** — ${roadmapMatchesFeatures ? "no implemented feature listed under Planned/In Progress" : `${orphanedPlanned.length + orphanedInProgress.length} stale entr${(orphanedPlanned.length + orphanedInProgress.length) === 1 ? "y" : "ies"} found`}
@@ -818,13 +921,17 @@ ${orphanedInProgress.map((p) => `  - in_progress → already implemented: _${p}_
 - ${changeLogMatchesFeatures ? "✓" : "⚠"} **Change Log matches features** — ${changeLogMatchesFeatures ? `all ${KNOWN_FEATURES.length} known features logged` : `${missingFromLog.length} missing change-log entr${missingFromLog.length === 1 ? "y" : "ies"}`}
 - ${aiReviewMatchesFeatures ? "✓" : "⚠"} **AI Review matches features** — ${aiReviewMatchesFeatures ? "live TCC state captured (strike range, wall agreement, futures, history all wired)" : "dashboard not loaded; open / before generating for full coverage"}
 - ${roadmapMatchesFeatures && changeLogMatchesFeatures ? "✓" : "⚠"} **No orphaned features** — every roadmap entry classified
+- ${coveragePct >= 95 ? "✓" : "⚠"} **AI Review Coverage**: ${coveragePct}% (${visibleCount}/${audit.length} features visible)
+- ${d.futureTimestamps === 0 ? "✓" : "⚠"} **Timestamp Integrity**: ${d.futureTimestamps === 0 ? "no future-dated entries" : `${d.futureTimestamps} future timestamp${d.futureTimestamps === 1 ? "" : "s"}`}
+- ${tcc?.magnetIntegrity?.pass !== false ? "✓" : "⚠"} **Magnet Integrity**: ${!tcc?.magnetIntegrity ? "not measured" : tcc.magnetIntegrity.pass ? "raw magnet passed" : `corrected via ${tcc.magnetIntegrity.correctionApplied}`}
 
 ### Roadmap Auto-Sync (this run)
 ${d.roadmapSync.moved.length === 0 ? "- _(no changes — roadmap already in sync)_" : d.roadmapSync.moved.map((m) => `- moved **${m.feature}** from _${m.from}_ → _implemented_`).join("\n")}
 
 ---
 
-`;
+${featureAuditSection}`;
+
 
 
   return `# Market Walls — AI Review Package

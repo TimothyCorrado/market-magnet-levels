@@ -118,7 +118,10 @@ const COLS =
   "setup_fingerprint, bias, call_success, put_success, move_pct, favorable_excursion_pct, adverse_excursion_pct, target_hit_gamma_wall, target_hit_magnet, target_hit_call_wall, target_hit_put_wall, minutes_to_gamma_wall, minutes_to_magnet, minutes_to_call_wall, minutes_to_put_wall";
 
 /** Minimum rows considered statistically usable at any non-Exact tier. */
-const MIN_USABLE = 10;
+const MIN_USABLE = 5;
+/** Hard floor: when ANY data exists for the ticker, always return at least
+ *  this many "nearest setups" (Match Engine v3 — never report 0). */
+const MIN_FLOOR = 10;
 
 export const fetchHistoricalMatches = createServerFn({ method: "POST" })
   .inputValidator(
@@ -136,9 +139,6 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
     if (!data.fingerprint) return EMPTY("", data.ticker);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Load ALL outcomes for this ticker once and tier in memory. The table is
-    // small (typically <1000 rows per ticker) so this is faster, cheaper, and
-    // far simpler than running 6 SQL queries.
     const { data: allRows } = await supabaseAdmin
       .from("setup_outcomes" as any)
       .select(COLS)
@@ -150,11 +150,13 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
 
     const parts = data.fingerprint.split("_");
     const [grade, bias, regime /*, position, spx*/] = parts;
+    const ciEq = (a: string | undefined, b: string | undefined) =>
+      !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-    // ── Bucket per tier ────────────────────────────────────────────────────
+    // ── Bucket per tier (case-insensitive segment compare) ────────────────
     const exact: any[] = [];
-    const near: any[] = []; // grade+bias+regime
-    const broad: any[] = []; // bias+regime
+    const near: any[] = [];      // grade+bias+regime
+    const broad: any[] = [];     // bias+regime
     const biasOnly: any[] = [];
     const regimeOnly: any[] = [];
 
@@ -164,11 +166,11 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
       const fpParts = fp.split("_");
       const [g, b, rg] = fpParts;
 
-      if (fp === data.fingerprint) exact.push(r);
-      if (g === grade && b === bias && rg === regime) near.push(r);
-      if (b === bias && rg === regime) broad.push(r);
-      if (b === bias) biasOnly.push(r);
-      if (rg === regime) regimeOnly.push(r);
+      if (fp.toLowerCase() === data.fingerprint.toLowerCase()) exact.push(r);
+      if (ciEq(g, grade) && ciEq(b, bias) && ciEq(rg, regime)) near.push(r);
+      if (ciEq(b, bias) && ciEq(rg, regime)) broad.push(r);
+      if (ciEq(b, bias)) biasOnly.push(r);
+      if (ciEq(rg, regime)) regimeOnly.push(r);
     }
 
     const tierCounts = {
@@ -180,17 +182,14 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
       any: rows.length,
     };
 
-    // ── Tier selection ────────────────────────────────────────────────────
-    // Pick the narrowest tier that has enough rows; never report 0 unless the
-    // ticker truly has no data (handled above).
     type Pick = { rows: any[]; tier: MatchTier; label: string; reason: string };
     const candidates: Pick[] = [
       { rows: exact,      tier: "Exact",  label: data.fingerprint,                    reason: "Exact fingerprint match." },
       { rows: near,       tier: "Near",   label: `${grade}_${bias}_${regime}_*`,      reason: `Same Grade + Bias + Regime (${grade}/${bias}/${regime}).` },
       { rows: broad,      tier: "Broad",  label: `*_${bias}_${regime}_*`,             reason: `Same Bias + Regime (${bias}/${regime}) — fingerprint widened to recover sample.` },
-      { rows: biasOnly,   tier: "Bias",   label: `*_${bias}_*`,                       reason: `Same Bias (${bias}) — regime "${regime}" not observed historically.` },
+      { rows: biasOnly,   tier: "Bias",   label: `*_${bias}_*`,                       reason: `Same Bias (${bias}) — regime "${regime}" rare historically.` },
       { rows: regimeOnly, tier: "Regime", label: `*_*_${regime}_*`,                   reason: `Same Regime (${regime}) — bias-aligned sample too small.` },
-      { rows: rows,       tier: "Any",    label: `${data.ticker} — all setups`,        reason: "Final fallback — using all historical setups for this ticker." },
+      { rows: rows,       tier: "Any",    label: `${data.ticker} — all setups`,        reason: "Nearest setups fallback — widened to all historical outcomes for this ticker (Match Engine v3 floor)." },
     ];
 
     let chosen: Pick | null = null;
@@ -198,10 +197,38 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
       if (c.rows.length >= MIN_USABLE) { chosen = c; break; }
     }
     if (!chosen) {
-      // No tier meets MIN_USABLE — pick the largest non-empty.
       chosen = [...candidates].filter((c) => c.rows.length > 0).sort((a, b) => b.rows.length - a.rows.length)[0] ?? null;
     }
     if (!chosen) return EMPTY(data.fingerprint, data.ticker);
+
+    // ── Nearest-Setups floor: pad to MIN_FLOOR using ticker-wide rows ─────
+    // ranked by fingerprint segment overlap with the requested fingerprint.
+    if (chosen.rows.length < MIN_FLOOR && rows.length >= MIN_FLOOR) {
+      const reqParts = data.fingerprint.toLowerCase().split("_");
+      const seen = new Set(chosen.rows);
+      const scoreFp = (fp: string): number => {
+        const p = fp.toLowerCase().split("_");
+        let s = 0;
+        for (let i = 0; i < Math.min(p.length, reqParts.length); i++) {
+          if (p[i] === reqParts[i]) s += 5 - i; // earlier segments worth more
+        }
+        return s;
+      };
+      const ranked = [...rows]
+        .filter((r) => !seen.has(r))
+        .map((r) => ({ r, score: scoreFp(String(r.setup_fingerprint ?? "")) }))
+        .sort((a, b) => b.score - a.score);
+      const need = MIN_FLOOR - chosen.rows.length;
+      const padded = [...chosen.rows, ...ranked.slice(0, need).map((x) => x.r)];
+      chosen = {
+        ...chosen,
+        rows: padded,
+        tier: chosen.tier === "Any" ? "Any" : chosen.tier,
+        label: `${chosen.label} + nearest`,
+        reason: `${chosen.reason} Padded with ${need} nearest setup${need === 1 ? "" : "s"} (by segment overlap) to satisfy Match Engine v3 minimum floor of ${MIN_FLOOR}.`,
+      };
+    }
+
 
     const usedRows = chosen.rows;
 

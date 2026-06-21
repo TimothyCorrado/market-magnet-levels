@@ -18,21 +18,45 @@ export type FingerprintInputs = {
   spxConfirmStrength: "None" | "Moderate" | "Strong" | null;
 };
 
+/**
+ * Maps both live gamma-regime labels (GAMMA PINNING, GAMMA BREAKOUT UP, …,
+ * UNDETERMINED) and historical-backfill regimes (Gamma Pinning, Trend Up, …)
+ * onto a single shared vocabulary. Without this, live setups whose regime is
+ * "UNDETERMINED" or "GAMMA PINNING" never match historical samples even when
+ * 200+ backfilled outcomes exist.
+ */
 const REGIME_MAP: Record<string, string> = {
-  Trending: "Trend",
-  Trend: "Trend",
-  Ranging: "Range",
+  // Backfill labels (after replace /\s+/g, "")
+  GammaPinning: "GammaPinning",
+  TrendUp: "TrendUp",
+  TrendDown: "TrendDown",
+  Breakout: "TrendUp",
   Range: "Range",
-  Reversal: "Reversal",
-  News: "News",
-  Quiet: "Range",
-  Volatile: "Trend",
   Mixed: "Mixed",
+  // Live gamma-regime labels (raw GammaRegimeType — uppercased w/ spaces)
+  "GAMMA PINNING": "GammaPinning",
+  "GAMMA BREAKOUT UP": "TrendUp",
+  "GAMMA BREAKOUT DOWN": "TrendDown",
+  "GAMMA SUPPORT": "Mixed",
+  "GAMMA RESISTANCE": "Mixed",
+  UNDETERMINED: "Mixed",
+  Undetermined: "Mixed",
+  // Generic legacy labels
+  Trending: "TrendUp",
+  Trend: "TrendUp",
+  Ranging: "Range",
+  Reversal: "Mixed",
+  News: "Mixed",
+  Quiet: "Range",
+  Volatile: "TrendUp",
 };
 
 function normaliseRegime(r: string | null | undefined): string {
   if (!r) return "Mixed";
-  return REGIME_MAP[r] ?? r.replace(/[^a-zA-Z]/g, "") ?? "Mixed";
+  if (REGIME_MAP[r]) return REGIME_MAP[r];
+  const stripped = r.replace(/[^a-zA-Z]/g, "");
+  if (REGIME_MAP[stripped]) return REGIME_MAP[stripped];
+  return stripped || "Mixed";
 }
 
 export function buildSetupFingerprint(input: FingerprintInputs): string {
