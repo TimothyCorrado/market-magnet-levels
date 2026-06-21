@@ -57,17 +57,17 @@ function daysUntil(iso: string): number {
 function buildRawContracts(
   chain: SpxChainLike,
   side: "C" | "P",
-  spxTarget: number,
   spxPrice: number,
 ): RawContract[] {
-  // Wider window so cheap OTM strikes affordable on small budgets are included.
-  const lo = Math.min(spxPrice, spxTarget) - 150;
-  const hi = Math.max(spxPrice, spxTarget) + 150;
+  // Scan the FULL loaded SPX chain so cheap OTM strikes are not excluded.
+  // For PUTs: include strikes at or below spot (plus a small ITM buffer).
+  // For CALLs: include strikes at or above spot (plus a small ITM buffer).
   const out: RawContract[] = [];
   for (const r of chain.strikes) {
-    if (r.strike < lo || r.strike > hi) continue;
     const mid = side === "C" ? r.callMid : r.putMid;
     if (!mid || mid <= 0) continue;
+    if (side === "P" && r.strike > spxPrice + 50) continue;
+    if (side === "C" && r.strike < spxPrice - 50) continue;
     out.push({
       strike: r.strike,
       side,
@@ -78,6 +78,7 @@ function buildRawContracts(
   }
   return out;
 }
+
 
 // Persist budget so AI Review / TCC can mirror the value.
 function loadBudget(): number {
@@ -142,7 +143,7 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     const spxTarget = spxPrice + (spyTarget - spyPrice) * ratio;
     const dte = daysUntil(chain.expiration);
     const expectedMove = Math.abs(spxTarget - spxPrice);
-    const contracts = buildRawContracts(chain, side, spxTarget, spxPrice);
+    const contracts = buildRawContracts(chain, side, spxPrice);
     const opt = optimizeContracts({
       side,
       spot: spxPrice,
@@ -181,30 +182,34 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
   const sideAccent = side === "C" ? "border-bull/40 bg-bull/5" : "border-bear/40 bg-bear/5";
   const labelSide = side === "C" ? "Call" : "Put";
 
-  // ---- Affordability filter ----
+  // ---- Affordability filter over the FULL ranked candidate list ----
+  const allRanked: ContractPick[] = opt.ranked;
+  const scannedCount = opt.diagnostics.sampledCount;
+  const cheapestPick = allRanked.length
+    ? [...allRanked].sort((a, b) => a.currentPremium - b.currentPremium)[0]
+    : null;
+  const minAsk = cheapestPick ? cheapestPick.currentPremium : 0;
+
   const affordable: ContractPick[] = effectiveBudget === Infinity
-    ? opt.ranked.slice()
-    : opt.ranked.filter((p) => p.currentPremium * 100 <= effectiveBudget);
+    ? allRanked.slice()
+    : allRanked.filter((p) => p.currentPremium * 100 <= effectiveBudget);
 
   const hasBudget = budget > 0;
   const noAffordable = hasBudget && affordable.length === 0;
 
-  // Score a contract for "balanced" (ROI * probability) and pick highest-probability quality contract.
+  // Rank affordable contracts: ROI, balanced, probability.
   const byRoi = [...affordable].sort((a, b) => b.expectedRoi - a.expectedRoi);
   const byBalanced = [...affordable].sort(
     (a, b) => b.expectedRoi * b.probabilityScore - a.expectedRoi * a.probabilityScore,
   );
-  // Best Affordable = highest-quality contract whose single-contract cost fits.
-  // Quality blend: balanced score weighted by liquidity proxy (closer-to-spot = tighter spread).
-  const byAffordableQuality = [...affordable].sort((a, b) => {
-    const qa = a.expectedRoi * a.probabilityScore;
-    const qb = b.expectedRoi * b.probabilityScore;
-    return qb - qa;
-  });
+  const byProb = [...affordable].sort((a, b) => b.probabilityScore - a.probabilityScore);
 
+  // Best Affordable = highest projected ROI within budget.
   const bestRoiPick = byRoi[0] ?? opt.bestRoi!;
   const bestBalancedPick = byBalanced[0] ?? opt.bestRiskAdjusted ?? bestRoiPick;
-  const bestAffordablePick = byAffordableQuality[0] ?? bestRoiPick;
+  const bestAffordablePick = byRoi[0] ?? bestRoiPick;
+  const bestProbabilityPick = byProb[0] ?? bestRoiPick;
+  void bestProbabilityPick;
 
   // Recommendation = Best Affordable when budget is set; otherwise unconstrained best ROI.
   const recommended = hasBudget ? bestAffordablePick : bestRoiPick;
@@ -258,8 +263,21 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
           Profit Maximizer — Best {labelSide}
         </div>
         <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
-          Target SPX ${fmt(spxTarget, 0)} · {dte}d · {opt.diagnostics.sampledCount} evaluated · {affordable.length} affordable
+          Target SPX ${fmt(spxTarget, 0)} · {dte}d · scanned {scannedCount} · affordable {affordable.length}
         </span>
+      </div>
+
+      {/* DIAGNOSTICS */}
+      <div className="mb-2 grid grid-cols-2 gap-x-3 gap-y-0.5 rounded border border-border bg-background/30 p-2 font-mono text-[10px] sm:grid-cols-4">
+        <div><span className="text-muted-foreground">Budget:</span> {hasBudget ? dollars(effectiveBudget) : "—"}</div>
+        <div><span className="text-muted-foreground">Scanned:</span> {scannedCount}</div>
+        <div><span className="text-muted-foreground">Affordable:</span> {affordable.length}</div>
+        <div>
+          <span className="text-muted-foreground">Cheapest:</span>{" "}
+          {cheapestPick
+            ? `${cheapestPick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} (${dollars(minAsk * 100)})`
+            : "—"}
+        </div>
       </div>
 
       {/* TRADE BUDGET INPUT */}
@@ -341,10 +359,29 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
 
       {noAffordable && (
         <div className="mb-3 rounded-md border border-bear/50 bg-bear/10 p-2 text-[11px] text-bear">
-          No SPX {labelSide} contract on this chain fits a {dollars(effectiveBudget)} budget.
-          Try a larger budget, SPY, or XSP.
+          <div className="font-semibold">
+            No SPX {labelSide} fits {dollars(effectiveBudget)} after scanning the full chain.
+          </div>
+          <div className="mt-1 font-mono text-[10px]">
+            Scanned {scannedCount} · Affordable 0 ·{" "}
+            Cheapest{" "}
+            {cheapestPick
+              ? `SPX ${cheapestPick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} = ${dollars(minAsk * 100)}`
+              : "n/a"}
+          </div>
+          <div className="mt-1">Try a larger budget, SPY, or XSP.</div>
         </div>
       )}
+
+      {/* RECOMMENDATION REASON */}
+      {!noAffordable && hasBudget && (
+        <div className="mb-2 rounded border border-border bg-background/40 p-2 font-mono text-[10px] text-muted-foreground">
+          <span className="text-foreground font-semibold">Selected:</span>{" "}
+          SPX {recommended.contract.strike.toFixed(0)}{side} @ ${fmt(entryPx)} ({dollars(perContractCost)}).{" "}
+          <span className="text-foreground">Reason:</span> highest projected ROI among {affordable.length} contracts ≤ {dollars(effectiveBudget)}.
+        </div>
+      )}
+
 
       {/* RECOMMENDED TRADE */}
       {!noAffordable && (

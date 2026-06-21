@@ -157,7 +157,7 @@ export function optimizeContracts(inp: OptimizerInputs): OptimizerOutput {
     bestRoi: byRoi[0] ?? null,
     bestRiskAdjusted: byRisk[0] ?? null,
     bestProbability: byProb[0] ?? null,
-    ranked: byRisk.slice(0, 10),
+    ranked: byRisk,
     diagnostics: {
       sampledCount: candidates.length,
       rejectedNoPremium,
