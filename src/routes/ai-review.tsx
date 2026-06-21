@@ -157,6 +157,28 @@ function AIReviewPage() {
       ]);
       const coverageTrend = computeCoverageTrend(audit20 ?? audit);
       const regimeConfidence = computeAllRegimeConfidence(engineStatus?.regimeStats ?? []);
+      const reliability = computeSnapshotReliability(spyHealth as any, audit20 ?? audit);
+      const regimeExplanation = explainRegime(
+        {
+          gammaRegime: tcc?.regime ?? tcc?.gammaRegime ?? null,
+          trendBias: tcc?.bias ?? null,
+          wallAgreement: tcc?.wallAgreement?.score ?? null,
+          spxAlignment: tcc?.spxAlignment ?? null,
+        },
+        regimeConfidence[0] ?? null,
+      );
+      const postTarget = tcc && tcc.bestSetup ? decidePostTarget({
+        regime: tcc.regime ?? null,
+        side: tcc.bestSetup.side ?? "C",
+        spot: tcc.spot ?? 0,
+        target: tcc.bestSetup.target ?? 0,
+        nextWallBeyondTarget: tcc.bestSetup.nextWall ?? null,
+        oppositeWallNearby: tcc.bestSetup.oppositeWall ?? null,
+        spxAlignment: tcc.spxAlignment ?? null,
+        regimeWinRate: regimeConfidence[0]?.winRate ?? null,
+        regimeAvgOvershootPct: (learning as any)?.targets?.[0]?.avgOvershootPct ?? null,
+        historicalSampleSize: regimeConfidence[0]?.sampleSize ?? 0,
+      }) : null;
       const visibleFeatures = KNOWN_FEATURES.length;
       const systemHealth = computeSystemHealth({
         spyHealth, audit, dbStats: stats, changeLog: log,
@@ -167,6 +189,7 @@ function AIReviewPage() {
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
         roadmapSync: sync, systemHealth, autoMaint, backfill, engineStatus,
         futureTimestamps, learning, coverageTrend, regimeConfidence, tsAudit,
+        reliability, regimeExplanation, postTarget, outcomeAudit,
       });
 
       setReport(out);
