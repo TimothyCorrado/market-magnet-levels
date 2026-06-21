@@ -774,33 +774,66 @@ function TradeCommandCenter({
     [futuresQ.data, futuresQ.error, spxConfirm, baseTcc.bias],
   );
 
+  // ── Wall Agreement Engine (institutional clustering) ─────────────────────
+  // Convert ES futures price → SPY-equivalent using the SPX↔SPY ratio.
+  const wallAgreement: WallAgreementResult = useMemo(() => {
+    const ratio = spxConfirm?.ratio ?? null;
+    const esLevelEq =
+      futuresQ.data?.price && ratio ? futuresQ.data.price / ratio : null;
+    const contributors = buildStandardContributors({
+      spyPutWall: levels.putWall?.strike ?? null,
+      spyCallWall: levels.callWall?.strike ?? null,
+      spyGammaWall: levels.gammaWall?.strike ?? null,
+      spyMagnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+      spxPutWallEq: spxConfirm?.spyEq.putWall ?? null,
+      spxCallWallEq: spxConfirm?.spyEq.callWall ?? null,
+      spxGammaWallEq: spxConfirm?.spyEq.gammaWall ?? null,
+      spxMagnetEq: spxConfirm?.spyEq.magnet ?? null,
+      esLevelEq,
+    });
+    return computeWallAgreement(livePrice ?? data.price, contributors);
+  }, [data, levels, livePrice, spxConfirm, futuresQ.data]);
+
   // Apply confirmation adjustments post-hoc.
   const tcc = useMemo(() => {
-    if (!futuresConf.available) return baseTcc;
-    const adjustedBias = adjustBias(baseTcc.bias, futuresConf);
-    const adjConfidence = Math.min(
-      100,
-      Math.max(0, baseTcc.confidence + futuresConf.confidenceImpact),
-    );
-    const adjTradeQuality = Math.min(
-      100,
-      Math.max(0, baseTcc.tradeQuality + futuresConf.tradeQualityImpact),
-    );
-    const adjBestCall = baseTcc.bestCall
-      ? { ...baseTcc.bestCall, grade: shiftGrade(baseTcc.bestCall.grade, futuresConf.gradeShift) }
-      : null;
-    const adjBestPut = baseTcc.bestPut
-      ? { ...baseTcc.bestPut, grade: shiftGrade(baseTcc.bestPut.grade, futuresConf.gradeShift) }
-      : null;
-    return {
-      ...baseTcc,
-      bias: adjustedBias,
-      confidence: adjConfidence,
-      tradeQuality: adjTradeQuality,
-      bestCall: adjBestCall,
-      bestPut: adjBestPut,
-    };
-  }, [baseTcc, futuresConf]);
+    let next = baseTcc;
+    if (futuresConf.available) {
+      const adjustedBias = adjustBias(baseTcc.bias, futuresConf);
+      const adjConfidence = Math.min(
+        100,
+        Math.max(0, baseTcc.confidence + futuresConf.confidenceImpact),
+      );
+      const adjTradeQuality = Math.min(
+        100,
+        Math.max(0, baseTcc.tradeQuality + futuresConf.tradeQualityImpact),
+      );
+      const adjBestCall = baseTcc.bestCall
+        ? { ...baseTcc.bestCall, grade: shiftGrade(baseTcc.bestCall.grade, futuresConf.gradeShift) }
+        : null;
+      const adjBestPut = baseTcc.bestPut
+        ? { ...baseTcc.bestPut, grade: shiftGrade(baseTcc.bestPut.grade, futuresConf.gradeShift) }
+        : null;
+      next = {
+        ...baseTcc,
+        bias: adjustedBias,
+        confidence: adjConfidence,
+        tradeQuality: adjTradeQuality,
+        bestCall: adjBestCall,
+        bestPut: adjBestPut,
+      };
+    }
+    // Wall Agreement boost — applied after futures so the strongest signal stacks.
+    if (wallAgreement.contributorCount >= 3) {
+      next = {
+        ...next,
+        confidence: Math.min(100, Math.max(0, next.confidence + wallAgreement.confidenceImpact)),
+        tradeQuality: Math.min(100, Math.max(0, next.tradeQuality + wallAgreement.tradeQualityImpact)),
+        primarySupport: wallAgreement.primarySupport?.strike ?? next.primarySupport,
+        primaryResistance: wallAgreement.primaryResistance?.strike ?? next.primaryResistance,
+      };
+    }
+    return next;
+  }, [baseTcc, futuresConf, wallAgreement]);
 
   // Expose to window for AI Review aggregation.
   useEffect(() => {
@@ -815,8 +848,11 @@ function TradeCommandCenter({
       activeMagnet: levels.activeMagnet?.strike ?? null,
       magnetDistPct: levels.magnetDistPct,
       futuresConfirmation: futuresConf,
+      wallAgreement,
+      strikeRange,
+      strikeRangePct: RANGE_PCT[strikeRange],
     };
-  }, [tcc, data, levels, livePrice, futuresConf]);
+  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange]);
 
   return (
     <section className="rounded-xl border-2 border-primary/40 bg-gradient-to-br from-primary/5 to-card p-4 sm:p-5 shadow-lg">
