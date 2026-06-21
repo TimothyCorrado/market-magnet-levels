@@ -121,6 +121,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <Outlet />
+      <AIReviewFloatingButton />
       <Toaster theme="dark" position="top-right" />
     </QueryClientProvider>
   );
