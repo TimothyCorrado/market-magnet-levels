@@ -1130,6 +1130,14 @@ function FuturesConfirmationPanel({ conf, loading }: { conf: Confirmation; loadi
           <span className="rounded border border-border bg-muted px-1.5 py-0.5">
             Points <span className="font-mono">{ptsSign}{conf.overnightPoints?.toFixed(2)}</span>
           </span>
+          <span className={`rounded border px-1.5 py-0.5 ${
+            conf.reliability === "High" ? "bg-bull/15 text-bull border-bull/40"
+            : conf.reliability === "Medium" ? "bg-amber-500/15 text-amber-500 border-amber-500/40"
+            : conf.reliability === "Low" ? "bg-bear/15 text-bear border-bear/40"
+            : "border-border bg-muted"
+          }`}>
+            ES {conf.reliability}{conf.ageSeconds != null ? ` · ${Math.round(conf.ageSeconds / 60)}m` : ""}
+          </span>
         </div>
       </div>
 
