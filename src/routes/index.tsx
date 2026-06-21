@@ -13,6 +13,7 @@ import { fetchHistoricalMatches, type HistoricalSetupMatches } from "@/lib/histo
 import { buildSetupFingerprint, describeFingerprint, positionVs } from "@/lib/setup-fingerprint";
 import { useFuturesQuote } from "@/lib/useFuturesQuote";
 import { computeFuturesConfirmation, shiftGrade, adjustBias, type Confirmation } from "@/lib/confirmation-engine";
+import { buildStandardContributors, computeWallAgreement, type WallAgreementResult } from "@/lib/wall-agreement";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -722,7 +723,7 @@ function verdictTone(v: "YES" | "NO" | "MAYBE") {
 }
 
 function TradeCommandCenter({
-  data, levels, livePrice, regime, spxConfirm, liveGrades,
+  data, levels, livePrice, regime, spxConfirm, liveGrades, strikeRange,
 }: {
   data: OptionsData;
   levels: Levels;
@@ -730,6 +731,7 @@ function TradeCommandCenter({
   regime: GammaRegimeResult | null;
   spxConfirm: SpxConfirmation | null;
   liveGrades: { callGrade: string; putGrade: string; callScore: number; putScore: number } | null;
+  strikeRange: RangeKey;
 }) {
   // Compute the fingerprint first (cheap & pure) so we can fetch matching history.
   const preview = useMemo(
@@ -772,33 +774,66 @@ function TradeCommandCenter({
     [futuresQ.data, futuresQ.error, spxConfirm, baseTcc.bias],
   );
 
+  // ── Wall Agreement Engine (institutional clustering) ─────────────────────
+  // Convert ES futures price → SPY-equivalent using the SPX↔SPY ratio.
+  const wallAgreement: WallAgreementResult = useMemo(() => {
+    const ratio = spxConfirm?.ratio ?? null;
+    const esLevelEq =
+      futuresQ.data?.price && ratio ? futuresQ.data.price / ratio : null;
+    const contributors = buildStandardContributors({
+      spyPutWall: levels.putWall?.strike ?? null,
+      spyCallWall: levels.callWall?.strike ?? null,
+      spyGammaWall: levels.gammaWall?.strike ?? null,
+      spyMagnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+      spxPutWallEq: spxConfirm?.spyEq.putWall ?? null,
+      spxCallWallEq: spxConfirm?.spyEq.callWall ?? null,
+      spxGammaWallEq: spxConfirm?.spyEq.gammaWall ?? null,
+      spxMagnetEq: spxConfirm?.spyEq.magnet ?? null,
+      esLevelEq,
+    });
+    return computeWallAgreement(livePrice ?? data.price, contributors);
+  }, [data, levels, livePrice, spxConfirm, futuresQ.data]);
+
   // Apply confirmation adjustments post-hoc.
   const tcc = useMemo(() => {
-    if (!futuresConf.available) return baseTcc;
-    const adjustedBias = adjustBias(baseTcc.bias, futuresConf);
-    const adjConfidence = Math.min(
-      100,
-      Math.max(0, baseTcc.confidence + futuresConf.confidenceImpact),
-    );
-    const adjTradeQuality = Math.min(
-      100,
-      Math.max(0, baseTcc.tradeQuality + futuresConf.tradeQualityImpact),
-    );
-    const adjBestCall = baseTcc.bestCall
-      ? { ...baseTcc.bestCall, grade: shiftGrade(baseTcc.bestCall.grade, futuresConf.gradeShift) }
-      : null;
-    const adjBestPut = baseTcc.bestPut
-      ? { ...baseTcc.bestPut, grade: shiftGrade(baseTcc.bestPut.grade, futuresConf.gradeShift) }
-      : null;
-    return {
-      ...baseTcc,
-      bias: adjustedBias,
-      confidence: adjConfidence,
-      tradeQuality: adjTradeQuality,
-      bestCall: adjBestCall,
-      bestPut: adjBestPut,
-    };
-  }, [baseTcc, futuresConf]);
+    let next = baseTcc;
+    if (futuresConf.available) {
+      const adjustedBias = adjustBias(baseTcc.bias, futuresConf);
+      const adjConfidence = Math.min(
+        100,
+        Math.max(0, baseTcc.confidence + futuresConf.confidenceImpact),
+      );
+      const adjTradeQuality = Math.min(
+        100,
+        Math.max(0, baseTcc.tradeQuality + futuresConf.tradeQualityImpact),
+      );
+      const adjBestCall = baseTcc.bestCall
+        ? { ...baseTcc.bestCall, grade: shiftGrade(baseTcc.bestCall.grade, futuresConf.gradeShift) }
+        : null;
+      const adjBestPut = baseTcc.bestPut
+        ? { ...baseTcc.bestPut, grade: shiftGrade(baseTcc.bestPut.grade, futuresConf.gradeShift) }
+        : null;
+      next = {
+        ...baseTcc,
+        bias: adjustedBias,
+        confidence: adjConfidence,
+        tradeQuality: adjTradeQuality,
+        bestCall: adjBestCall,
+        bestPut: adjBestPut,
+      };
+    }
+    // Wall Agreement boost — applied after futures so the strongest signal stacks.
+    if (wallAgreement.contributorCount >= 3) {
+      next = {
+        ...next,
+        confidence: Math.min(100, Math.max(0, next.confidence + wallAgreement.confidenceImpact)),
+        tradeQuality: Math.min(100, Math.max(0, next.tradeQuality + wallAgreement.tradeQualityImpact)),
+        primarySupport: wallAgreement.primarySupport?.strike ?? next.primarySupport,
+        primaryResistance: wallAgreement.primaryResistance?.strike ?? next.primaryResistance,
+      };
+    }
+    return next;
+  }, [baseTcc, futuresConf, wallAgreement]);
 
   // Expose to window for AI Review aggregation.
   useEffect(() => {
@@ -813,8 +848,11 @@ function TradeCommandCenter({
       activeMagnet: levels.activeMagnet?.strike ?? null,
       magnetDistPct: levels.magnetDistPct,
       futuresConfirmation: futuresConf,
+      wallAgreement,
+      strikeRange,
+      strikeRangePct: RANGE_PCT[strikeRange],
     };
-  }, [tcc, data, levels, livePrice, futuresConf]);
+  }, [tcc, data, levels, livePrice, futuresConf, wallAgreement, strikeRange]);
 
   return (
     <section className="rounded-xl border-2 border-primary/40 bg-gradient-to-br from-primary/5 to-card p-4 sm:p-5 shadow-lg">
@@ -910,6 +948,11 @@ function TradeCommandCenter({
         conf={futuresConf}
         loading={futuresQ.isFetching && !futuresQ.data}
       />
+
+      {/* SECTION A3 — WALL AGREEMENT ENGINE */}
+      <WallAgreementPanel agreement={wallAgreement} price={livePrice ?? data.price} />
+
+
 
 
 
@@ -1142,6 +1185,130 @@ function FuturesConfirmationPanel({ conf, loading }: { conf: Confirmation; loadi
     </div>
   );
 }
+
+
+function agreementTone(label: WallAgreementResult["agreementLabel"]) {
+  if (label === "Extreme") return "bg-bull/20 text-bull border-bull/40";
+  if (label === "Strong") return "bg-bull/10 text-bull border-bull/30";
+  if (label === "Moderate") return "bg-magnet/15 text-magnet border-magnet/40";
+  return "bg-bear/10 text-bear border-bear/30";
+}
+
+function WallAgreementPanel({
+  agreement,
+  price,
+}: {
+  agreement: WallAgreementResult;
+  price: number;
+}) {
+  const support = agreement.primarySupport;
+  const resistance = agreement.primaryResistance;
+  return (
+    <div className="mb-4 rounded-lg border border-border bg-background/40 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            A3 · Wall Agreement Engine
+          </div>
+          <div className="text-sm font-bold">
+            Institutional Cluster Strength
+            <span className="ml-2 font-mono">{agreement.agreementScore}/10</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className={`rounded border px-1.5 py-0.5 font-semibold ${agreementTone(agreement.agreementLabel)}`}>
+            {agreement.agreementLabel}
+          </span>
+          <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+            Contributors <span className="font-mono">{agreement.contributorCount}</span>
+          </span>
+          <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+            Confidence Impact <span className={`font-mono font-semibold ${
+              agreement.confidenceImpact > 0 ? "text-bull" : agreement.confidenceImpact < 0 ? "text-bear" : ""
+            }`}>{agreement.confidenceImpact >= 0 ? "+" : ""}{agreement.confidenceImpact}</span>
+          </span>
+          <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+            Trade Quality <span className={`font-mono font-semibold ${
+              agreement.tradeQualityImpact > 0 ? "text-bull" : agreement.tradeQualityImpact < 0 ? "text-bear" : ""
+            }`}>{agreement.tradeQualityImpact >= 0 ? "+" : ""}{agreement.tradeQualityImpact}</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2 text-[11px]">
+        <div className="rounded border border-bull/30 bg-bull/5 p-2">
+          <div className="text-[10px] uppercase text-muted-foreground">Primary Support Cluster</div>
+          {support ? (
+            <>
+              <div className="font-mono text-sm font-semibold text-bull">${support.strike.toFixed(2)}</div>
+              <div className="text-[10px] text-muted-foreground">
+                Strength <span className="font-mono">{support.strength}/10</span> · {support.distancePct >= 0 ? "+" : ""}{support.distancePct.toFixed(2)}% from spot
+              </div>
+              <ul className="mt-1 space-y-0.5">
+                {support.contributors.map((c) => (
+                  <li key={c.label} className="text-[10px]">
+                    ✓ <span className="font-mono">{c.label}</span>
+                    <span className="ml-1 text-muted-foreground">{c.level.toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <div className="text-[10px] text-muted-foreground">No support cluster detected.</div>
+          )}
+        </div>
+        <div className="rounded border border-bear/30 bg-bear/5 p-2">
+          <div className="text-[10px] uppercase text-muted-foreground">Primary Resistance Cluster</div>
+          {resistance ? (
+            <>
+              <div className="font-mono text-sm font-semibold text-bear">${resistance.strike.toFixed(2)}</div>
+              <div className="text-[10px] text-muted-foreground">
+                Strength <span className="font-mono">{resistance.strength}/10</span> · {resistance.distancePct >= 0 ? "+" : ""}{resistance.distancePct.toFixed(2)}% from spot
+              </div>
+              <ul className="mt-1 space-y-0.5">
+                {resistance.contributors.map((c) => (
+                  <li key={c.label} className="text-[10px]">
+                    ✓ <span className="font-mono">{c.label}</span>
+                    <span className="ml-1 text-muted-foreground">{c.level.toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <div className="text-[10px] text-muted-foreground">No resistance cluster detected.</div>
+          )}
+        </div>
+      </div>
+
+      {agreement.clusters.length > 0 && (
+        <div className="mt-2">
+          <div className="text-[10px] uppercase text-muted-foreground">Top Clusters</div>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {agreement.clusters.map((c) => (
+              <span
+                key={`${c.strike}-${c.role}`}
+                className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-mono"
+                title={c.contributors.map((m) => m.label).join(" + ")}
+              >
+                {c.role === "support" ? "↑" : c.role === "resistance" ? "↓" : "•"} ${c.strike.toFixed(2)}
+                <span className="ml-1 text-muted-foreground">{c.strength}/10</span>
+                <span className="ml-1 text-muted-foreground">({c.contributors.length})</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="mt-2 text-[11px] text-muted-foreground">
+        {agreement.reasons.length ? agreement.reasons.join(" · ") : "Awaiting contributor data."}
+      </div>
+      <div className="mt-1 text-[10px] text-muted-foreground">
+        Inputs: {agreement.activeContributors.join(", ") || "—"}. Designed for future contributors (VIX, QQQ, NVDA, breadth, day-type).
+      </div>
+    </div>
+  );
+}
+
 
 
 
@@ -1515,6 +1682,7 @@ function Dashboard() {
               regime={liveRegime}
               spxConfirm={spxConfirm}
               liveGrades={liveGrades}
+              strikeRange={range}
             />
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />

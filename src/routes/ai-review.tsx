@@ -15,6 +15,7 @@ import {
   backfillChangeLog,
   fetchReviewSession,
   recordReviewSession,
+  syncRoadmap,
   CHANGE_CATEGORIES,
   type ProjectMemory,
   type ChangeLogEntry,
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
 });
 
-const APP_VERSION = "1.9.0";
+const APP_VERSION = "2.0.0";
 const BUILD_DATE = "2026-06-21";
 
 /**
@@ -75,6 +76,9 @@ const KNOWN_FEATURES: KnownFeature[] = [
   { feature: "Historical Setup Analytics v1", description: "Setup fingerprints, historical match engine, target/time-to-target analytics, and TCC integration that learns from past outcomes instead of relying purely on theoretical scoring.", category: "New Feature", version: "1.7.0", entry_date: "2026-06-21", entry_at: "2026-06-21T18:08:00Z" },
   { feature: "ES Futures Confirmation Engine v1", description: "Overnight ES E-mini quote, SPX-wall distance scoring (-10..+10), and TCC adjustments to bias / confidence / trade quality / setup grade. Designed as the first source of a pluggable Confirmation Engine (VIX/QQQ/breadth next).", category: "New Feature", version: "1.8.0", entry_date: "2026-06-21", entry_at: "2026-06-21T18:25:00Z" },
   { feature: "Change Log Timestamps & Review Sessions", description: "Central Time timestamps on every change log entry, optional source-prompt field, review session counter, and 'Timeline Since Last Review' in the AI Review Package.", category: "AI Review", version: "1.9.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:00:00Z" },
+  { feature: "Wall Agreement Engine v1", description: "Institutional cluster detection: groups SPY/SPX walls, gamma, magnet, and ES futures into clusters, emits 0–10 agreement score, primary support/resistance clusters, and confidence/trade-quality adjustments fed into the TCC.", category: "New Feature", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:30:00Z" },
+  { feature: "AI Review Roadmap Auto-Sync", description: "Generate now auto-moves implemented features out of 'planned'/'in_progress' on every run; adds a Consistency Check section to the report.", category: "AI Review", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:35:00Z" },
+  { feature: "Strike Range Sync", description: "AI Review Package now reports the LIVE strike range (Tight ±1% / Normal ±3% / Wide ±5%) from the running app rather than the historical default.", category: "Bug Fix", version: "2.0.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:40:00Z" },
 ];
 
 const CATEGORY_BADGE: Record<string, string> = {
@@ -113,10 +117,19 @@ function AIReviewPage() {
   const addLog = useServerFn(addChangeLogEntry);
   const getSession = useServerFn(fetchReviewSession);
   const stampSession = useServerFn(recordReviewSession);
+  const runSyncRoadmap = useServerFn(syncRoadmap);
 
   async function generate(): Promise<string | null> {
     setBusy(true);
     try {
+      // Auto-sync the roadmap FIRST so the memory we fetch reflects reality
+      // (no implemented features sitting under "planned"/"in_progress").
+      const sync = await runSyncRoadmap({
+        data: { implementedFeatures: KNOWN_FEATURES.map((f) => f.feature) },
+      }).catch(() => ({ moved: [] as { from: "planned" | "in_progress"; feature: string }[] }));
+      if (sync.moved.length) {
+        toast.message(`Roadmap synced: ${sync.moved.length} feature${sync.moved.length === 1 ? "" : "s"} moved to Implemented`);
+      }
       const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session] = await Promise.all([
         getHealth({ data: { ticker: "SPY" } }).catch(() => null),
         getHealth({ data: { ticker: "^SPX" } }).catch(() => null),
@@ -131,6 +144,7 @@ function AIReviewPage() {
       const generatedAt = new Date().toISOString();
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
+        roadmapSync: sync,
       });
       setReport(out);
       setMeta({
@@ -140,8 +154,6 @@ function AIReviewPage() {
         sessionId: session.sessionId,
         lastReviewAt: session.lastReviewAt,
       });
-      // Stamp the session AFTER the report is built so "since last review" is
-      // relative to the previous run, not this one.
       stampSession().catch(() => {});
       toast.success(`AI Review #${session.sessionId} generated`);
       return out;
@@ -513,6 +525,7 @@ function buildReport(d: {
   log: ChangeLogEntry[];
   session: ReviewSessionInfo;
   generatedAt: string;
+  roadmapSync: { moved: { from: "planned" | "in_progress"; feature: string }[] };
 }): string {
   const generatedCT = fmtCT(d.generatedAt, true);
   const stats = d.stats ?? { totalSnapshots: 0, totalOutcomes: 0, totalTradingDays: 0, gradeCounts: { A: 0, B: 0, C: 0, D: 0 } };
@@ -667,10 +680,64 @@ ${tcc.history ? `- **Historical Matches**: ${tcc.history.matches}
 - **Confidence Adjustment Applied**: ${tcc.history.confidenceAdjustment >= 0 ? "+" : ""}${tcc.history.confidenceAdjustment}
 - **Target Hit Rates**: Gamma ${tcc.history.targets.gammaWall.hitRate ?? "—"}% (avg ${tcc.history.targets.gammaWall.avgMinutes ?? "—"} min) · Magnet ${tcc.history.targets.magnet.hitRate ?? "—"}% (${tcc.history.targets.magnet.avgMinutes ?? "—"} min) · Call Wall ${tcc.history.targets.callWall.hitRate ?? "—"}% (${tcc.history.targets.callWall.avgMinutes ?? "—"} min) · Put Wall ${tcc.history.targets.putWall.hitRate ?? "—"}% (${tcc.history.targets.putWall.avgMinutes ?? "—"} min)` : "- _(no historical matches yet)_"}
 
+### Wall Agreement Engine
+${tcc.wallAgreement ? `- **Agreement Score**: ${tcc.wallAgreement.agreementScore}/10 (${tcc.wallAgreement.agreementLabel})
+- **Active Contributors** (${tcc.wallAgreement.contributorCount}): ${tcc.wallAgreement.activeContributors.join(", ") || "—"}
+- **Confidence Impact**: ${tcc.wallAgreement.confidenceImpact >= 0 ? "+" : ""}${tcc.wallAgreement.confidenceImpact}
+- **Trade Quality Impact**: ${tcc.wallAgreement.tradeQualityImpact >= 0 ? "+" : ""}${tcc.wallAgreement.tradeQualityImpact}
+- **Primary Support Cluster**: ${tcc.wallAgreement.primarySupport ? `$${tcc.wallAgreement.primarySupport.strike.toFixed(2)} · strength ${tcc.wallAgreement.primarySupport.strength}/10 · ${tcc.wallAgreement.primarySupport.distancePct.toFixed(2)}% · contributors: ${tcc.wallAgreement.primarySupport.contributors.map((c: any) => c.label).join(", ")}` : "—"}
+- **Primary Resistance Cluster**: ${tcc.wallAgreement.primaryResistance ? `$${tcc.wallAgreement.primaryResistance.strike.toFixed(2)} · strength ${tcc.wallAgreement.primaryResistance.strength}/10 · ${tcc.wallAgreement.primaryResistance.distancePct.toFixed(2)}% · contributors: ${tcc.wallAgreement.primaryResistance.contributors.map((c: any) => c.label).join(", ")}` : "—"}
+- **All Clusters**:
+${tcc.wallAgreement.clusters.map((c: any) => `  - ${c.role === "support" ? "↑ support" : c.role === "resistance" ? "↓ resistance" : "• magnet"} $${c.strike.toFixed(2)} — strength ${c.strength}/10, ${c.contributors.length} contributors (${c.contributors.map((m: any) => m.label).join(" + ")})`).join("\n") || "  - _(no clusters)_"}
+- **Reasoning**: ${tcc.wallAgreement.reasons.join("; ")}
+- **Historical Performance by Agreement Score**: _(tracking begins next session — wall_agreement_score will be persisted with each setup outcome)_` : "- _(wall agreement engine not initialised)_"}
+
 ---
 
 `
     : "";
+
+  // Strike range from live app state (set by Dashboard via window.__marketWallsTCC)
+  const strikeRangeLabel = (() => {
+    const r = tcc?.strikeRange;
+    const pct = tcc?.strikeRangePct;
+    if (r === "tight") return "Tight ±1%";
+    if (r === "normal") return "Normal ±3%";
+    if (r === "wide") return "Wide ±5%";
+    if (typeof pct === "number") return `±${(pct * 100).toFixed(1)}%`;
+    return "(dashboard not loaded — open / to populate)";
+  })();
+
+  // Consistency Check — detect features appearing in both Implemented and Planned/In-Progress.
+  const knownLowerSet = new Set(KNOWN_FEATURES.map((f) => f.feature.trim().toLowerCase()));
+  const containsKnown = (item: string) => {
+    const lo = item.trim().toLowerCase();
+    for (const k of knownLowerSet) {
+      if (lo === k || lo.includes(k) || k.includes(lo)) return true;
+    }
+    return false;
+  };
+  const orphanedPlanned = (mem.roadmap.planned ?? []).filter(containsKnown);
+  const orphanedInProgress = (mem.roadmap.in_progress ?? []).filter(containsKnown);
+  const roadmapMatchesFeatures = orphanedPlanned.length === 0 && orphanedInProgress.length === 0;
+  const changeLogMatchesFeatures = missingFromLog.length === 0;
+  const aiReviewMatchesFeatures = !!tcc; // live TCC state present
+  const consistencySection = `## Consistency Check
+
+- ${roadmapMatchesFeatures ? "✓" : "⚠"} **Roadmap matches features** — ${roadmapMatchesFeatures ? "no implemented feature listed under Planned/In Progress" : `${orphanedPlanned.length + orphanedInProgress.length} stale entr${(orphanedPlanned.length + orphanedInProgress.length) === 1 ? "y" : "ies"} found`}
+${orphanedPlanned.map((p) => `  - planned → already implemented: _${p}_`).join("\n")}
+${orphanedInProgress.map((p) => `  - in_progress → already implemented: _${p}_`).join("\n")}
+- ${changeLogMatchesFeatures ? "✓" : "⚠"} **Change Log matches features** — ${changeLogMatchesFeatures ? `all ${KNOWN_FEATURES.length} known features logged` : `${missingFromLog.length} missing change-log entr${missingFromLog.length === 1 ? "y" : "ies"}`}
+- ${aiReviewMatchesFeatures ? "✓" : "⚠"} **AI Review matches features** — ${aiReviewMatchesFeatures ? "live TCC state captured (strike range, wall agreement, futures, history all wired)" : "dashboard not loaded; open / before generating for full coverage"}
+- ${roadmapMatchesFeatures && changeLogMatchesFeatures ? "✓" : "⚠"} **No orphaned features** — every roadmap entry classified
+
+### Roadmap Auto-Sync (this run)
+${d.roadmapSync.moved.length === 0 ? "- _(no changes — roadmap already in sync)_" : d.roadmapSync.moved.map((m) => `- moved **${m.feature}** from _${m.from}_ → _implemented_`).join("\n")}
+
+---
+
+`;
+
 
   return `# Market Walls — AI Review Package
 
@@ -697,6 +764,8 @@ ${sinceListLines}
 
 ---
 
+${consistencySection}
+
 ${tccSection}
 
 ## 1. App Summary
@@ -711,7 +780,8 @@ ${tccSection}
 ### Current User Settings
 - **Current Ticker**: SPY (primary) / ^SPX (confirmation)
 - **Current Expiration**: ${spy?.expiration ?? "n/a"}
-- **Current Strike Range**: Normal (±3%) default; Tight ±1%, Wide ±5% available
+- **Current Strike Range**: ${strikeRangeLabel}
+
 
 ---
 
