@@ -3194,6 +3194,27 @@ function MarketMap({
         <p className="mt-1 font-mono text-foreground">{interpretation}</p>
       </div>
 
+      <div className="mb-3 grid gap-2 sm:grid-cols-2">
+        <div className="rounded-md border border-border bg-background/40 p-2.5 text-xs">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
+            Market Bias
+          </div>
+          <div
+            className={`mt-1 text-sm font-bold ${
+              bias.label === "Bullish"
+                ? "text-bull"
+                : bias.label === "Bearish"
+                  ? "text-bear"
+                  : "text-magnet"
+            }`}
+          >
+            {bias.label}
+          </div>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">{bias.reason}</p>
+        </div>
+        <DirectionalPullPanel pull={directionalPull} />
+      </div>
+
       <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
         <SummaryCard data={data} levels={levels} />
         <StrikeChart data={data} levels={levels} spxMarks={spxConfirm?.topMarks ?? []} />
