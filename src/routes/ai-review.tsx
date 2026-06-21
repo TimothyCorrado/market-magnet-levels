@@ -720,6 +720,9 @@ ${tcc.futuresConfirmation && tcc.futuresConfirmation.available ? `- **Symbol**: 
 ### Historical Setup Analytics
 - **Setup Fingerprint**: \`${tcc.fingerprint ?? "—"}\`
 ${tcc.history ? `- **Historical Matches**: ${tcc.history.matches}
+- **Match Tier**: ${tcc.history.matchTier} (used \`${tcc.history.usedFingerprint}\`)
+- **Tier Reason**: ${tcc.history.tierReason}
+- **Tier Counts**: Exact ${tcc.history.tierCounts.exact} · Near ${tcc.history.tierCounts.near} · Broad ${tcc.history.tierCounts.broad} · Bias ${tcc.history.tierCounts.bias} · Regime ${tcc.history.tierCounts.regime} · Any ${tcc.history.tierCounts.any}
 - **Sample Quality**: ${tcc.history.quality}
 - **Win Rate**: ${tcc.history.winRate ?? "—"}%
 - **Loss Rate**: ${tcc.history.lossRate ?? "—"}%
