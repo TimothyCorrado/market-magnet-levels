@@ -23,6 +23,7 @@ export type Database = {
           entry_date: string
           feature: string
           id: string
+          source_prompt: string | null
           status: string
           version: string | null
         }
@@ -34,6 +35,7 @@ export type Database = {
           entry_date?: string
           feature: string
           id?: string
+          source_prompt?: string | null
           status?: string
           version?: string | null
         }
@@ -45,6 +47,7 @@ export type Database = {
           entry_date?: string
           feature?: string
           id?: string
+          source_prompt?: string | null
           status?: string
           version?: string | null
         }
