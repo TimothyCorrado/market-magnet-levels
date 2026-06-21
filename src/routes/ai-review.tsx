@@ -545,6 +545,20 @@ ${tcc.bestPut ? `- Grade ${tcc.bestPut.grade} · ${tcc.bestPut.confidence}% conf
 - **Side**: ${tcc.fiftyPct.pickSide ?? "—"}
 - **Reason**: ${tcc.fiftyPct.reason}
 
+### ES Futures Confirmation
+${tcc.futuresConfirmation && tcc.futuresConfirmation.available ? `- **Symbol**: ${tcc.futuresConfirmation.symbol}
+- **Current**: ${tcc.futuresConfirmation.price?.toFixed?.(2) ?? "—"} (prev close ${tcc.futuresConfirmation.previousClose?.toFixed?.(2) ?? "—"})
+- **Overnight**: ${(tcc.futuresConfirmation.overnightPct ?? 0) >= 0 ? "+" : ""}${tcc.futuresConfirmation.overnightPct?.toFixed?.(2)}% (${(tcc.futuresConfirmation.overnightPoints ?? 0) >= 0 ? "+" : ""}${tcc.futuresConfirmation.overnightPoints?.toFixed?.(2)} pts)
+- **State**: ${tcc.futuresConfirmation.state}
+- **Score**: ${tcc.futuresConfirmation.score >= 0 ? "+" : ""}${tcc.futuresConfirmation.score} / ±10
+- **Bias Impact**: ${tcc.futuresConfirmation.biasImpact}
+- **Confidence Impact**: ${tcc.futuresConfirmation.confidenceImpact >= 0 ? "+" : ""}${tcc.futuresConfirmation.confidenceImpact}
+- **Trade Quality Impact**: ${tcc.futuresConfirmation.tradeQualityImpact >= 0 ? "+" : ""}${tcc.futuresConfirmation.tradeQualityImpact}
+- **Setup Grade Shift**: ${tcc.futuresConfirmation.gradeShift === 0 ? "no change" : tcc.futuresConfirmation.gradeShift > 0 ? "↑ upgraded by 1" : "↓ downgraded by 1"}
+- **Distances vs SPX Walls**: ${tcc.futuresConfirmation.distances.map((d: any) => `${d.label} ${d.level?.toFixed?.(2) ?? "—"} (${d.distance != null ? (d.distance >= 0 ? "+" : "") + d.distance.toFixed(2) : "—"})`).join(" · ")}
+- **Reasoning**: ${tcc.futuresConfirmation.reasons.join("; ")}
+- **Last Update**: ${tcc.futuresConfirmation.lastUpdate ?? "—"} · Source: Yahoo Finance` : `- _Futures data unavailable${tcc.futuresConfirmation?.errorReason ? ` (${tcc.futuresConfirmation.errorReason})` : ""} — TCC operating without futures confirmation._`}
+
 ### Historical Setup Analytics
 - **Setup Fingerprint**: \`${tcc.fingerprint ?? "—"}\`
 ${tcc.history ? `- **Historical Matches**: ${tcc.history.matches}
