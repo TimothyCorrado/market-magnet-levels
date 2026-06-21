@@ -1543,6 +1543,15 @@ function HistoricalSetupPanel({
           </div>
           <div className="text-sm font-semibold">{describeFingerprint(fingerprint)}</div>
           <div className="font-mono text-[10px] text-muted-foreground">{fingerprint}</div>
+          {history && history.matches > 0 && (
+            <div className="mt-1 text-[10px] text-muted-foreground">
+              <span className="font-semibold text-foreground">Match Tier:</span> {history.matchTier}
+              {history.usedFingerprint && history.matchTier !== "Exact" && (
+                <> · <span className="font-mono">{history.usedFingerprint}</span></>
+              )}
+              <div className="text-[10px] opacity-80">{history.tierReason}</div>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap gap-1.5 text-[11px]">
           <span className={`rounded border px-2 py-0.5 ${q.tone}`}>{q.label}</span>
@@ -1563,8 +1572,8 @@ function HistoricalSetupPanel({
         <div className="text-xs text-muted-foreground">Matching historical setups…</div>
       ) : !history || history.matches === 0 ? (
         <div className="rounded border border-dashed border-border bg-muted/20 p-2 text-xs text-muted-foreground">
-          No historical outcomes match this fingerprint yet. New outcomes are auto-saved after each
-          close; the more setups we record, the more reliable this section becomes.
+          No historical outcomes exist yet for {fingerprint.split("_")[0] ?? "this ticker"}. Run a
+          Historical Backfill from /ai-review to seed the database.
         </div>
       ) : (
         <>
