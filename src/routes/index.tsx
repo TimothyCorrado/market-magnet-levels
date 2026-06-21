@@ -1137,6 +1137,7 @@ function TradeCommandCenter({
             <span className="text-bear">Low confidence magnet — distant institutional positioning</span>
           )}
         </div>
+        <DirectionalPullPanel pull={directionalPull} />
       </div>
 
       {/* SECTION A2 — FUTURES CONFIRMATION (ES) */}
