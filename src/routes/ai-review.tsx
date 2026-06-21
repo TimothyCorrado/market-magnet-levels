@@ -790,6 +790,23 @@ ${d.autoMaint ? `- **Last Auto-Maintenance Run**: ${fmtCT(d.autoMaint.ranAt)} �
 
 ---
 
+## Historical Backfill Status
+
+${d.backfill ? `- **Trading Days Processed**: ${d.backfill.tradingDaysProcessed}
+- **Outcomes Generated (total)**: ${d.backfill.totalOutcomes} (live ${d.backfill.liveOutcomes} · backfilled ${d.backfill.backfilledOutcomes})
+- **Date Range**: ${d.backfill.oldestDate ?? "—"} → ${d.backfill.newestDate ?? "—"}
+- **Fingerprints Generated**: ${d.backfill.fingerprintsGenerated} (${d.backfill.uniqueFingerprints} unique)
+- **Historical Matches Available (most-common fp)**: ${d.backfill.estimatedMatchesAvailable}
+- **Backfill Coverage**: 30d ${d.backfill.coverage30d}% · 90d ${d.backfill.coverage90d}% · 180d ${d.backfill.coverage180d}%
+- **Data Quality**: ${d.backfill.dataQuality}${d.backfill.dataQuality === "Approximated" ? " — walls reconstructed from OHLC (historical OI unavailable); learn from regime/bias distributions rather than exact OI clusters" : ""}
+- **Regime Distribution**: ${Object.entries(d.backfill.regimes).map(([k, v]) => `${k} ${v}`).join(" · ") || "—"}
+- **Bias Distribution**: ${Object.entries(d.backfill.biases).map(([k, v]) => `${k} ${v}`).join(" · ") || "—"}
+${d.backfill.totalOutcomes < 30 ? "- **Action**: Click _Run Historical Backfill_ on /ai-review to seed 30–180 days immediately." : ""}` : "- _(backfill status unavailable)_"}
+
+---
+
+
+
 
 
 ## Timeline Since Last Review (Review #${d.session.sessionId})
