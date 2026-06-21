@@ -16,12 +16,27 @@ export type ProjectMemory = {
   };
 };
 
+export const CHANGE_CATEGORIES = [
+  "New Feature",
+  "Enhancement",
+  "Calculation Change",
+  "Bug Fix",
+  "Data Source Change",
+  "UI Improvement",
+  "AI Review",
+  "Infrastructure",
+] as const;
+export type ChangeCategory = (typeof CHANGE_CATEGORIES)[number];
+
 export type ChangeLogEntry = {
   id: string;
   entry_date: string;
   feature: string;
   description: string;
   status: string;
+  category: ChangeCategory | string;
+  version: string | null;
+  author: string;
 };
 
 const DEFAULT_MEMORY: ProjectMemory = {
