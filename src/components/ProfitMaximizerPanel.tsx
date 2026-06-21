@@ -536,19 +536,59 @@ function SideCard({
       : `${isChosen ? "border-bear bg-bear/10" : "border-bear/30 bg-bear/5"}`;
   const text = tone === "bull" ? "text-bull" : "text-bear";
   if (!res || !res.recommended) {
+    const d = res?.diagnostics;
     return (
       <div className={`rounded-md border-2 p-3 ${accent} text-[11px]`}>
-        <div className={`mb-1 text-sm font-bold ${text}`}>
-          {label}
-          {isChosen && <span className="ml-2 rounded bg-foreground px-1 text-[10px] text-background">CHOSEN</span>}
+        <div className={`mb-1 flex items-center justify-between text-sm font-bold ${text}`}>
+          <span>
+            {label}
+            {isChosen && <span className="ml-2 rounded bg-foreground px-1 text-[10px] text-background">CHOSEN</span>}
+          </span>
+          {res && (
+            <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              target SPX {fmt(res.spxTarget, 0)} · ±{fmt(res.expectedMove, 1)} · {res.dte}d
+            </span>
+          )}
         </div>
         <div className="text-muted-foreground">
-          No valid {tone === "bull" ? "call" : "put"} passes ROI ≥ 0, quality ≥ C, prob ≥ {(MIN_PROBABILITY * 100).toFixed(0)}%.
+          No {tone === "bull" ? "call" : "put"} passed all filters (ROI &gt; 0, quality ≥ C, prob ≥ {(MIN_PROBABILITY * 100).toFixed(0)}%, within budget).
         </div>
+        {d && (
+          <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 rounded border border-border bg-background/40 p-1.5 font-mono text-[10px]">
+            <div><span className="text-muted-foreground">Scanned:</span> {d.scanned}</div>
+            <div><span className="text-muted-foreground">Rejected:</span> {d.rejected}</div>
+            <div><span className="text-muted-foreground">+ROI:</span> {d.positiveRoi}</div>
+            <div><span className="text-muted-foreground">By ROI:</span> {d.rejectedByRoi}</div>
+            <div><span className="text-muted-foreground">By Prob:</span> {d.rejectedByProbability}</div>
+            <div><span className="text-muted-foreground">By Quality:</span> {d.rejectedByQuality}</div>
+            <div><span className="text-muted-foreground">By Target:</span> {d.rejectedByTarget}</div>
+            <div><span className="text-muted-foreground">By Budget:</span> {d.rejectedByBudget}</div>
+          </div>
+        )}
         {res?.cheapest && (
           <div className="mt-1 font-mono text-[10px] text-muted-foreground">
-            Scanned {res.scored.length} · cheapest {res.cheapest.pick.contract.strike.toFixed(0)}
-            {res.side} @ ${fmt(res.cheapest.pick.currentPremium)}
+            Cheapest {res.cheapest.pick.contract.strike.toFixed(0)}
+            {res.side} @ ${fmt(res.cheapest.pick.currentPremium)} (cost ${(res.cheapest.pick.currentPremium * 100).toFixed(0)})
+          </div>
+        )}
+        {d && d.rejectedSamples.length > 0 && (
+          <div className="mt-2">
+            <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              First {d.rejectedSamples.length} rejected
+            </div>
+            <div className="max-h-40 overflow-auto rounded border border-border bg-background/40 p-1 font-mono text-[10px]">
+              {d.rejectedSamples.map((r, i) => (
+                <div key={i} className="border-b border-border/40 py-0.5 last:border-0">
+                  <span className={`font-bold ${text}`}>{r.label}</span>{" "}
+                  <span className="text-muted-foreground">
+                    @ ${r.premium.toFixed(2)} · est ${r.estTarget.toFixed(2)} · ROI {r.roiPct.toFixed(0)}% · P{r.probPct.toFixed(0)}% · Q{r.quality}
+                  </span>
+                  <div className="text-[9px] text-muted-foreground">
+                    → {r.primary === "budget" ? "Cost exceeds budget" : r.reasons.join("; ")}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>
