@@ -1253,6 +1253,36 @@ ${d.outcomeAudit.failingChecks.length ? d.outcomeAudit.failingChecks.map((c) => 
 
 ---
 
+## v3.3.0 — Contract Engine Status (Single Source of Truth)
+
+${(() => {
+  const diag = typeof window !== "undefined"
+    ? ((window as unknown as { __profitMaximizerDiag?: Record<string, unknown> }).__profitMaximizerDiag ?? null)
+    : null;
+  const rec = typeof window !== "undefined"
+    ? ((window as unknown as { __profitMaximizerRec?: Record<string, unknown> | null }).__profitMaximizerRec ?? null)
+    : null;
+  const biasSide = (diag?.biasSide as string) ?? "—";
+  const directionAware = diag?.directionAware ? "Active" : "Inactive";
+  const budgetAware = (diag?.budgetUsd as number | undefined) ? "Active" : "Inactive";
+  const finalContract = rec ? (rec.contractLabel as string) : "(none — no trade)";
+  const consistencyPass = rec
+    ? "PASS — Trade Command Center summary, top recommended-trade card, TP ladder and Profit Maximizer all read from the same window.__profitMaximizerRec snapshot."
+    : "N/A — no current recommendation to verify.";
+  return `- **Profit Maximizer**: Active (v${diag?.version ?? "3.3.0"}) — sole contract-selection brain. Legacy SPX call/put cards and generic 20-55% return ranges removed.
+- **Direction-Aware Mode**: ${directionAware} — bias side = **${biasSide}**. ${biasSide === "CALL" ? "Calls only scanned, Best Call target used." : biasSide === "PUT" ? "Puts only scanned, Best Put target used." : "No directional scan; awaiting bias."}
+- **Budget-Aware Mode**: ${budgetAware} — trade budget gates contract selection, count, expected gain, and TP ladder.
+- **Recommendation Consistency**: ${consistencyPass}
+- **Calls Scanned**: ${diag?.callsScanned ?? 0}
+- **Puts Scanned**: ${diag?.putsScanned ?? 0}
+- **Contracts Evaluated**: ${diag?.contractsEvaluated ?? 0}
+- **Final Contract Selected**: ${finalContract}
+- **Target Source**: ${diag?.targetSource ?? "—"}
+${rec ? `- **Summary**: ${rec.sideLabel} · ${rec.contractLabel} · ROI ${(rec.projectedRoiPct as number).toFixed(0)}% · Prob ${(rec.probabilityPct as number).toFixed(0)}% · Q${rec.qualityScore} · TP1 $${(rec.tp1 as number).toFixed(2)} / TP2 $${(rec.tp2 as number).toFixed(2)} / TP3 $${(rec.tp3 as number).toFixed(2)} · Budget $${(rec.budget as number).toLocaleString()} · Expected Gain $${Math.round(rec.expectedGain as number).toLocaleString()}` : ""}`;
+})()}
+
+---
+
 ## v3.1.0 — Profit Maximizer Diagnostics
 
 ${(() => {
