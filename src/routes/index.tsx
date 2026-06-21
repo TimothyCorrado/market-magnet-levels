@@ -2089,7 +2089,7 @@ function Dashboard() {
             {viewMode === "simple" && (
               <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-card/40 p-4 text-center">
                 <p className="text-xs text-muted-foreground">
-                  Detailed sections (Strike Map, SPX Confirmation, Historical Setup Analytics, Setup Outcome Tracker, Probability Engine, Raw Tables, Diagnostics) are hidden in Simple Mode.
+                  Detailed sections (SPX Confirmation, Historical Setup Analytics, Setup Outcome Tracker, Probability Engine, Raw Tables, Diagnostics) are hidden in Simple Mode.
                 </p>
                 <p className="text-[11px] text-muted-foreground">
                   All backend calculations are still included in the{" "}
