@@ -470,8 +470,41 @@ function buildReport(d: {
     .join("\n") || "- (no data)";
 
   const logLines = d.log.length
-    ? d.log.map((e) => `- **${e.entry_date}** — ${e.feature}: ${e.description} _(${e.status})_`).join("\n")
+    ? d.log
+        .map(
+          (e) =>
+            `- **${e.entry_date}** · _${e.category}${e.version ? ` · v${e.version}` : ""}_ — **${e.feature}**: ${e.description} _(${e.status}, ${e.author})_`,
+        )
+        .join("\n")
     : "- (no entries)";
+
+  // Changes Since Last Review — group the most recent 20 entries by category.
+  const recent = d.log.slice(0, 20);
+  const grouped: Record<string, ChangeLogEntry[]> = {};
+  for (const e of recent) {
+    (grouped[e.category] ??= []).push(e);
+  }
+  const recentByCategory = CHANGE_CATEGORIES
+    .filter((c) => grouped[c]?.length)
+    .map((c) => {
+      const items = grouped[c]
+        .map((e) => `  - ${e.feature}${e.version ? ` (v${e.version})` : ""} — ${e.description}`)
+        .join("\n");
+      return `**${CATEGORY_BADGE[c]} ${c}**\n${items}`;
+    })
+    .join("\n\n") || "_(no recent changes)_";
+
+  // Feature inventory vs change log — detect missing entries.
+  const logFeatureSet = new Set(d.log.map((e) => e.feature.trim().toLowerCase()));
+  const missingFromLog = KNOWN_FEATURES.filter(
+    (f) => !logFeatureSet.has(f.feature.trim().toLowerCase()),
+  );
+  const inventoryStatus = missingFromLog.length === 0
+    ? `✓ All ${KNOWN_FEATURES.length} known features have change log entries.`
+    : `⚠ ${missingFromLog.length} of ${KNOWN_FEATURES.length} known features are missing a change log entry:\n${missingFromLog
+        .map((f) => `  - **${f.feature}** (v${f.version}, ${f.category}) — ${f.description}`)
+        .join("\n")}\n\n_Use "Generate Missing Change Logs" on /ai-review to backfill these._`;
+
 
   // Live Trade Command Center snapshot (set by the dashboard via window.__marketWallsTCC)
   const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
