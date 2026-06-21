@@ -91,6 +91,10 @@ export const upsertSetupOutcome = createServerFn({ method: "POST" })
       minutes_to_magnet?: number | null;
       minutes_to_call_wall?: number | null;
       minutes_to_put_wall?: number | null;
+      // Futures Confirmation Engine v1
+      futures_overnight_pct?: number | null;
+      futures_score?: number | null;
+      futures_state?: string | null;
     }) => d,
   )
   .handler(async ({ data }) => {
