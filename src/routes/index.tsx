@@ -1134,40 +1134,10 @@ function TradeCommandCenter({
         })}
       </div>
 
-      {/* SECTION C — SPX CONTRACT RECOMMENDATION */}
-      <div className="mb-4 grid gap-3 lg:grid-cols-2">
-        {(["C", "P"] as const).map((side) => {
-          const c = side === "C" ? tcc.spxCall : tcc.spxPut;
-          if (!c) return (
-            <div key={side} className="rounded-lg border border-border bg-background/40 p-3 text-xs text-muted-foreground">
-              SPX {side === "C" ? "Call" : "Put"} contract — waiting for SPX chain.
-            </div>
-          );
-          const tone = side === "C" ? "text-bull" : "text-bear";
-          return (
-            <div key={side} className="rounded-lg border border-border bg-background/40 p-3">
-              <div className="mb-1 flex items-center justify-between">
-                <div className={`font-mono text-sm font-bold ${tone}`}>
-                  SPX {c.strike.toFixed(0)}{c.side}
-                </div>
-                <span className={`rounded border px-1.5 py-0.5 text-[10px] ${
-                  c.risk === "Low" ? "bg-bull/15 text-bull border-bull/40"
-                  : c.risk === "Moderate" ? "bg-magnet/15 text-magnet border-magnet/40"
-                  : "bg-bear/15 text-bear border-bear/40"
-                }`}>
-                  {c.risk} Risk
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div><span className="text-muted-foreground">Expiration:</span> <span className="font-mono">{c.expiration}</span></div>
-                <div><span className="text-muted-foreground">Premium:</span> <span className="font-mono">{c.premium != null ? `$${fmt(c.premium)}` : "—"}</span></div>
-                <div><span className="text-muted-foreground">Expected Return:</span> <span className="font-mono">{c.expectedReturnLow}–{c.expectedReturnHigh}%</span></div>
-                <div><span className="text-muted-foreground">Probability:</span> <span className="font-mono">{c.probability}%</span></div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {/* SECTION C — RECOMMENDED TRADE (single source of truth: Profit Maximizer v3.3) */}
+      <RecommendedTradeSummary />
+
+
 
       {/* SECTION C2 — PROFIT MAXIMIZER (v2.9.0) */}
       {(() => {
