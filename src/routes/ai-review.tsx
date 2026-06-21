@@ -83,6 +83,8 @@ function AIReviewPage() {
   const [meta, setMeta] = useState<{ generated: string; ticker: string; expiration: string } | null>(null);
   const [logFeature, setLogFeature] = useState("");
   const [logDesc, setLogDesc] = useState("");
+  const [logCategory, setLogCategory] = useState<ChangeCategory>("New Feature");
+  const [logVersion, setLogVersion] = useState(APP_VERSION);
 
   const getHealth = useServerFn(fetchSnapshotHealth);
   const getAudit = useServerFn(fetchSnapshotAudit);
