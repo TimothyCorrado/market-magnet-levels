@@ -231,9 +231,41 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
 
   const callWall = above.slice().sort((a, b) => b.callOI - a.callOI)[0] ?? null;
   const putWall = below.slice().sort((a, b) => b.putOI - a.putOI)[0] ?? null;
-  const magnet = pool.slice().sort((a, b) => b.totalOI - a.totalOI)[0] ?? null;
+
+  // Magnet: restrict to strikes within 10% of spot. If none qualify, fall back
+  // to the full-pool highest-OI strike but flag the quality as Low.
+  const magnetEligible = pool.filter(
+    (s) => Math.abs(s.strike - data.price) / data.price <= 0.10,
+  );
+  const magnet =
+    (magnetEligible.length ? magnetEligible : pool)
+      .slice()
+      .sort((a, b) => b.totalOI - a.totalOI)[0] ?? null;
+  const magnetDistPct =
+    magnet ? (Math.abs(magnet.strike - data.price) / data.price) * 100 : null;
+  let magnetQuality: MagnetQuality = "None";
+  if (magnet && magnetDistPct != null) {
+    if (magnetDistPct <= 3) magnetQuality = "High";
+    else if (magnetDistPct <= 7) magnetQuality = "Medium";
+    else magnetQuality = "Low";
+  }
+
   const gammaWall =
     pool.slice().sort((a, b) => b.combinedGammaScore - a.combinedGammaScore)[0] ?? null;
+
+  // Active magnet — overrides Magnet with Gamma Wall when:
+  //  - magnet quality is Low (or magnet missing/too far)
+  //  - Gamma Wall is within 5% of spot
+  let activeMagnet: ScoredRow | null = magnet;
+  let magnetOverriddenByGamma = false;
+  if (gammaWall) {
+    const gDist = Math.abs(gammaWall.strike - data.price) / data.price;
+    const lowConfidence = !magnet || magnetQuality === "Low" || magnetQuality === "None";
+    if (lowConfidence && gDist <= 0.05) {
+      activeMagnet = gammaWall;
+      magnetOverriddenByGamma = true;
+    }
+  }
 
   const n = pool.length || 1;
   const avgOI = pool.reduce((a, s) => a + s.totalOI, 0) / n;
