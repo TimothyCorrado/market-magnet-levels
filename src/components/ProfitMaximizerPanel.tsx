@@ -263,8 +263,21 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
           Profit Maximizer — Best {labelSide}
         </div>
         <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
-          Target SPX ${fmt(spxTarget, 0)} · {dte}d · {opt.diagnostics.sampledCount} evaluated · {affordable.length} affordable
+          Target SPX ${fmt(spxTarget, 0)} · {dte}d · scanned {scannedCount} · affordable {affordable.length}
         </span>
+      </div>
+
+      {/* DIAGNOSTICS */}
+      <div className="mb-2 grid grid-cols-2 gap-x-3 gap-y-0.5 rounded border border-border bg-background/30 p-2 font-mono text-[10px] sm:grid-cols-4">
+        <div><span className="text-muted-foreground">Budget:</span> {hasBudget ? dollars(effectiveBudget) : "—"}</div>
+        <div><span className="text-muted-foreground">Scanned:</span> {scannedCount}</div>
+        <div><span className="text-muted-foreground">Affordable:</span> {affordable.length}</div>
+        <div>
+          <span className="text-muted-foreground">Cheapest:</span>{" "}
+          {cheapestPick
+            ? `${cheapestPick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} (${dollars(minAsk * 100)})`
+            : "—"}
+        </div>
       </div>
 
       {/* TRADE BUDGET INPUT */}
