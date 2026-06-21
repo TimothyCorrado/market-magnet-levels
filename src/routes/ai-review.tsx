@@ -182,6 +182,64 @@ function AIReviewPage() {
   );
 }
 
+function RecentChangesCard() {
+  const getLog = useServerFn(fetchChangeLog);
+  const [entries, setEntries] = useState<ChangeLogEntry[] | null>(null);
+
+  async function load() {
+    try {
+      const log = await getLog();
+      setEntries(log.slice(0, 15));
+    } catch {
+      setEntries([]);
+    }
+  }
+
+  function categorize(e: ChangeLogEntry): string {
+    const f = `${e.feature} ${e.description}`.toLowerCase();
+    if (/(fix|bug|patch)/.test(f)) return "🐛 Fix";
+    if (/(calc|formula|ranking|score|grade|wall)/.test(f)) return "🧮 Calculation";
+    if (/(data|yahoo|provider|source|api|oi|proxy)/.test(f)) return "🔌 Data Source";
+    if (/(new|add|introduce|launch)/.test(f)) return "✨ New Feature";
+    return "🔧 Update";
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle className="text-base">Recent Changes Since Last Review</CardTitle>
+        <Button variant="outline" size="sm" onClick={load}>
+          {entries === null ? "Load" : "Refresh"}
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {entries === null ? (
+          <p className="text-xs text-muted-foreground">
+            Click Load to fetch the latest change-log entries. Helps ChatGPT focus on what's changed.
+          </p>
+        ) : entries.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No change-log entries yet.</p>
+        ) : (
+          <ul className="space-y-1.5 text-xs">
+            {entries.map((e) => (
+              <li key={e.id ?? `${e.entry_date}-${e.feature}`} className="flex flex-wrap items-baseline gap-2">
+                <span className="font-mono text-[10px] text-muted-foreground">{e.entry_date}</span>
+                <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
+                  {categorize(e)}
+                </span>
+                <span className="font-medium">{e.feature}</span>
+                <span className="text-muted-foreground">— {e.description}</span>
+                <span className="text-[10px] text-muted-foreground">({e.status})</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+
 function fmt(n: any, digits = 2): string {
   return typeof n === "number" && isFinite(n) ? n.toFixed(digits) : "n/a";
 }
