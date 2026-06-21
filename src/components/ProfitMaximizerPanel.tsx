@@ -110,6 +110,15 @@ function loadBudget(): number {
   return Number.isFinite(n) && n > 0 ? n : DEFAULT_BUDGET;
 }
 
+type RejectCat =
+  | "roi"
+  | "probability"
+  | "quality"
+  | "target"
+  | "estZero"
+  | "lottery"
+  | "premium";
+
 type Scored = {
   pick: ContractPick;
   distance: number;
@@ -121,6 +130,7 @@ type Scored = {
   lottery: boolean;
   rejected: boolean;
   rejectionReasons: string[];
+  rejectionCategories: RejectCat[];
 };
 
 function gradeOf(q: number): "A" | "B" | "C" | "D" {
@@ -140,6 +150,11 @@ function score(
   },
 ): Scored {
   const reasons: string[] = [];
+  const cats: RejectCat[] = [];
+  const add = (cat: RejectCat, msg: string) => {
+    reasons.push(msg);
+    if (!cats.includes(cat)) cats.push(cat);
+  };
   const distance = Math.abs(pick.contract.strike - ctx.targetPrice);
   const expMove = Math.max(1, ctx.expectedMove);
   const distanceMoves = distance / expMove;
@@ -154,15 +169,15 @@ function score(
   if (distanceMoves > 1) probV2 *= Math.max(0.1, 1 / (distanceMoves * distanceMoves));
   probV2 = Math.max(0, Math.min(MAX_PROBABILITY, probV2));
 
-  if (estTarget <= premium) reasons.push(`est@target ($${estTarget.toFixed(2)}) ≤ entry ($${premium.toFixed(2)})`);
-  if (pick.expectedRoi <= 0) reasons.push(`expected ROI ${(pick.expectedRoi * 100).toFixed(0)}% ≤ 0`);
-  if (distanceMoves > 3) reasons.push(`strike ${distanceMoves.toFixed(1)}× expected move from target`);
-  if (probV2 < MIN_PROBABILITY) reasons.push(`probability ${(probV2 * 100).toFixed(0)}% below ${(MIN_PROBABILITY * 100).toFixed(0)}% floor`);
-  if (estTarget < 0.05) reasons.push("estimated value at target ≈ $0");
-  if (premium < 0.1) reasons.push("premium < $0.10 (deep lottery)");
+  if (estTarget <= premium) add("roi", `est@target $${estTarget.toFixed(2)} ≤ entry $${premium.toFixed(2)}`);
+  if (pick.expectedRoi <= 0) add("roi", `ROI ${(pick.expectedRoi * 100).toFixed(0)}% ≤ 0`);
+  if (distanceMoves > 3) add("target", `${distanceMoves.toFixed(1)}× move from target`);
+  if (probV2 < MIN_PROBABILITY) add("probability", `prob ${(probV2 * 100).toFixed(0)}% < ${(MIN_PROBABILITY * 100).toFixed(0)}%`);
+  if (estTarget < 0.05) add("estZero", "est@target ≈ $0");
+  if (premium < 0.1) add("premium", "premium < $0.10");
 
   const lottery = premium < LOTTERY_THRESHOLD;
-  if (lottery && probV2 < 0.15) reasons.push(`lottery ticket (premium $${premium.toFixed(2)}, prob ${(probV2 * 100).toFixed(0)}%)`);
+  if (lottery && probV2 < 0.15) add("lottery", `lottery (prem $${premium.toFixed(2)}, prob ${(probV2 * 100).toFixed(0)}%)`);
 
   const roiPct = pick.expectedRoi * 100;
   let evScore = roiPct * probV2;
@@ -179,7 +194,7 @@ function score(
   }
   qualityScore = Math.max(0, Math.min(100, Math.round(qualityScore)));
   const qualityGrade = gradeOf(qualityScore);
-  if (qualityGrade === "D") reasons.push(`quality grade D (score ${qualityScore})`);
+  if (qualityGrade === "D") add("quality", `quality D (${qualityScore})`);
 
   return {
     pick,
@@ -192,6 +207,7 @@ function score(
     lottery,
     rejected: reasons.length > 0,
     rejectionReasons: reasons,
+    rejectionCategories: cats,
   };
 }
 
