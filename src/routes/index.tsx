@@ -1191,15 +1191,11 @@ function TradeCommandCenter({
             {tcc.fiftyPct.pickSide && (
               <div className="mt-1 text-[11px] opacity-80">
                 Recommended side: <span className="font-mono font-bold uppercase">{tcc.fiftyPct.pickSide}</span>
-                {tcc.fiftyPct.pickSide === "call" && tcc.spxCall && (
-                  <> · SPX {tcc.spxCall.strike.toFixed(0)}C · projected {tcc.spxCall.expectedReturnLow}–{tcc.spxCall.expectedReturnHigh}%</>
-                )}
-                {tcc.fiftyPct.pickSide === "put" && tcc.spxPut && (
-                  <> · SPX {tcc.spxPut.strike.toFixed(0)}P · projected {tcc.spxPut.expectedReturnLow}–{tcc.spxPut.expectedReturnHigh}%</>
-                )}
+                {" "}· Contract + ROI driven by Profit Maximizer (see Recommended Trade above).
               </div>
             )}
           </div>
+
         </div>
       </div>
 
