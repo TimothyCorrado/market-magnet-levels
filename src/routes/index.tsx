@@ -5254,9 +5254,18 @@ function SetupOutcomeTracker({
     return latestSessionDateKey(snapshots) ?? phaseInfo.et.dateKey;
   }, [phaseInfo, snapshots]);
   const includeLive = targetDateKey === phaseInfo.et.dateKey && phaseInfo.phase !== "closedDay";
+  const targetLevels = useMemo(
+    () => ({
+      gammaWall: levels.gammaWall?.strike ?? null,
+      magnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+      callWall: levels.callWall?.strike ?? null,
+      putWall: levels.putWall?.strike ?? null,
+    }),
+    [levels],
+  );
   const derived = useMemo(
-    () => deriveOutcomeForDate(targetDateKey, snapshots, live, includeLive),
-    [targetDateKey, snapshots, live, includeLive],
+    () => deriveOutcomeForDate(targetDateKey, snapshots, live, includeLive, targetLevels),
+    [targetDateKey, snapshots, live, includeLive, targetLevels],
   );
   const dayType = useMemo(() => classifyDayType(data, levels, snapshots).type, [data, levels, snapshots]);
   const topConfluence = confluence.levels[0] ?? null;
@@ -5270,6 +5279,28 @@ function SetupOutcomeTracker({
   const saveOutcome = useCallback(
     async (opts: { auto: boolean }) => {
       if (!derived || !liveGrades) throw new Error("Not enough data to record outcome yet.");
+      // Derive bias + fingerprint from live snapshot.
+      const callS = liveGrades.callScore ?? 0;
+      const putS = liveGrades.putScore ?? 0;
+      const bias: "Bullish" | "Bearish" | "Neutral" =
+        callS - putS >= 1.5 ? "Bullish" : putS - callS >= 1.5 ? "Bearish" : "Neutral";
+      const bestGrade = callS >= putS ? liveGrades.callGrade : liveGrades.putGrade;
+      const positionVsGamma = positionVs(derived.open, targetLevels.gammaWall);
+      const positionVsMagnet = positionVs(derived.open, targetLevels.magnet);
+      // SPX confirm strength is not directly tracked here; derive a coarse proxy
+      // from confluence gravity if available.
+      const spxStrength: "None" | "Moderate" | "Strong" | null =
+        confluence?.gravity == null ? null
+          : confluence.gravity >= 8 ? "Strong"
+            : confluence.gravity >= 4 ? "Moderate"
+              : "None";
+      const fingerprint = buildSetupFingerprint({
+        grade: (bestGrade as any) ?? null,
+        bias,
+        regime: regime.type,
+        positionVsGamma,
+        spxConfirmStrength: spxStrength,
+      });
       await upsertFn({
         data: {
           trade_date: targetDateKey,
@@ -5296,12 +5327,35 @@ function SetupOutcomeTracker({
           favorable_excursion_pct: derived.favorablePct,
           adverse_excursion_pct: derived.adversePct,
           move_pct: derived.movePct,
+          setup_fingerprint: fingerprint,
+          bias,
+          spx_confirm_strength: spxStrength,
+          position_vs_gamma: positionVsGamma,
+          position_vs_magnet: positionVsMagnet,
+          wall_agreement_score: confluence.gravity ?? null,
+          trade_quality_score:
+            typeof (window as any).__marketWallsTCC?.tradeQuality === "number"
+              ? (window as any).__marketWallsTCC.tradeQuality
+              : null,
+          confidence_score:
+            typeof (window as any).__marketWallsTCC?.confidence === "number"
+              ? (window as any).__marketWallsTCC.confidence
+              : null,
+          target_hit_gamma_wall: derived.targets.gammaWall.hit,
+          target_hit_magnet: derived.targets.magnet.hit,
+          target_hit_call_wall: derived.targets.callWall.hit,
+          target_hit_put_wall: derived.targets.putWall.hit,
+          minutes_to_gamma_wall: derived.targets.gammaWall.minutes,
+          minutes_to_magnet: derived.targets.magnet.minutes,
+          minutes_to_call_wall: derived.targets.callWall.minutes,
+          minutes_to_put_wall: derived.targets.putWall.minutes,
         },
       });
       return opts.auto;
     },
-    [derived, liveGrades, upsertFn, targetDateKey, data.ticker, dayType, regime, migration, gammaMigration, confluence, topConfluence],
+    [derived, liveGrades, upsertFn, targetDateKey, data.ticker, dayType, regime, migration, gammaMigration, confluence, topConfluence, targetLevels],
   );
+
 
   const save = useMutation<boolean, Error, { auto: boolean }>({
     mutationFn: saveOutcome,
