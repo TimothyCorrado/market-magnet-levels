@@ -137,6 +137,12 @@ export function DataQualityWarning() {
   if (tcc.ticker === "^SPX" || tcc.ticker === "SPX") {
     warnings.push("SPX OI uses a premium-depth proxy (Yahoo does not publish SPX OI).");
   }
+  if (tcc.magnetIntegrity && !tcc.magnetIntegrity.pass) {
+    warnings.push(tcc.magnetIntegrity.flag ?? `Magnet integrity: ${tcc.magnetIntegrity.failReasons.join(", ")}`);
+  }
+  if (tcc.history && tcc.history.matches === 0) {
+    warnings.push("Historical Match Engine returned 0 — fingerprint outside any historical cluster.");
+  }
 
   if (!warnings.length) return null;
   // Show only the most important warning.
