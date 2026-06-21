@@ -111,10 +111,16 @@ function AIReviewPage() {
         getSession().catch(() => ({ sessionId: 1, lastReviewAt: null } as ReviewSessionInfo)),
       ]);
       const generatedAt = new Date().toISOString();
+      const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
+      const systemHealth = computeSystemHealth({
+        spyHealth, audit, dbStats: stats, changeLog: log,
+        knownFeatures: KNOWN_FEATURES, roadmap: memory?.roadmap ?? null, tcc,
+      });
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
-        roadmapSync: sync,
+        roadmapSync: sync, systemHealth, autoMaint,
       });
+
       setReport(out);
       setMeta({
         generatedAt,
