@@ -2180,11 +2180,6 @@ function Dashboard() {
                   confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
                   liveGrades={liveGrades}
                 />
-                <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
-                  <SummaryCard data={data} levels={levels} />
-                  <StrikeChart data={data} levels={levels} spxMarks={spxConfirm?.topMarks ?? []} />
-                </div>
-                <TopLevelsTable price={data.price} levels={levels} />
                 <Snapshots rows={snapshots.data ?? []} />
                 {debug && <RawDataTable rows={levels.pool} price={data.price} />}
                 <button
