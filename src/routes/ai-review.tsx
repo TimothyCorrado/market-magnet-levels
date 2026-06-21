@@ -122,13 +122,28 @@ function AIReviewPage() {
             into ChatGPT (or any AI) for a full review without screenshots.
           </p>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={generate} disabled={busy}>
+            <Button onClick={generateAndCopy} disabled={busy}>
+              {busy ? "Working…" : "⚡ Generate + Copy"}
+            </Button>
+            <Button variant="outline" onClick={() => generate()} disabled={busy}>
               {busy ? "Generating…" : "Generate AI Review Package"}
             </Button>
-            <Button variant="outline" onClick={copyReport} disabled={!report}>
+            <Button variant="outline" onClick={() => copyReport()} disabled={!report}>
               Copy AI Review Package
             </Button>
+            <Button variant="outline" onClick={downloadReport} disabled={!report}>
+              ⬇ Download Markdown
+            </Button>
           </div>
+          {meta && (
+            <div className="rounded-md border border-border bg-muted/40 p-3 text-xs">
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
+                <div><span className="text-muted-foreground">Generated: </span><span className="font-mono">{meta.generated}</span></div>
+                <div><span className="text-muted-foreground">Version: </span><span className="font-mono">{APP_VERSION}</span></div>
+                <div><span className="text-muted-foreground">Market State: </span><span className="font-mono">{meta.ticker} · {meta.expiration}</span></div>
+              </div>
+            </div>
+          )}
           {report && (
             <Textarea
               value={report}
@@ -139,6 +154,9 @@ function AIReviewPage() {
           )}
         </CardContent>
       </Card>
+
+      <RecentChangesCard />
+
 
       <Card>
         <CardHeader>
