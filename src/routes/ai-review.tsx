@@ -1247,17 +1247,34 @@ ${d.outcomeAudit.failingChecks.length ? d.outcomeAudit.failingChecks.map((c) => 
 
 ---
 
-## v3.0.0 — Trade Budget Optimizer Status
+## v3.1.0 — Profit Maximizer Diagnostics
 
 ${(() => {
   const budget = typeof window !== "undefined"
     ? parseFloat(window.localStorage.getItem("tradeBudgetUsd") ?? "500") || 500
     : 500;
+  const diag = typeof window !== "undefined"
+    ? ((window as unknown as { __profitMaximizerDiag?: Record<string, unknown> }).__profitMaximizerDiag ?? null)
+    : null;
+  const reasons = diag && typeof diag.rejectionReasons === "object" && diag.rejectionReasons
+    ? Object.entries(diag.rejectionReasons as Record<string, number>)
+        .sort((a, b) => b[1] - a[1])
+        .map(([r, n]) => `  - ${r}: ${n}`)
+        .join("\n")
+    : "  - (none reported)";
   return `- **Trade Budget**: $${budget.toLocaleString()} (user-selected; persisted in localStorage)
-- **Model**: Affordability-first — filters SPX chain to contracts whose cost (premium × 100) ≤ Trade Budget, then ranks Best ROI / Best Balanced / Best Affordable.
-- **Sizing**: Contracts = floor(budget / contractCost); recomputes Capital Required, Expected Gain, and Expected ROI on every budget change.
-- **TP Ladder**: TP1 = entry + 33% × projectedGain, TP2 = +66%, TP3 = estimated premium at target. Sell-limit defaults to TP3 with dollar-gain per ladder rung.
-- **Advanced (opt-in)**: Account Size · Max Risk % · Max Contracts override the budget when stricter.`;
+- **Probability Model**: ${diag?.probabilityModel ?? "v2.1"} — proximity × 0.55 + regime × 0.30 (+ historical × 0.25 when present); distance-decay applied past 1× expected move; clamped to ≤ 90%.
+- **EV Formula**: ${diag?.evFormula ?? "EV = ROI% × Probability (lottery contracts ×0.35)"} → primary ranking metric.
+- **Reasonable Strike Filter**: ${diag?.reasonableStrikeFilter ?? "|strike-target| ≤ 3× expectedMove · prob ≥ 5% · estAtTarget ≥ $0.05 · premium ≥ $0.10"}.
+- **Lottery Protection**: premium < $${diag?.lotteryThresholdUsd ?? 0.5} with probability < 15% is rejected; otherwise EV ×0.35 and Quality −25.
+- **Contract Quality Score**: 0–100 (A ≥90, B ≥75, C ≥60) blending probability (40), distance (20), liquidity (15), historical hit (10), regime (15).
+- **Three Recommendations**: Best ROI = highest projected return · Best Balanced = max EV × Quality · Best Affordable = max EV among contracts utilizing ≥50% of budget. De-duplicated so picks differ.
+- **Contracts Evaluated**: ${diag?.contractsEvaluated ?? "—"}
+- **Contracts Rejected**: ${diag?.contractsRejected ?? "—"}
+- **Rejection Reasons**:
+${reasons}
+- **Sizing**: Contracts = floor(budget / contractCost); Capital Required, Expected Gain, Expected ROI, and TP1/TP2/TP3 ladder all recompute on every budget change.
+- **TP Ladder**: TP1 = entry + 33% × projectedGain, TP2 = +66%, TP3 = estimated premium at target (default sell limit).`;
 })()}
 
 ---
