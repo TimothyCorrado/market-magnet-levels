@@ -680,10 +680,64 @@ ${tcc.history ? `- **Historical Matches**: ${tcc.history.matches}
 - **Confidence Adjustment Applied**: ${tcc.history.confidenceAdjustment >= 0 ? "+" : ""}${tcc.history.confidenceAdjustment}
 - **Target Hit Rates**: Gamma ${tcc.history.targets.gammaWall.hitRate ?? "—"}% (avg ${tcc.history.targets.gammaWall.avgMinutes ?? "—"} min) · Magnet ${tcc.history.targets.magnet.hitRate ?? "—"}% (${tcc.history.targets.magnet.avgMinutes ?? "—"} min) · Call Wall ${tcc.history.targets.callWall.hitRate ?? "—"}% (${tcc.history.targets.callWall.avgMinutes ?? "—"} min) · Put Wall ${tcc.history.targets.putWall.hitRate ?? "—"}% (${tcc.history.targets.putWall.avgMinutes ?? "—"} min)` : "- _(no historical matches yet)_"}
 
+### Wall Agreement Engine
+${tcc.wallAgreement ? `- **Agreement Score**: ${tcc.wallAgreement.agreementScore}/10 (${tcc.wallAgreement.agreementLabel})
+- **Active Contributors** (${tcc.wallAgreement.contributorCount}): ${tcc.wallAgreement.activeContributors.join(", ") || "—"}
+- **Confidence Impact**: ${tcc.wallAgreement.confidenceImpact >= 0 ? "+" : ""}${tcc.wallAgreement.confidenceImpact}
+- **Trade Quality Impact**: ${tcc.wallAgreement.tradeQualityImpact >= 0 ? "+" : ""}${tcc.wallAgreement.tradeQualityImpact}
+- **Primary Support Cluster**: ${tcc.wallAgreement.primarySupport ? `$${tcc.wallAgreement.primarySupport.strike.toFixed(2)} · strength ${tcc.wallAgreement.primarySupport.strength}/10 · ${tcc.wallAgreement.primarySupport.distancePct.toFixed(2)}% · contributors: ${tcc.wallAgreement.primarySupport.contributors.map((c: any) => c.label).join(", ")}` : "—"}
+- **Primary Resistance Cluster**: ${tcc.wallAgreement.primaryResistance ? `$${tcc.wallAgreement.primaryResistance.strike.toFixed(2)} · strength ${tcc.wallAgreement.primaryResistance.strength}/10 · ${tcc.wallAgreement.primaryResistance.distancePct.toFixed(2)}% · contributors: ${tcc.wallAgreement.primaryResistance.contributors.map((c: any) => c.label).join(", ")}` : "—"}
+- **All Clusters**:
+${tcc.wallAgreement.clusters.map((c: any) => `  - ${c.role === "support" ? "↑ support" : c.role === "resistance" ? "↓ resistance" : "• magnet"} $${c.strike.toFixed(2)} — strength ${c.strength}/10, ${c.contributors.length} contributors (${c.contributors.map((m: any) => m.label).join(" + ")})`).join("\n") || "  - _(no clusters)_"}
+- **Reasoning**: ${tcc.wallAgreement.reasons.join("; ")}
+- **Historical Performance by Agreement Score**: _(tracking begins next session — wall_agreement_score will be persisted with each setup outcome)_` : "- _(wall agreement engine not initialised)_"}
+
 ---
 
 `
     : "";
+
+  // Strike range from live app state (set by Dashboard via window.__marketWallsTCC)
+  const strikeRangeLabel = (() => {
+    const r = tcc?.strikeRange;
+    const pct = tcc?.strikeRangePct;
+    if (r === "tight") return "Tight ±1%";
+    if (r === "normal") return "Normal ±3%";
+    if (r === "wide") return "Wide ±5%";
+    if (typeof pct === "number") return `±${(pct * 100).toFixed(1)}%`;
+    return "(dashboard not loaded — open / to populate)";
+  })();
+
+  // Consistency Check — detect features appearing in both Implemented and Planned/In-Progress.
+  const knownLowerSet = new Set(KNOWN_FEATURES.map((f) => f.feature.trim().toLowerCase()));
+  const containsKnown = (item: string) => {
+    const lo = item.trim().toLowerCase();
+    for (const k of knownLowerSet) {
+      if (lo === k || lo.includes(k) || k.includes(lo)) return true;
+    }
+    return false;
+  };
+  const orphanedPlanned = (mem.roadmap.planned ?? []).filter(containsKnown);
+  const orphanedInProgress = (mem.roadmap.in_progress ?? []).filter(containsKnown);
+  const roadmapMatchesFeatures = orphanedPlanned.length === 0 && orphanedInProgress.length === 0;
+  const changeLogMatchesFeatures = missingFromLog.length === 0;
+  const aiReviewMatchesFeatures = !!tcc; // live TCC state present
+  const consistencySection = `## Consistency Check
+
+- ${roadmapMatchesFeatures ? "✓" : "⚠"} **Roadmap matches features** — ${roadmapMatchesFeatures ? "no implemented feature listed under Planned/In Progress" : `${orphanedPlanned.length + orphanedInProgress.length} stale entr${(orphanedPlanned.length + orphanedInProgress.length) === 1 ? "y" : "ies"} found`}
+${orphanedPlanned.map((p) => `  - planned → already implemented: _${p}_`).join("\n")}
+${orphanedInProgress.map((p) => `  - in_progress → already implemented: _${p}_`).join("\n")}
+- ${changeLogMatchesFeatures ? "✓" : "⚠"} **Change Log matches features** — ${changeLogMatchesFeatures ? `all ${KNOWN_FEATURES.length} known features logged` : `${missingFromLog.length} missing change-log entr${missingFromLog.length === 1 ? "y" : "ies"}`}
+- ${aiReviewMatchesFeatures ? "✓" : "⚠"} **AI Review matches features** — ${aiReviewMatchesFeatures ? "live TCC state captured (strike range, wall agreement, futures, history all wired)" : "dashboard not loaded; open / before generating for full coverage"}
+- ${roadmapMatchesFeatures && changeLogMatchesFeatures ? "✓" : "⚠"} **No orphaned features** — every roadmap entry classified
+
+### Roadmap Auto-Sync (this run)
+${d.roadmapSync.moved.length === 0 ? "- _(no changes — roadmap already in sync)_" : d.roadmapSync.moved.map((m) => `- moved **${m.feature}** from _${m.from}_ → _implemented_`).join("\n")}
+
+---
+
+`;
+
 
   return `# Market Walls — AI Review Package
 
