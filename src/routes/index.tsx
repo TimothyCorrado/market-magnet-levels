@@ -3229,7 +3229,32 @@ function MarketMap({
 
       <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
         <SummaryCard data={data} levels={levels} />
-        <StrikeChart data={data} levels={levels} spxMarks={spxConfirm?.topMarks ?? []} />
+        <StrikeMap
+          ticker={data.ticker}
+          price={price}
+          visibleRows={levels.visible}
+          spyLevels={{
+            callWall: levels.callWall?.strike ?? null,
+            putWall: levels.putWall?.strike ?? null,
+            magnet: levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null,
+            gammaWall: levels.gammaWall?.strike ?? null,
+          }}
+          spxLevelsSpyEq={{
+            callWall: spxConfirm?.spyEq.callWall ?? null,
+            putWall: spxConfirm?.spyEq.putWall ?? null,
+            magnet: spxConfirm?.spyEq.magnet ?? null,
+            gammaWall: spxConfirm?.spyEq.gammaWall ?? null,
+          }}
+          spxMarks={spxConfirm?.topMarks ?? []}
+          esPriceSpyEq={
+            futuresQuote.data?.price && spxConfirm?.ratio
+              ? futuresQuote.data.price / spxConfirm.ratio
+              : null
+          }
+          wallAgreement={wallAgreementLocal}
+          gammaHitRate={liveHistory?.targets?.gammaWall?.hitRate ?? null}
+          magnetHitRate={liveHistory?.targets?.magnet?.hitRate ?? null}
+        />
       </div>
       <div className="mt-4">
         <TopLevelsTable price={price} levels={levels} />
