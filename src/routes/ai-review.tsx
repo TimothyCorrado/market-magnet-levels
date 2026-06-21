@@ -1311,6 +1311,70 @@ ${(() => {
 
 ---
 
+## v3.6.0 — Institutional Strike Map Diagnostics
+
+${(() => {
+  const sm: any = typeof window !== "undefined" ? (window as any).__strikeMap : null;
+  const mm: any = typeof window !== "undefined" ? (window as any).__marketMap : null;
+  const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
+  if (!sm) return "- _(Strike Map not yet rendered — open / to populate)_";
+
+  const top = (sm.topTen ?? []).slice(0, 10);
+  const tableHeader =
+    `| Strike | Support | Resistance | Pull | Total | SPY% | SPX% | Gamma% | Magnet% | ES% | Wall% | Hist× | Cluster | Contributors |\n` +
+    `|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n`;
+  const tableBody = top
+    .map((b: any) => {
+      const w = b.weights ?? {};
+      return `| ${b.strike} | ${b.supportScore.toFixed(1)} | ${b.resistanceScore.toFixed(1)} | ${b.pullScore.toFixed(1)} | ${b.totalScore.toFixed(1)} | ${((w.spy ?? 0) * 100).toFixed(0)} | ${((w.spx ?? 0) * 100).toFixed(0)} | ${((w.gamma ?? 0) * 100).toFixed(0)} | ${((w.magnet ?? 0) * 100).toFixed(0)} | ${((w.futures ?? 0) * 100).toFixed(0)} | ${((w.wallAgreement ?? 0) * 100).toFixed(0)} | ${(w.historical ?? 0).toFixed(2)} | ${b.clusterType} | ${(b.contributors ?? []).map((c: any) => c.label).join(", ")} |`;
+    })
+    .join("\n");
+
+  const audit = (sm.missingLabels ?? [])
+    .map(
+      (m: any) =>
+        `- **${m.label}** · expected ${m.expectedLevel != null ? m.expectedLevel : "—"} · rendered: ${m.rendered ? "✓ yes" : "⚠ NO"}`,
+    )
+    .join("\n");
+  const missingCount = (sm.missingLabels ?? []).filter((m: any) => !m.rendered && m.expectedLevel != null).length;
+
+  // Cross-panel consistency
+  const checks: string[] = [];
+  const cmp = (name: string, a: any, b: any, c: any) => {
+    const vals = [a, b, c].filter((v) => v != null);
+    const same = vals.length < 2 ? true : vals.every((v) => Math.abs(v - vals[0]) < 0.5);
+    checks.push(`- ${same ? "✓" : "⚠"} **${name}** — Strike Map ${a ?? "—"} · Market Map ${b ?? "—"} · TCC ${c ?? "—"}`);
+  };
+  cmp("Primary Support", sm.primarySupport, mm?.primarySupport, tcc?.primarySupport);
+  cmp("Primary Resistance", sm.primaryResistance, mm?.primaryResistance, tcc?.primaryResistance);
+  cmp("Magnet", sm.magnet, mm?.magnet, tcc?.activeMagnet);
+  cmp("Gamma Wall", sm.gammaWall, mm?.gammaWall, tcc?.gammaWall?.strike ?? tcc?.gammaWall);
+
+  return `**Engine**: v${sm.version} — combined weighted strike scoring (SPY OI · SPX · Gamma · Magnet · ES futures · Wall Agreement · Historical hit-rate).
+
+**Source weights**: ${Object.entries(sm.weightsUsed ?? {})
+    .map(([k, v]) => `${k} ${((v as number) * 100).toFixed(0)}%`)
+    .join(" · ")}
+
+**Top 10 Strikes**
+
+${tableHeader}${tableBody || "| _(no bins)_ |"}
+
+**Missing Label Audit** — ${missingCount === 0 ? "✓ all expected labels rendered" : `⚠ ${missingCount} missing`}
+
+${audit || "- _(no labels resolved)_"}
+
+**Cross-panel Consistency**
+
+${checks.join("\n")}
+
+**Directional Pull**: ${sm.pull?.direction ?? "—"}${sm.pull?.target != null ? ` toward ${sm.pull.target}` : ""} · Strength ${sm.pull?.strength?.toFixed?.(1) ?? "—"}/10`;
+})()}
+
+---
+
+
+
 
 ## v3.4.0 — Market Map Consistency Check
 
