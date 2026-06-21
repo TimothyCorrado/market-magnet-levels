@@ -770,6 +770,17 @@ ${consistencySection}
 
 ${tccSection}
 
+---
+
+## Hidden Backend Details (not visible to user in Simple Mode)
+
+> The user-facing UI (Simple Mode) shows only the Trade Command Center, Market
+> Summary, Why-This-Plan, Data-Quality Warning, snapshot health, and the AI
+> Review button. **Everything below this line is hidden by default** and
+> available only via Advanced Mode in the app — but it is still computed in the
+> backend and included here verbatim so AI reviewers can audit every layer of
+> the calculation stack.
+
 ## 1. App Summary
 
 - **App Name**: Market Walls
