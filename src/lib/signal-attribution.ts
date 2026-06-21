@@ -177,15 +177,20 @@ export function computeSignalAttribution(i: AttributionInputs): SignalAttributio
     }
   }
 
-  // ── Historical Analytics ─────────────────────────────────────────────────
-  if (i.history && (i.history.quality === "Moderate" || i.history.quality === "High")) {
+  // ── Historical Analytics (Match Engine v2) ───────────────────────────────
+  // Credit historical signal when matches >= 10 — the cascade now ensures we
+  // almost always have a meaningful sample, even if it had to widen to
+  // Bias/Regime tiers.
+  if (i.history && i.history.matches >= 10) {
     const adj = i.history.confidenceAdjustment;
+    const tierLabel = i.history.matchTier;
+    const detail = `${i.history.matches} matches (${tierLabel}) · ${i.history.verdict} (win rate ${i.history.winRate ?? "—"}%, avg move ${i.history.avgMovePct != null ? i.history.avgMovePct.toFixed(2) + "%" : "—"}).`;
     if (adj !== 0) {
       confContribs.push({
         label: "Historical Analytics",
         points: adj,
         kind: adj >= 0 ? "positive" : "negative",
-        detail: `${i.history.matches} matches · ${i.history.verdict} (win rate ${i.history.winRate ?? "—"}%).`,
+        detail,
       });
       const tqAdj = Math.round(adj * 0.5);
       if (tqAdj !== 0) {
@@ -193,7 +198,7 @@ export function computeSignalAttribution(i: AttributionInputs): SignalAttributio
           label: "Historical Verdict",
           points: tqAdj,
           kind: tqAdj >= 0 ? "positive" : "negative",
-          detail: `Historical sample is ${i.history.quality.toLowerCase()}.`,
+          detail: `Historical sample (${tierLabel}, ${i.history.matches}) ${adj > 0 ? "supports" : "warns against"} this setup.`,
         });
       }
     } else {
@@ -201,7 +206,7 @@ export function computeSignalAttribution(i: AttributionInputs): SignalAttributio
         label: "Historical Analytics",
         points: 0,
         kind: "neutral",
-        detail: `${i.history.matches} matches · ${i.history.verdict} — no net adjustment.`,
+        detail,
       });
     }
   } else {
@@ -210,7 +215,7 @@ export function computeSignalAttribution(i: AttributionInputs): SignalAttributio
       points: -3,
       kind: "negative",
       detail: i.history
-        ? `Only ${i.history.matches} historical match${i.history.matches === 1 ? "" : "es"} — sample insufficient to credit historical performance.`
+        ? `Only ${i.history.matches} historical match${i.history.matches === 1 ? "" : "es"} (need ≥10) — sample insufficient to credit historical performance.`
         : "Historical analytics not loaded — sample insufficient.",
     });
   }
@@ -218,12 +223,13 @@ export function computeSignalAttribution(i: AttributionInputs): SignalAttributio
   // ── Reliability Penalties ────────────────────────────────────────────────
   const penalties: AttributionItem[] = [];
 
-  if (i.history && i.history.matches < 20) {
+  // Only penalise truly tiny samples now that the cascade fills mid-range gaps.
+  if (i.history && i.history.matches < 5) {
     const p: AttributionItem = {
-      label: "Small Historical Sample",
+      label: "Tiny Historical Sample",
       points: -5,
       kind: "penalty",
-      detail: `Historical matches < 20 (${i.history.matches}) — outcomes statistically unreliable.`,
+      detail: `Historical matches < 5 (${i.history.matches}) — no statistically usable history even after widening to ${i.history.matchTier}.`,
     };
     penalties.push(p);
     confContribs.push(p);
@@ -326,10 +332,10 @@ export function computeSignalAttribution(i: AttributionInputs): SignalAttributio
   // ── Trust Score ──────────────────────────────────────────────────────────
   let trust = 100;
   let trustDetails: string[] = [];
-  if (i.history == null || i.history.matches < 20) {
+  if (i.history == null || i.history.matches < 10) {
     trust -= 25;
     trustDetails.push("limited historical data");
-  } else if (i.history.matches < 50) {
+  } else if (i.history.matches < 30) {
     trust -= 10;
     trustDetails.push("moderate historical sample");
   }

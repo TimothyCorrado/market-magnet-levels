@@ -41,6 +41,10 @@ import {
   fetchBackfillStatus,
   type BackfillStatus,
 } from "@/lib/historical-backfill.functions";
+import {
+  fetchHistoricalEngineStatus,
+  type HistoricalEngineStatus,
+} from "@/lib/historical-setup.functions";
 
 export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
@@ -88,6 +92,7 @@ function AIReviewPage() {
   const runSyncRoadmap = useServerFn(syncRoadmap);
   const getBackfillStatus = useServerFn(fetchBackfillStatus);
   const runBackfill = useServerFn(runHistoricalBackfill);
+  const getEngineStatus = useServerFn(fetchHistoricalEngineStatus);
 
   // Self-healing: silently backfill missing change-log entries and sync the
   // roadmap on every mount so the user never needs to click "Rescan" or
@@ -106,7 +111,7 @@ function AIReviewPage() {
       if (sync.moved.length) {
         toast.message(`Roadmap synced: ${sync.moved.length} feature${sync.moved.length === 1 ? "" : "s"} moved to Implemented`);
       }
-      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, backfill] = await Promise.all([
+      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, backfill, engineStatus] = await Promise.all([
         getHealth({ data: { ticker: "SPY" } }).catch(() => null),
         getHealth({ data: { ticker: "^SPX" } }).catch(() => null),
         getAudit({ data: { ticker: "SPY", days: 10 } }).catch(() => null),
@@ -117,6 +122,7 @@ function AIReviewPage() {
         getLog().catch(() => [] as ChangeLogEntry[]),
         getSession().catch(() => ({ sessionId: 1, lastReviewAt: null } as ReviewSessionInfo)),
         getBackfillStatus({ data: { ticker: "SPY" } }).catch(() => null),
+        getEngineStatus({ data: { ticker: "SPY" } }).catch(() => null),
       ]);
       const generatedAt = new Date().toISOString();
       const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
@@ -126,7 +132,7 @@ function AIReviewPage() {
       });
       const out = buildReport({
         spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
-        roadmapSync: sync, systemHealth, autoMaint, backfill,
+        roadmapSync: sync, systemHealth, autoMaint, backfill, engineStatus,
       });
 
       setReport(out);
@@ -577,6 +583,7 @@ function buildReport(d: {
   systemHealth: SystemHealth;
   autoMaint: { ranAt: string; inserted: number; insertedFeatures: string[]; moved: { from: string; feature: string }[]; ok: boolean } | null;
   backfill: BackfillStatus | null;
+  engineStatus: HistoricalEngineStatus | null;
 }): string {
 
   const generatedCT = fmtCT(d.generatedAt, true);
@@ -720,6 +727,9 @@ ${tcc.futuresConfirmation && tcc.futuresConfirmation.available ? `- **Symbol**: 
 ### Historical Setup Analytics
 - **Setup Fingerprint**: \`${tcc.fingerprint ?? "—"}\`
 ${tcc.history ? `- **Historical Matches**: ${tcc.history.matches}
+- **Match Tier**: ${tcc.history.matchTier} (used \`${tcc.history.usedFingerprint}\`)
+- **Tier Reason**: ${tcc.history.tierReason}
+- **Tier Counts**: Exact ${tcc.history.tierCounts.exact} · Near ${tcc.history.tierCounts.near} · Broad ${tcc.history.tierCounts.broad} · Bias ${tcc.history.tierCounts.bias} · Regime ${tcc.history.tierCounts.regime} · Any ${tcc.history.tierCounts.any}
 - **Sample Quality**: ${tcc.history.quality}
 - **Win Rate**: ${tcc.history.winRate ?? "—"}%
 - **Loss Rate**: ${tcc.history.lossRate ?? "—"}%
@@ -881,6 +891,28 @@ ${d.backfill ? `- **Trading Days Processed**: ${d.backfill.tradingDaysProcessed}
 ${d.backfill.totalOutcomes < 30 ? "- **Action**: Click _Run Historical Backfill_ on /ai-review to seed 30–180 days immediately." : ""}` : "- _(backfill status unavailable)_"}
 
 ---
+
+## Historical Match Engine (Match Engine v2)
+
+${d.engineStatus ? `- **Ticker**: ${d.engineStatus.ticker}
+- **Total Outcomes**: ${d.engineStatus.totalOutcomes}
+- **Unique Fingerprints**: ${d.engineStatus.uniqueFingerprints}
+
+**Most Common Fingerprints**:
+${d.engineStatus.topFingerprints.length ? d.engineStatus.topFingerprints.map((f) => `- \`${f.fingerprint}\` — ${f.count} matches · win rate ${f.winRate ?? "—"}%`).join("\n") : "- _(none)_"}
+
+**Top Performing Regimes** (by win rate, sample > 0):
+${d.engineStatus.topRegimes.length ? d.engineStatus.topRegimes.map((r) => `- ${r.regime}: ${r.winRate ?? "—"}% win rate · ${r.matches} samples · avg move ${r.avgMovePct ?? "—"}% · target-hit ${r.targetHitRate ?? "—"}%`).join("\n") : "- _(none)_"}
+
+**All Regime Statistics**:
+${d.engineStatus.regimeStats.length ? d.engineStatus.regimeStats.map((r) => `- **${r.regime}**: ${r.matches} matches · win rate ${r.winRate ?? "—"}% · avg move ${r.avgMovePct ?? "—"}% · target-hit ${r.targetHitRate ?? "—"}%`).join("\n") : "- _(none)_"}
+
+**Current TCC Match Tier**: ${(d as any).engineStatus && (typeof window !== "undefined" && (window as any).__marketWallsTCC?.history) ? `${(window as any).__marketWallsTCC.history.matchTier} (${(window as any).__marketWallsTCC.history.matches} rows)` : "—"}
+` : "- _(historical engine status unavailable)_"}
+
+---
+
+
 
 
 

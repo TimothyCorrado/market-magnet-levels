@@ -2,31 +2,45 @@ import { createServerFn } from "@tanstack/react-start";
 
 /**
  * Historical Setup Analytics — match the current setup fingerprint against
- * previously recorded outcomes and return aggregate behaviour.
+ * previously recorded outcomes using a multi-level cascade and return
+ * aggregate behaviour.
  *
- * A "fingerprint" is the deterministic label produced by
- * `buildSetupFingerprint` on the client (see src/lib/setup-fingerprint.ts).
+ * Cascade (Historical Match Engine v2):
+ *   L1 Exact            — same full fingerprint
+ *   L2 Grade+Bias+Regime — first 3 segments equal
+ *   L3 Bias+Regime       — segments 2 & 3 equal
+ *   L4 Bias only         — segment 2 equal
+ *   L5 Regime only       — segment 3 equal
+ *   L6 Any setup         — all rows for ticker (fallback floor)
  *
- * The returned shape is rendered by the Trade Command Center and the
- * AI Review Package.
+ * The engine always evaluates every level and returns per-level counts so the
+ * UI / AI Review can audit *why* a particular sample was used.
  */
 
 export type SampleQuality = "Insufficient" | "Low" | "Moderate" | "High";
+export type MatchTier =
+  | "Exact"
+  | "Near"        // Grade+Bias+Regime
+  | "Broad"       // Bias+Regime
+  | "Bias"
+  | "Regime"
+  | "Any"
+  | "None";
 
 export type HistoricalSetupMatches = {
-  fingerprint: string;
+  fingerprint: string;            // original fingerprint requested
+  usedFingerprint: string;        // descriptor of the tier actually used
   ticker: string;
   matches: number;
   wins: number;
   losses: number;
-  winRate: number | null;          // 0..100
-  lossRate: number | null;         // 0..100
+  winRate: number | null;
+  lossRate: number | null;
   avgMovePct: number | null;
   avgFavorablePct: number | null;
   avgAdversePct: number | null;
   bestPct: number | null;
   worstPct: number | null;
-  // Target analytics (null if no rows have the field populated)
   targets: {
     gammaWall: { hitRate: number | null; avgMinutes: number | null };
     magnet: { hitRate: number | null; avgMinutes: number | null };
@@ -36,11 +50,26 @@ export type HistoricalSetupMatches = {
   avgMinutesToFirstTarget: number | null;
   quality: SampleQuality;
   verdict: "Favorable" | "Unfavorable" | "Mixed" | "Unknown";
-  confidenceAdjustment: number; // -15..+15 applied on top of base confidence
+  confidenceAdjustment: number; // -15..+15
+
+  /** Tier actually used for the returned aggregates. */
+  matchTier: MatchTier;
+  /** Counts found at every tier (always populated, even if not chosen). */
+  tierCounts: {
+    exact: number;
+    near: number;          // Grade+Bias+Regime
+    broad: number;         // Bias+Regime
+    bias: number;
+    regime: number;
+    any: number;
+  };
+  /** Human-readable reason explaining tier selection. */
+  tierReason: string;
 };
 
 const EMPTY = (fingerprint: string, ticker: string): HistoricalSetupMatches => ({
   fingerprint,
+  usedFingerprint: fingerprint,
   ticker,
   matches: 0,
   wins: 0,
@@ -62,6 +91,9 @@ const EMPTY = (fingerprint: string, ticker: string): HistoricalSetupMatches => (
   quality: "Insufficient",
   verdict: "Unknown",
   confidenceAdjustment: 0,
+  matchTier: "None",
+  tierCounts: { exact: 0, near: 0, broad: 0, bias: 0, regime: 0, any: 0 },
+  tierReason: "No outcomes in database for this ticker yet.",
 });
 
 function classifyQuality(n: number): SampleQuality {
@@ -82,102 +114,107 @@ function rate(hits: number, n: number): number | null {
   return Math.round((hits / n) * 100);
 }
 
+const COLS =
+  "setup_fingerprint, bias, call_success, put_success, move_pct, favorable_excursion_pct, adverse_excursion_pct, target_hit_gamma_wall, target_hit_magnet, target_hit_call_wall, target_hit_put_wall, minutes_to_gamma_wall, minutes_to_magnet, minutes_to_call_wall, minutes_to_put_wall";
+
+/** Minimum rows considered statistically usable at any non-Exact tier. */
+const MIN_USABLE = 10;
+
 export const fetchHistoricalMatches = createServerFn({ method: "POST" })
   .inputValidator(
     (d: {
       fingerprint: string;
       ticker: string;
-      /** When fingerprint has fewer than this many matches, fall back to a
-       *  coarser prefix match (Grade_Bias_Regime) so we still return *something*
-       *  useful in early data conditions. */
+      /** Deprecated — kept for backwards-compat; cascade always runs. */
       fallbackMinMatches?: number;
     }) => ({
       fingerprint: d.fingerprint.trim(),
       ticker: d.ticker.toUpperCase(),
-      fallbackMinMatches: d.fallbackMinMatches ?? 5,
     }),
   )
   .handler(async ({ data }): Promise<HistoricalSetupMatches> => {
     if (!data.fingerprint) return EMPTY("", data.ticker);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    async function queryByFingerprint(fp: string) {
-      const { data: rows } = await supabaseAdmin
-        .from("setup_outcomes" as any)
-        .select(
-          "setup_fingerprint, bias, call_success, put_success, move_pct, favorable_excursion_pct, adverse_excursion_pct, target_hit_gamma_wall, target_hit_magnet, target_hit_call_wall, target_hit_put_wall, minutes_to_gamma_wall, minutes_to_magnet, minutes_to_call_wall, minutes_to_put_wall",
-        )
-        .eq("ticker", data.ticker)
-        .eq("setup_fingerprint", fp)
-        .limit(1000);
-      return (rows ?? []) as any[];
-    }
+    // Load ALL outcomes for this ticker once and tier in memory. The table is
+    // small (typically <1000 rows per ticker) so this is faster, cheaper, and
+    // far simpler than running 6 SQL queries.
+    const { data: allRows } = await supabaseAdmin
+      .from("setup_outcomes" as any)
+      .select(COLS)
+      .eq("ticker", data.ticker)
+      .limit(5000);
 
-    let rows = await queryByFingerprint(data.fingerprint);
-    let usedFingerprint = data.fingerprint;
-    let isFallback = false;
+    const rows = (allRows ?? []) as any[];
+    if (!rows.length) return EMPTY(data.fingerprint, data.ticker);
 
-    const COLS =
-      "setup_fingerprint, bias, call_success, put_success, move_pct, favorable_excursion_pct, adverse_excursion_pct, target_hit_gamma_wall, target_hit_magnet, target_hit_call_wall, target_hit_put_wall, minutes_to_gamma_wall, minutes_to_magnet, minutes_to_call_wall, minutes_to_put_wall";
     const parts = data.fingerprint.split("_");
+    const [grade, bias, regime /*, position, spx*/] = parts;
 
-    // Near match: Grade_Bias_Regime prefix (any position / spx).
-    if (rows.length < data.fallbackMinMatches && parts.length >= 3) {
-      const coarse = parts.slice(0, 3).join("_");
-      if (coarse && coarse !== data.fingerprint) {
-        const { data: prefixRows } = await supabaseAdmin
-          .from("setup_outcomes" as any)
-          .select(COLS)
-          .eq("ticker", data.ticker)
-          .like("setup_fingerprint", `${coarse}_%`)
-          .limit(1000);
-        const fallback = (prefixRows ?? []) as any[];
-        if (fallback.length > rows.length) {
-          rows = fallback;
-          usedFingerprint = `${coarse}_* (near)`;
-          isFallback = true;
-        }
-      }
-    }
+    // ── Bucket per tier ────────────────────────────────────────────────────
+    const exact: any[] = [];
+    const near: any[] = []; // grade+bias+regime
+    const broad: any[] = []; // bias+regime
+    const biasOnly: any[] = [];
+    const regimeOnly: any[] = [];
 
-    // Broad match: Bias + Regime only — much larger sample.
-    if (rows.length < data.fallbackMinMatches && parts.length >= 3) {
-      const bias = parts[1];
-      const regime = parts[2];
-      const { data: br } = await supabaseAdmin
-        .from("setup_outcomes" as any)
-        .select(COLS)
-        .eq("ticker", data.ticker)
-        .eq("bias", bias)
-        .like("setup_fingerprint", `%_${regime}_%`)
-        .limit(1000);
-      const broad = (br ?? []) as any[];
-      if (broad.length > rows.length) {
-        rows = broad;
-        usedFingerprint = `*_${bias}_${regime}_* (broad)`;
-        isFallback = true;
-      }
-    }
-
-    if (!rows.length) {
-      const empty = EMPTY(data.fingerprint, data.ticker);
-      return empty;
-    }
-
-    // For win/loss we use the side aligned with the fingerprint's bias when known.
-    const biasPart = data.fingerprint.split("_")[1];
-    const useCall = biasPart === "Bullish";
-    const usePut = biasPart === "Bearish";
-
-    let wins = 0;
-    let losses = 0;
-    let counted = 0;
     for (const r of rows) {
+      const fp = String(r.setup_fingerprint ?? "");
+      if (!fp) continue;
+      const fpParts = fp.split("_");
+      const [g, b, rg] = fpParts;
+
+      if (fp === data.fingerprint) exact.push(r);
+      if (g === grade && b === bias && rg === regime) near.push(r);
+      if (b === bias && rg === regime) broad.push(r);
+      if (b === bias) biasOnly.push(r);
+      if (rg === regime) regimeOnly.push(r);
+    }
+
+    const tierCounts = {
+      exact: exact.length,
+      near: near.length,
+      broad: broad.length,
+      bias: biasOnly.length,
+      regime: regimeOnly.length,
+      any: rows.length,
+    };
+
+    // ── Tier selection ────────────────────────────────────────────────────
+    // Pick the narrowest tier that has enough rows; never report 0 unless the
+    // ticker truly has no data (handled above).
+    type Pick = { rows: any[]; tier: MatchTier; label: string; reason: string };
+    const candidates: Pick[] = [
+      { rows: exact,      tier: "Exact",  label: data.fingerprint,                    reason: "Exact fingerprint match." },
+      { rows: near,       tier: "Near",   label: `${grade}_${bias}_${regime}_*`,      reason: `Same Grade + Bias + Regime (${grade}/${bias}/${regime}).` },
+      { rows: broad,      tier: "Broad",  label: `*_${bias}_${regime}_*`,             reason: `Same Bias + Regime (${bias}/${regime}) — fingerprint widened to recover sample.` },
+      { rows: biasOnly,   tier: "Bias",   label: `*_${bias}_*`,                       reason: `Same Bias (${bias}) — regime "${regime}" not observed historically.` },
+      { rows: regimeOnly, tier: "Regime", label: `*_*_${regime}_*`,                   reason: `Same Regime (${regime}) — bias-aligned sample too small.` },
+      { rows: rows,       tier: "Any",    label: `${data.ticker} — all setups`,        reason: "Final fallback — using all historical setups for this ticker." },
+    ];
+
+    let chosen: Pick | null = null;
+    for (const c of candidates) {
+      if (c.rows.length >= MIN_USABLE) { chosen = c; break; }
+    }
+    if (!chosen) {
+      // No tier meets MIN_USABLE — pick the largest non-empty.
+      chosen = [...candidates].filter((c) => c.rows.length > 0).sort((a, b) => b.rows.length - a.rows.length)[0] ?? null;
+    }
+    if (!chosen) return EMPTY(data.fingerprint, data.ticker);
+
+    const usedRows = chosen.rows;
+
+    // ── Aggregate over chosen sample ──────────────────────────────────────
+    const useCall = bias === "Bullish";
+    const usePut = bias === "Bearish";
+
+    let wins = 0, losses = 0, counted = 0;
+    for (const r of usedRows) {
       let success: boolean | null = null;
       if (useCall) success = r.call_success;
       else if (usePut) success = r.put_success;
       else {
-        // Neutral: count as a win if either side succeeded
         success =
           r.call_success === true || r.put_success === true
             ? true
@@ -187,20 +224,19 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
       }
       if (success === null) continue;
       counted += 1;
-      if (success) wins += 1;
-      else losses += 1;
+      if (success) wins += 1; else losses += 1;
     }
 
-    const moves = rows.map((r) => Number(r.move_pct)).filter((v) => isFinite(v));
-    const favs = rows.map((r) => Number(r.favorable_excursion_pct)).filter((v) => isFinite(v));
-    const advs = rows.map((r) => Number(r.adverse_excursion_pct)).filter((v) => isFinite(v));
+    const moves = usedRows.map((r) => Number(r.move_pct)).filter((v) => isFinite(v));
+    const favs = usedRows.map((r) => Number(r.favorable_excursion_pct)).filter((v) => isFinite(v));
+    const advs = usedRows.map((r) => Number(r.adverse_excursion_pct)).filter((v) => isFinite(v));
     const bestPct = moves.length ? Math.max(...moves) : null;
     const worstPct = moves.length ? Math.min(...moves) : null;
 
     function targetStats(hitKey: string, minKey: string) {
-      const hits = rows.filter((r) => r[hitKey] === true).length;
-      const total = rows.filter((r) => r[hitKey] === true || r[hitKey] === false).length;
-      const minutes = avg(rows.filter((r) => r[hitKey] === true).map((r) => Number(r[minKey])));
+      const hits = usedRows.filter((r) => r[hitKey] === true).length;
+      const total = usedRows.filter((r) => r[hitKey] === true || r[hitKey] === false).length;
+      const minutes = avg(usedRows.filter((r) => r[hitKey] === true).map((r) => Number(r[minKey])));
       return {
         hitRate: rate(hits, total),
         avgMinutes: minutes != null ? Math.round(minutes) : null,
@@ -214,17 +250,10 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
       putWall: targetStats("target_hit_put_wall", "minutes_to_put_wall"),
     };
 
-    // First-target time = the smallest of the 4 minutes-to-target per row, then averaged.
-    const firstTargetMinutes = rows
+    const firstTargetMinutes = usedRows
       .map((r) => {
-        const xs = [
-          r.minutes_to_gamma_wall,
-          r.minutes_to_magnet,
-          r.minutes_to_call_wall,
-          r.minutes_to_put_wall,
-        ]
-          .map(Number)
-          .filter((v) => isFinite(v) && v >= 0);
+        const xs = [r.minutes_to_gamma_wall, r.minutes_to_magnet, r.minutes_to_call_wall, r.minutes_to_put_wall]
+          .map(Number).filter((v) => isFinite(v) && v >= 0);
         return xs.length ? Math.min(...xs) : null;
       })
       .filter((v): v is number => v != null);
@@ -234,10 +263,9 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
 
     const winRate = rate(wins, counted);
     const lossRate = rate(losses, counted);
-    const matches = rows.length;
+    const matches = usedRows.length;
     const quality = classifyQuality(counted || matches);
 
-    // Verdict — only meaningful when sample size is adequate.
     let verdict: HistoricalSetupMatches["verdict"] = "Unknown";
     if (quality !== "Insufficient" && winRate != null) {
       if (winRate >= 60) verdict = "Favorable";
@@ -245,17 +273,25 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
       else verdict = "Mixed";
     }
 
-    // Confidence adjustment — only applied with sufficient sample.
+    // Confidence adjustment — applied with at least Low sample, dampened by tier.
+    // Narrower tier → more trust. Broader tier → diluted credit.
     let confidenceAdjustment = 0;
-    if (quality === "Moderate" || quality === "High") {
-      const base = winRate ?? 50;
-      // Map 30% → -15, 50% → 0, 75%+ → +15 (clamped).
+    if (quality !== "Insufficient" && winRate != null) {
+      const base = winRate;
       const delta = Math.max(-15, Math.min(15, Math.round((base - 50) * 0.6)));
-      confidenceAdjustment = quality === "High" ? delta : Math.round(delta * 0.5);
+      const tierWeight =
+        chosen.tier === "Exact" ? 1 :
+        chosen.tier === "Near"  ? 0.85 :
+        chosen.tier === "Broad" ? 0.7 :
+        chosen.tier === "Bias"  ? 0.5 :
+        chosen.tier === "Regime"? 0.4 : 0.25;
+      const qualityWeight = quality === "High" ? 1 : quality === "Moderate" ? 0.75 : 0.5;
+      confidenceAdjustment = Math.round(delta * tierWeight * qualityWeight);
     }
 
     return {
-      fingerprint: isFallback ? usedFingerprint : data.fingerprint,
+      fingerprint: data.fingerprint,
+      usedFingerprint: chosen.label,
       ticker: data.ticker,
       matches,
       wins,
@@ -272,5 +308,107 @@ export const fetchHistoricalMatches = createServerFn({ method: "POST" })
       quality,
       verdict,
       confidenceAdjustment,
+      matchTier: chosen.tier,
+      tierCounts,
+      tierReason: chosen.reason,
+    };
+  });
+
+// ────────────────────────────────────────────────────────────────────────────
+// Regime Statistics — aggregate outcomes by regime (segment 3 of fingerprint).
+// Used by the AI Review Package and Historical Match Engine status section.
+// ────────────────────────────────────────────────────────────────────────────
+
+export type RegimeStat = {
+  regime: string;
+  matches: number;
+  winRate: number | null;
+  avgMovePct: number | null;
+  targetHitRate: number | null; // any target hit
+};
+
+export type HistoricalEngineStatus = {
+  ticker: string;
+  totalOutcomes: number;
+  uniqueFingerprints: number;
+  topFingerprints: { fingerprint: string; count: number; winRate: number | null }[];
+  topRegimes: RegimeStat[];
+  regimeStats: RegimeStat[];
+};
+
+export const fetchHistoricalEngineStatus = createServerFn({ method: "POST" })
+  .inputValidator((d: { ticker?: string }) => ({ ticker: (d.ticker ?? "SPY").toUpperCase() }))
+  .handler(async ({ data }): Promise<HistoricalEngineStatus> => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: rows } = await supabaseAdmin
+      .from("setup_outcomes" as any)
+      .select(
+        "setup_fingerprint, call_success, put_success, move_pct, target_hit_gamma_wall, target_hit_magnet, target_hit_call_wall, target_hit_put_wall",
+      )
+      .eq("ticker", data.ticker)
+      .limit(5000);
+
+    const list = (rows ?? []) as any[];
+    if (!list.length) {
+      return { ticker: data.ticker, totalOutcomes: 0, uniqueFingerprints: 0, topFingerprints: [], topRegimes: [], regimeStats: [] };
+    }
+
+    // Group by fingerprint
+    const fpGroups = new Map<string, any[]>();
+    const regimeGroups = new Map<string, any[]>();
+    for (const r of list) {
+      const fp = String(r.setup_fingerprint ?? "");
+      if (!fp) continue;
+      (fpGroups.get(fp) ?? fpGroups.set(fp, []).get(fp)!).push(r);
+      const parts = fp.split("_");
+      const regime = parts[2] ?? "Unknown";
+      (regimeGroups.get(regime) ?? regimeGroups.set(regime, []).get(regime)!).push(r);
+    }
+
+    function statsFor(group: any[]) {
+      let wins = 0, counted = 0;
+      let hits = 0, hitTotal = 0;
+      const moves: number[] = [];
+      for (const r of group) {
+        // either-side success
+        const s = r.call_success === true || r.put_success === true
+          ? true
+          : r.call_success === false && r.put_success === false ? false : null;
+        if (s !== null) { counted += 1; if (s) wins += 1; }
+        const m = Number(r.move_pct);
+        if (isFinite(m)) moves.push(m);
+        for (const k of ["target_hit_gamma_wall","target_hit_magnet","target_hit_call_wall","target_hit_put_wall"]) {
+          if (r[k] === true || r[k] === false) { hitTotal += 1; if (r[k] === true) hits += 1; }
+        }
+      }
+      return {
+        winRate: counted ? Math.round((wins / counted) * 100) : null,
+        avgMovePct: moves.length ? +(moves.reduce((a, b) => a + b, 0) / moves.length).toFixed(2) : null,
+        targetHitRate: hitTotal ? Math.round((hits / hitTotal) * 100) : null,
+      };
+    }
+
+    const topFingerprints = [...fpGroups.entries()]
+      .map(([fingerprint, group]) => ({ fingerprint, count: group.length, ...statsFor(group) }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10)
+      .map((x) => ({ fingerprint: x.fingerprint, count: x.count, winRate: x.winRate }));
+
+    const regimeStats: RegimeStat[] = [...regimeGroups.entries()]
+      .map(([regime, group]) => ({ regime, matches: group.length, ...statsFor(group) }))
+      .sort((a, b) => b.matches - a.matches);
+
+    const topRegimes = [...regimeStats]
+      .filter((r) => r.winRate != null)
+      .sort((a, b) => (b.winRate ?? 0) - (a.winRate ?? 0))
+      .slice(0, 5);
+
+    return {
+      ticker: data.ticker,
+      totalOutcomes: list.length,
+      uniqueFingerprints: fpGroups.size,
+      topFingerprints,
+      topRegimes,
+      regimeStats,
     };
   });
