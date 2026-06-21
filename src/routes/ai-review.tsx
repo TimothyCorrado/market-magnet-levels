@@ -806,7 +806,7 @@ ${tcc.history ? `- **Historical Matches**: ${tcc.history.matches}
 - **Avg Time to First Target**: ${tcc.history.avgMinutesToFirstTarget ?? "—"} min
 - **Historical Verdict**: ${tcc.history.verdict}
 - **Confidence Adjustment Applied**: ${tcc.history.confidenceAdjustment >= 0 ? "+" : ""}${tcc.history.confidenceAdjustment}
-- **Target Hit Rates**: Gamma ${tcc.history.targets.gammaWall.hitRate ?? "—"}% (avg ${tcc.history.targets.gammaWall.avgMinutes ?? "—"} min) · Magnet ${tcc.history.targets.magnet.hitRate ?? "—"}% (${tcc.history.targets.magnet.avgMinutes ?? "—"} min) · Call Wall ${tcc.history.targets.callWall.hitRate ?? "—"}% (${tcc.history.targets.callWall.avgMinutes ?? "—"} min) · Put Wall ${tcc.history.targets.putWall.hitRate ?? "—"}% (${tcc.history.targets.putWall.avgMinutes ?? "—"} min)` : "- _(no historical matches yet)_"}
+- **Target Hit Rates**: Gamma ${tcc.history.targets.gammaWall.hitRate ?? "—"}% (avg ${tcc.history.targets.gammaWall.avgMinutes ?? "—"} min) · Magnet ${tcc.history.targets.magnet.hitRatePct ?? "—"}% (${tcc.history.targets.magnet.avgMinutes ?? "—"} min) · Call Wall ${tcc.history.targets.callWall.hitRate ?? "—"}% (${tcc.history.targets.callWall.avgMinutes ?? "—"} min) · Put Wall ${tcc.history.targets.putWall.hitRate ?? "—"}% (${tcc.history.targets.putWall.avgMinutes ?? "—"} min)` : "- _(no historical matches yet)_"}
 
 ### Wall Agreement Engine
 ${tcc.wallAgreement ? `- **Agreement Score**: ${tcc.wallAgreement.agreementScore}/10 (${tcc.wallAgreement.agreementLabel})
@@ -1240,7 +1240,7 @@ ${d.outcomeAudit.failingChecks.length ? d.outcomeAudit.failingChecks.map((c) => 
 
 ## v2.8.0 — Smart Take-Profit Engine v2 Inputs
 
-- **Historical Hit Rates**: ${d.learning?.targets?.length ? d.learning.targets.map((t) => `${t.target} ${t.hitRate ?? "—"}%`).join(" · ") : "—"}
+- **Historical Hit Rates**: ${d.learning?.targets?.length ? d.learning.targets.map((t) => `${t.target} ${t.hitRatePct ?? "—"}%`).join(" · ") : "—"}
 - **Historical Overshoots**: ${d.learning?.targets?.length ? d.learning.targets.map((t) => `${t.target} ${t.avgOvershootPct ?? "—"}%`).join(" · ") : "—"}
 - **Regime Used**: ${d.regimeExplanation.selectedRegime} (confidence ${d.regimeExplanation.confidence})
 - **Engine**: \`buildTakeProfitPlan\` consumes target hit-rate, overshoot, regime, next-wall cap, and current contract pick → emits TP1/TP2/TP3 with expected option value + ROI %.
