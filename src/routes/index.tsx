@@ -422,6 +422,9 @@ type TradeCommandCenterResult = {
   spxCall: SpxContractPick | null;
   spxPut: SpxContractPick | null;
   fiftyPct: { verdict: "YES" | "NO" | "MAYBE"; reason: string; pickSide: "call" | "put" | null };
+  /** Historical analytics — undefined until first fetch completes. */
+  fingerprint: string;
+  history: HistoricalSetupMatches | null;
 };
 type TradeSetup = {
   side: "call" | "put";
