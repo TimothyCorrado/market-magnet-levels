@@ -1169,22 +1169,86 @@ ${d.tsAudit.futureSamples.length ? d.tsAudit.futureSamples.map((s) => `- ⚠ ${s
 
 ---
 
+## v2.8.0 — Snapshot Reliability Engine v3
 
+- **Heartbeat**: ${d.reliability.heartbeatOk ? "✓ Alive" : "⚠ Stalled"} (${d.reliability.minutesSinceLastSnapshot ?? "—"} min since last snapshot)
+- **Market Hours Now**: ${d.reliability.inMarketHours ? "Yes (8:30–15:00 CT)" : "No"}
+- **Scheduler Status**: ${d.reliability.schedulerStatus.toUpperCase()} (expected ${d.reliability.schedulerCadenceMin}-min cadence · observed ${d.reliability.observedCadenceMin ?? "—"} min)
+${d.reliability.alert ? `- **ALERT (${d.reliability.alert.severity})**: ${d.reliability.alert.message}` : "- **Alert**: ✓ none"}
+- **5-day Coverage**: ${d.reliability.coverage5d}% · **20-day Coverage**: ${d.reliability.coverage20d}% · trend **${d.reliability.trend.toUpperCase()}**
+- **Expected / Actual / Missed (20d)**: ${d.reliability.expectedSnapshots} / ${d.reliability.actualSnapshots} / ${d.reliability.missedSnapshots}
+- **Forward Target**: ${d.reliability.targetCoveragePct}% · **Meets Target**: ${d.reliability.meetsTarget ? "✓" : "⚠ below target"}
 
+**Failure Reasons** (last 20 trading days):
+${d.reliability.failureReasons.length ? d.reliability.failureReasons.map((r) => `- ${r.reason} × ${r.count}${r.example ? ` (e.g. ${r.example})` : ""}`).join("\n") : "- _(no missed days)_"}
 
-
-
-
-
-
-## Timeline Since Last Review (Review #${d.session.sessionId})
-
-${timelineLines}
-
-### Features Added Since Last Review
-${sinceListLines}
+> Forward-only: no historical snapshot reconstruction attempted. Strategy is to maximise future collection reliability.
 
 ---
+
+## v2.8.0 — Regime Intelligence v2
+
+- **Selected Regime**: **${d.regimeExplanation.selectedRegime}**
+- **Confidence**: **${d.regimeExplanation.confidence}/100** · tier **${d.regimeExplanation.tier}**
+- **Sample Size**: ${d.regimeExplanation.sampleSize}
+- **Historical Win Rate**: ${d.regimeExplanation.winRate ?? "—"}%
+- **Target Hit Rate**: ${d.regimeExplanation.targetHitRate ?? "—"}%
+
+**Why this regime was selected**:
+${d.regimeExplanation.reasons.map((r) => `- ${r}`).join("\n")}
+
+**All Regime Confidence Tiers**:
+${d.regimeConfidence.length ? d.regimeConfidence.map((r) => `- **${r.regime}**: ${r.confidence}/100 · ${r.tier} (n=${r.sampleSize} · win ${r.winRate ?? "—"}% · hit ${r.targetHitRate ?? "—"}%)`).join("\n") : "- _(no regime statistics yet)_"}
+
+---
+
+## v2.8.0 — Post-Target Decision Engine
+
+${d.postTarget ? `- **Recommended Action**: **${d.postTarget.action}**
+- **Confidence**: ${d.postTarget.confidence}/100
+- **Next Entry / Stop / Target**: ${d.postTarget.nextEntry ?? "—"} / ${d.postTarget.nextStop ?? "—"} / ${d.postTarget.nextTarget ?? "—"}
+
+**Rationale**:
+${d.postTarget.rationale.map((r) => `- ${r}`).join("\n")}` : "- _(no live setup with a target — open / before generating to populate)_"}
+
+> Engine NEVER auto-assumes the opposite trade. Stand Aside is the default when no edge exists.
+
+---
+
+## v2.8.0 — Outcome Validation Audit
+
+${d.outcomeAudit ? `- **Sample Size**: ${d.outcomeAudit.sampleSize} of ${d.outcomeAudit.totalOutcomes} outcomes
+- **Audit Pass Rate**: **${d.outcomeAudit.passRate}%** (${d.outcomeAudit.passCount} pass · ${d.outcomeAudit.failCount} fail)
+
+**Flagged Suspicions**:
+${d.outcomeAudit.bySuspicion.length ? d.outcomeAudit.bySuspicion.map((s) => `- ⚠ ${s.rule} × ${s.flaggedCount}${s.example ? ` (e.g. ${s.example})` : ""}`).join("\n") : "- ✓ no suspicious patterns"}
+
+**Failing Checks** (first 20):
+${d.outcomeAudit.failingChecks.length ? d.outcomeAudit.failingChecks.map((c) => `- ${c.date ?? "?"} · ${c.field}: stored=\`${c.stored ?? "—"}\` rederived=\`${c.rederived ?? "—"}\``).join("\n") : "- ✓ all checks passed"}` : "- _(audit unavailable — service error)_"}
+
+> Validates win/loss, target-hit, regime label, and grade against re-derived values from stored OHLC.
+
+---
+
+## v2.8.0 — Position Sizing Assistant Status
+
+- **Implementation**: \`src/lib/position-sizing.ts\` — pure function \`computePositionSizing({ accountSize, riskPerTradePct, maxCapital, currentPremium, expectedPremiumAtTarget })\`
+- **Outputs**: Recommended Contracts · Capital Required · Max Loss · Expected Gain · Expected ROI %
+- **Integration**: Contract Optimizer v2 also fills these inline when account inputs are passed; PSA is the standalone sizer for ad-hoc picks.
+
+---
+
+## v2.8.0 — Smart Take-Profit Engine v2 Inputs
+
+- **Historical Hit Rates**: ${d.learning?.targets?.length ? d.learning.targets.map((t) => `${t.target} ${t.hitRate ?? "—"}%`).join(" · ") : "—"}
+- **Historical Overshoots**: ${d.learning?.targets?.length ? d.learning.targets.map((t) => `${t.target} ${t.avgOvershootPct ?? "—"}%`).join(" · ") : "—"}
+- **Regime Used**: ${d.regimeExplanation.selectedRegime} (confidence ${d.regimeExplanation.confidence})
+- **Engine**: \`buildTakeProfitPlan\` consumes target hit-rate, overshoot, regime, next-wall cap, and current contract pick → emits TP1/TP2/TP3 with expected option value + ROI %.
+
+---
+
+
+
 
 ${consistencySection}
 
