@@ -965,7 +965,160 @@ function TradeCommandCenter({
           </div>
         </div>
       </div>
+
+      {/* SECTION E — HISTORICAL SETUP PERFORMANCE */}
+      <HistoricalSetupPanel
+        fingerprint={tcc.fingerprint}
+        history={tcc.history}
+        loading={historyQ.isFetching}
+      />
     </section>
+  );
+}
+
+function qualityBadge(q: HistoricalSetupMatches["quality"]) {
+  switch (q) {
+    case "High": return { label: "High Confidence", tone: "border-bull/40 bg-bull/15 text-bull" };
+    case "Moderate": return { label: "Moderate Confidence", tone: "border-magnet/40 bg-magnet/15 text-magnet" };
+    case "Low": return { label: "Low Sample Size", tone: "border-yellow-500/40 bg-yellow-500/15 text-yellow-300" };
+    default: return { label: "Insufficient Data", tone: "border-border bg-muted text-muted-foreground" };
+  }
+}
+function verdictBadge(v: HistoricalSetupMatches["verdict"]) {
+  switch (v) {
+    case "Favorable": return "border-bull/40 bg-bull/15 text-bull";
+    case "Unfavorable": return "border-bear/40 bg-bear/15 text-bear";
+    case "Mixed": return "border-magnet/40 bg-magnet/15 text-magnet";
+    default: return "border-border bg-muted text-muted-foreground";
+  }
+}
+
+function HistoricalSetupPanel({
+  fingerprint,
+  history,
+  loading,
+}: {
+  fingerprint: string;
+  history: HistoricalSetupMatches | null;
+  loading: boolean;
+}) {
+  const q = history ? qualityBadge(history.quality) : qualityBadge("Insufficient");
+  const fmtPct = (v: number | null | undefined, signed = false) =>
+    typeof v === "number" && isFinite(v)
+      ? `${signed && v >= 0 ? "+" : ""}${v.toFixed(2)}%`
+      : "—";
+  const fmtMin = (v: number | null | undefined) =>
+    typeof v === "number" && isFinite(v) ? `${v} min` : "—";
+  const fmtRate = (v: number | null | undefined) =>
+    typeof v === "number" && isFinite(v) ? `${v}%` : "—";
+
+  return (
+    <div className="mt-4 rounded-lg border border-border bg-background/40 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            E · Historical Setup Performance
+          </div>
+          <div className="text-sm font-semibold">{describeFingerprint(fingerprint)}</div>
+          <div className="font-mono text-[10px] text-muted-foreground">{fingerprint}</div>
+        </div>
+        <div className="flex flex-wrap gap-1.5 text-[11px]">
+          <span className={`rounded border px-2 py-0.5 ${q.tone}`}>{q.label}</span>
+          {history && (
+            <span className={`rounded border px-2 py-0.5 ${verdictBadge(history.verdict)}`}>
+              {history.verdict}
+            </span>
+          )}
+          {history && history.confidenceAdjustment !== 0 && (
+            <span className="rounded border border-border bg-muted px-2 py-0.5">
+              Conf {history.confidenceAdjustment > 0 ? "+" : ""}{history.confidenceAdjustment}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {loading && !history ? (
+        <div className="text-xs text-muted-foreground">Matching historical setups…</div>
+      ) : !history || history.matches === 0 ? (
+        <div className="rounded border border-dashed border-border bg-muted/20 p-2 text-xs text-muted-foreground">
+          No historical outcomes match this fingerprint yet. New outcomes are auto-saved after each
+          close; the more setups we record, the more reliable this section becomes.
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4 lg:grid-cols-7">
+            <Stat label="Matches" value={history.matches.toString()} />
+            <Stat label="Win Rate" value={fmtRate(history.winRate)} tone="bull" />
+            <Stat label="Loss Rate" value={fmtRate(history.lossRate)} tone="bear" />
+            <Stat label="Avg Move" value={fmtPct(history.avgMovePct, true)} />
+            <Stat label="Avg MFE" value={fmtPct(history.avgFavorablePct, true)} tone="bull" />
+            <Stat label="Avg MAE" value={fmtPct(history.avgAdversePct, true)} tone="bear" />
+            <Stat label="Time → 1st Target" value={fmtMin(history.avgMinutesToFirstTarget)} />
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+            <Stat label="Best" value={fmtPct(history.bestPct, true)} tone="bull" />
+            <Stat label="Worst" value={fmtPct(history.worstPct, true)} tone="bear" />
+            <Stat
+              label="Hist. Verdict"
+              value={history.verdict}
+              tone={history.verdict === "Favorable" ? "bull" : history.verdict === "Unfavorable" ? "bear" : undefined}
+            />
+            <Stat
+              label="Confidence Adj"
+              value={history.confidenceAdjustment === 0 ? "0" : `${history.confidenceAdjustment > 0 ? "+" : ""}${history.confidenceAdjustment}`}
+              tone={history.confidenceAdjustment > 0 ? "bull" : history.confidenceAdjustment < 0 ? "bear" : undefined}
+            />
+          </div>
+
+          {/* Target Analytics — hit rate and avg time per wall */}
+          <div className="mt-4">
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Target Analytics — what historically gets hit
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+              <TargetStat label="Gamma Wall" t={history.targets.gammaWall} tone="magnet" />
+              <TargetStat label="Magnet" t={history.targets.magnet} tone="magnet" />
+              <TargetStat label="Call Wall" t={history.targets.callWall} tone="bull" />
+              <TargetStat label="Put Wall" t={history.targets.putWall} tone="bear" />
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Stat({ label, value, tone }: { label: string; value: string; tone?: "bull" | "bear" }) {
+  const toneCls = tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : "text-foreground";
+  return (
+    <div className="rounded border border-border bg-background/50 p-1.5">
+      <div className="text-[10px] uppercase text-muted-foreground">{label}</div>
+      <div className={`font-mono text-sm font-semibold ${toneCls}`}>{value}</div>
+    </div>
+  );
+}
+
+function TargetStat({
+  label,
+  t,
+  tone,
+}: {
+  label: string;
+  t: { hitRate: number | null; avgMinutes: number | null };
+  tone?: "bull" | "bear" | "magnet";
+}) {
+  const toneCls = tone === "bull" ? "text-bull" : tone === "bear" ? "text-bear" : tone === "magnet" ? "text-magnet" : "text-foreground";
+  return (
+    <div className="rounded border border-border bg-background/50 p-2">
+      <div className="text-[10px] uppercase text-muted-foreground">{label}</div>
+      <div className={`font-mono text-sm font-semibold ${toneCls}`}>
+        {t.hitRate != null ? `${t.hitRate}% hit` : "—"}
+      </div>
+      <div className="text-[10px] text-muted-foreground">
+        avg {t.avgMinutes != null ? `${t.avgMinutes} min` : "—"}
+      </div>
+    </div>
   );
 }
 
