@@ -1667,6 +1667,10 @@ function Dashboard() {
       window.localStorage.setItem("marketWalls_viewMode", viewMode);
     }
   }, [viewMode]);
+  // Self-healing: silently backfill missing change-log entries and sync the
+  // roadmap on dashboard load so the user never needs to click "Generate
+  // Missing Change Logs" or audit the roadmap manually.
+  useAutoMaintenance(KNOWN_FEATURES);
   const [detail, setDetail] = useState<{ kind: LevelKind; row: ScoredRow } | null>(null);
 
   const fetchFn = useServerFn(fetchOptions);
