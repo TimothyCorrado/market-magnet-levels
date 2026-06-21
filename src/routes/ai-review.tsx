@@ -663,7 +663,7 @@ ${tcc.futuresConfirmation && tcc.futuresConfirmation.available ? `- **Symbol**: 
 - **Setup Grade Shift**: ${tcc.futuresConfirmation.gradeShift === 0 ? "no change" : tcc.futuresConfirmation.gradeShift > 0 ? "↑ upgraded by 1" : "↓ downgraded by 1"}
 - **Distances vs SPX Walls**: ${tcc.futuresConfirmation.distances.map((d: any) => `${d.label} ${d.level?.toFixed?.(2) ?? "—"} (${d.distance != null ? (d.distance >= 0 ? "+" : "") + d.distance.toFixed(2) : "—"})`).join(" · ")}
 - **Reasoning**: ${tcc.futuresConfirmation.reasons.join("; ")}
-- **Last Update**: ${tcc.futuresConfirmation.lastUpdate ?? "—"} · Source: Yahoo Finance` : `- _Futures data unavailable${tcc.futuresConfirmation?.errorReason ? ` (${tcc.futuresConfirmation.errorReason})` : ""} — TCC operating without futures confirmation._`}
+- **Last Update**: ${tcc.futuresConfirmation.lastUpdate ?? "—"} · **Data Age**: ${tcc.futuresConfirmation.ageSeconds != null ? Math.round(tcc.futuresConfirmation.ageSeconds / 60) + " min" : "—"} · **Reliability**: ${tcc.futuresConfirmation.reliability} · Source: Yahoo Finance (v8/chart)` : `- _Futures data unavailable${tcc.futuresConfirmation?.errorReason ? ` (${tcc.futuresConfirmation.errorReason})` : ""} — TCC operating without futures confirmation._`}
 
 ### Historical Setup Analytics
 - **Setup Fingerprint**: \`${tcc.fingerprint ?? "—"}\`
