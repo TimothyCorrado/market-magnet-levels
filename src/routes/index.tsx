@@ -1209,6 +1209,90 @@ function TradeCommandCenter({
   );
 }
 
+// ---------------------------------------------------------------------------
+// Recommended Trade Summary (v3.3) — single source of truth
+// Reads window.__profitMaximizerRec published by ProfitMaximizerPanel.
+// ---------------------------------------------------------------------------
+type ProfitMaxRec = {
+  source: string;
+  side: "C" | "P";
+  sideLabel: "CALL" | "PUT";
+  contractLabel: string;
+  spyTarget: number | null;
+  spxTarget: number;
+  premium: number;
+  projectedRoiPct: number;
+  probabilityPct: number;
+  qualityGrade: "A" | "B" | "C" | "D";
+  qualityScore: number;
+  budget: number;
+  contracts: number;
+  expectedGain: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+};
+
+function useProfitMaxRec(): ProfitMaxRec | null {
+  const [rec, setRec] = useState<ProfitMaxRec | null>(null);
+  useEffect(() => {
+    const read = () => {
+      const v = (window as unknown as { __profitMaximizerRec?: ProfitMaxRec | null })
+        .__profitMaximizerRec;
+      setRec(v ?? null);
+    };
+    read();
+    const id = window.setInterval(read, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  return rec;
+}
+
+function RecommendedTradeSummary() {
+  const rec = useProfitMaxRec();
+  if (!rec) {
+    return (
+      <div className="mb-4 rounded-lg border border-dashed border-border bg-background/40 p-3 text-xs text-muted-foreground">
+        <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider">
+          C · Recommended Trade
+        </div>
+        No high-quality directional setup detected. Waiting for Profit Maximizer to publish a contract.
+      </div>
+    );
+  }
+  const tone = rec.side === "C" ? "text-bull" : "text-bear";
+  const accent = rec.side === "C" ? "border-bull/40 bg-bull/5" : "border-bear/40 bg-bear/5";
+  return (
+    <div className={`mb-4 rounded-lg border-2 p-3 ${accent}`}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className={`text-sm font-bold ${tone}`}>
+          C · Recommended Trade — {rec.sideLabel}
+        </div>
+        <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+          Source: {rec.source} · Grade {rec.qualityGrade} (Q{rec.qualityScore})
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] sm:grid-cols-4">
+        <div><span className="text-muted-foreground">Contract:</span> <span className={`font-bold ${tone}`}>{rec.contractLabel}</span></div>
+        <div><span className="text-muted-foreground">Target (SPY):</span> {rec.spyTarget != null ? rec.spyTarget.toFixed(2) : "—"}</div>
+        <div><span className="text-muted-foreground">Premium:</span> ${rec.premium.toFixed(2)}</div>
+        <div><span className="text-muted-foreground">Budget:</span> ${rec.budget.toLocaleString()}</div>
+        <div><span className="text-muted-foreground">Projected ROI:</span> <span className={`font-bold ${tone}`}>{rec.projectedRoiPct >= 0 ? "+" : ""}{rec.projectedRoiPct.toFixed(0)}%</span></div>
+        <div><span className="text-muted-foreground">Probability:</span> {rec.probabilityPct.toFixed(0)}%</div>
+        <div><span className="text-muted-foreground">Contracts:</span> {rec.contracts}</div>
+        <div><span className="text-muted-foreground">Expected Gain:</span> <span className={tone}>${Math.round(rec.expectedGain).toLocaleString()}</span></div>
+        <div><span className="text-muted-foreground">TP1:</span> ${rec.tp1.toFixed(2)}</div>
+        <div><span className="text-muted-foreground">TP2:</span> ${rec.tp2.toFixed(2)}</div>
+        <div><span className="text-muted-foreground">TP3:</span> ${rec.tp3.toFixed(2)}</div>
+        <div><span className="text-muted-foreground">Quality:</span> {rec.qualityGrade}</div>
+      </div>
+      <div className="mt-2 text-[10px] text-muted-foreground italic">
+        All contract recommendations across the app come from this Profit Maximizer recommendation. Adjust budget in the Profit Maximizer below to recompute.
+      </div>
+    </div>
+  );
+}
+
 function futuresStateTone(state: Confirmation["state"]): string {
   if (state === "Bullish") return "bg-bull/15 text-bull border-bull/40";
   if (state === "Bearish") return "bg-bear/15 text-bear border-bear/40";
