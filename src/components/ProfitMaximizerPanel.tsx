@@ -39,10 +39,10 @@ export type ProfitMaximizerInputs = {
 const BUDGET_KEY = "tradeBudgetUsd";
 const BUDGET_PRESETS = [250, 500, 1000, 2500, 5000];
 const DEFAULT_BUDGET = 500;
-const PROB_MODEL_VERSION = "v2.1";
+const PROB_MODEL_VERSION = "v2.2";
 const MAX_PROBABILITY = 0.90;
 const MAX_CONFIDENCE = 0.90;
-const MIN_PROBABILITY = 0.05;
+const MIN_PROBABILITY = 0.10; // v3.2: floor raised from 5% → 10%
 const LOTTERY_THRESHOLD = 0.50;
 
 function fmt(n: number, d = 2): string {
@@ -144,7 +144,9 @@ function score(
   if (distanceMoves > 1) probV2 *= Math.max(0.10, 1 / (distanceMoves * distanceMoves));
   probV2 = Math.max(0, Math.min(MAX_PROBABILITY, probV2));
 
-  // ----- Rejection: Reasonable Strike Filter -----
+  // ----- Rejection: Reasonable Strike Filter + Profitability (v3.2) -----
+  if (estTarget <= premium) reasons.push(`estimated value at target ($${estTarget.toFixed(2)}) ≤ entry premium ($${premium.toFixed(2)})`);
+  if (pick.expectedRoi <= 0) reasons.push(`expected ROI ${(pick.expectedRoi * 100).toFixed(0)}% ≤ 0`);
   if (distanceMoves > 3) reasons.push(`strike ${distanceMoves.toFixed(1)}× expected move from target`);
   if (probV2 < MIN_PROBABILITY) reasons.push(`probability ${(probV2 * 100).toFixed(0)}% below ${(MIN_PROBABILITY * 100).toFixed(0)}% floor`);
   if (estTarget < 0.05) reasons.push("estimated value at target ≈ $0");
@@ -152,7 +154,6 @@ function score(
 
   // ----- Lottery penalty -----
   const lottery = premium < LOTTERY_THRESHOLD;
-  // Require meaningful probability (>=15%) to keep a sub-$0.50 contract.
   if (lottery && probV2 < 0.15) reasons.push(`lottery ticket (premium $${premium.toFixed(2)}, prob ${(probV2 * 100).toFixed(0)}%)`);
 
   const roiPct = pick.expectedRoi * 100;
@@ -172,6 +173,9 @@ function score(
     evScore *= 0.35; // severe EV penalty for lottery contracts
   }
   qualityScore = Math.max(0, Math.min(100, Math.round(qualityScore)));
+  const qualityGrade = gradeOf(qualityScore);
+  // v3.2: anything below grade C is a structural reject (low prob + bad distance + thin liquidity).
+  if (qualityGrade === "D") reasons.push(`quality grade D (score ${qualityScore})`);
 
   return {
     pick,
@@ -180,7 +184,7 @@ function score(
     probabilityV2: probV2,
     evScore,
     qualityScore,
-    qualityGrade: gradeOf(qualityScore),
+    qualityGrade,
     lottery,
     rejected: reasons.length > 0,
     rejectionReasons: reasons,
@@ -282,21 +286,30 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     for (const s of rejected) {
       for (const r of s.rejectionReasons) reasonsCount[r] = (reasonsCount[r] ?? 0) + 1;
     }
+    const positiveRoi = result.scored.filter((s) => s.pick.expectedRoi > 0).length;
+    const affordablePos = effectiveBudget === Infinity
+      ? positiveRoi
+      : result.scored.filter((s) => s.pick.expectedRoi > 0 && !s.rejected && s.pick.currentPremium * 100 <= effectiveBudget).length;
     (window as unknown as { __profitMaximizerDiag?: unknown }).__profitMaximizerDiag = {
-      version: "3.1.0",
+      version: "3.2.0",
       probabilityModel: PROB_MODEL_VERSION,
       evFormula: "EV = ROI% × Probability (lottery contracts ×0.35)",
       budgetUsd: budget,
       effectiveBudget: effectiveBudget === Infinity ? null : effectiveBudget,
       contractsEvaluated: total,
       contractsRejected: rejected.length,
+      positiveRoiContracts: positiveRoi,
+      affordablePositiveRoi: affordablePos,
       rejectionReasons: reasonsCount,
       probabilityCap: MAX_PROBABILITY,
       confidenceCap: MAX_CONFIDENCE,
       lotteryThresholdUsd: LOTTERY_THRESHOLD,
-      reasonableStrikeFilter: "|strike-target| ≤ 3× expectedMove · prob ≥ 5% · estAtTarget ≥ $0.05 · premium ≥ $0.10",
+      targetSource: props.side === "C" ? "Trade Command Center · Best Call target" : props.side === "P" ? "Trade Command Center · Best Put target" : "n/a",
+      targetSpyPrice: props.spyTarget,
+      targetSpxPrice: result.spxTarget,
+      filters: "ROI > 0 · prob ≥ 10% · quality ≥ C · estAtTarget > entry · |strike-target| ≤ 3× expectedMove",
     };
-  }, [result, budget, effectiveBudget]);
+  }, [result, budget, effectiveBudget, props.side, props.spyTarget]);
 
   if (!ready || !result || !result.opt.bestRoi) {
     return (
@@ -318,8 +331,9 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
   const scannedCount = opt.diagnostics.sampledCount;
   const rejectedCount = scored.filter((s) => s.rejected).length;
 
-  // Valid = passes Reasonable Strike Filter + lottery checks
+  // Valid = passes all filters (incl. expectedROI > 0, quality ≥ C, prob ≥ 10%).
   const valid: Scored[] = scored.filter((s) => !s.rejected);
+  const positiveRoiCount = scored.filter((s) => s.pick.expectedRoi > 0).length;
 
   // Cheapest among ALL scanned (for diagnostics)
   const cheapestAll = scored.length
@@ -331,32 +345,30 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
   const affordable: Scored[] = effectiveBudget === Infinity
     ? valid.slice()
     : valid.filter((s) => s.pick.currentPremium * 100 <= effectiveBudget);
+  const affordablePositiveRoi = affordable.length;
 
   const hasBudget = budget > 0;
+  const noValid = valid.length === 0;
   const noAffordable = hasBudget && affordable.length === 0;
 
-  // ----- Three DISTINCT recommendations -----
-  // BEST ROI — highest projected return (valid + affordable)
+  // ----- Three DISTINCT recommendations (all must have positive ROI) -----
+  // BEST ROI — highest projected return (valid + affordable, ROI > 0 guaranteed)
   const byRoi = [...affordable].sort((a, b) => b.pick.expectedRoi - a.pick.expectedRoi);
-  // BEST BALANCED — EV × quality (favours probability + liquidity + distance)
+  // BEST BALANCED — highest EV × quality
   const byBalanced = [...affordable].sort(
     (a, b) => b.evScore * (b.qualityScore / 100) - a.evScore * (a.qualityScore / 100),
   );
-  // BEST AFFORDABLE — best EV among contracts that USE ≥50% of budget
-  //   so it stops collapsing to the same cheap pick. Falls back to top EV.
-  const utilizationFloor = effectiveBudget === Infinity ? 0 : effectiveBudget * 0.50;
-  const utilizers = affordable.filter(
-    (s) => s.pick.currentPremium * 100 >= utilizationFloor && s.probabilityV2 >= MIN_PROBABILITY,
+  // BEST AFFORDABLE (v3.2) — highest quality contract under budget (per spec).
+  // Tie-break on EV score. Falls back to top EV if no clear quality leader.
+  const byAfford = [...affordable].sort(
+    (a, b) => (b.qualityScore - a.qualityScore) || (b.evScore - a.evScore),
   );
-  const byAfford = (utilizers.length ? utilizers : affordable)
-    .slice()
-    .sort((a, b) => b.evScore - a.evScore);
 
   const bestRoi = byRoi[0] ?? null;
   const bestBalanced = byBalanced[0] ?? bestRoi;
   const bestAffordable = byAfford[0] ?? bestRoi;
 
-  // Avoid duplicates: if balanced collides with ROI, take #2 of its list
+  // De-dup picks
   const distinctBalanced = bestBalanced && bestRoi && bestBalanced.pick === bestRoi.pick
     ? (byBalanced[1] ?? bestBalanced)
     : bestBalanced;
@@ -440,23 +452,28 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     );
   };
 
+  const targetSourceLabel = side === "C" ? "Best Call target" : "Best Put target";
+
   return (
     <div className={`mb-4 rounded-lg border-2 p-3 ${sideAccent}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className={`text-sm font-bold ${sideTone}`}>
-          Profit Maximizer v3.1 — Best {labelSide}
+          Profit Maximizer v3.2 — Best {labelSide}
         </div>
         <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
-          Target SPX ${fmt(spxTarget, 0)} · {dte}d · expMove ±{fmt(expectedMove, 1)} · scanned {scannedCount} · rejected {rejectedCount} · valid {valid.length} · affordable {affordable.length}
+          Target SPY {props.spyTarget != null ? fmt(props.spyTarget, 0) : "—"} → SPX {fmt(spxTarget, 0)} · {dte}d · expMove ±{fmt(expectedMove, 1)}
         </span>
       </div>
 
       {/* DIAGNOSTICS */}
       <div className="mb-2 grid grid-cols-2 gap-x-3 gap-y-0.5 rounded border border-border bg-background/30 p-2 font-mono text-[10px] sm:grid-cols-4">
+        <div><span className="text-muted-foreground">Target Source:</span> {targetSourceLabel}</div>
         <div><span className="text-muted-foreground">Budget:</span> {hasBudget ? dollars(effectiveBudget) : "—"}</div>
         <div><span className="text-muted-foreground">Evaluated:</span> {scannedCount}</div>
         <div><span className="text-muted-foreground">Rejected:</span> {rejectedCount}</div>
-        <div>
+        <div><span className="text-muted-foreground">Positive ROI:</span> {positiveRoiCount}</div>
+        <div><span className="text-muted-foreground">Affordable +ROI:</span> {affordablePositiveRoi}</div>
+        <div className="col-span-2">
           <span className="text-muted-foreground">Cheapest:</span>{" "}
           {cheapestAll
             ? `${cheapestAll.pick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} (${dollars(minAsk * 100)})`
@@ -541,24 +558,30 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
         )}
       </div>
 
-      {noAffordable && (
+      {(noAffordable || noValid) && (
         <div className="mb-3 rounded-md border border-bear/50 bg-bear/10 p-2 text-[11px] text-bear">
           <div className="font-semibold">
-            No realistic SPX {labelSide} fits {dollars(effectiveBudget)}.
+            {positiveRoiCount === 0
+              ? "No positive-ROI contract found for this budget and target."
+              : noValid
+                ? `No realistic SPX ${labelSide} passes quality + ROI filters.`
+                : `No realistic SPX ${labelSide} fits ${dollars(effectiveBudget)}.`}
           </div>
           <div className="mt-1 font-mono text-[10px]">
-            Scanned {scannedCount} · Rejected {rejectedCount} (lottery / out-of-band) · Valid+Affordable 0 ·{" "}
+            Scanned {scannedCount} · Rejected {rejectedCount} · Positive ROI {positiveRoiCount} · Affordable +ROI {affordablePositiveRoi} ·{" "}
             Cheapest{" "}
             {cheapestAll
               ? `SPX ${cheapestAll.pick.contract.strike.toFixed(0)}${side} @ $${fmt(minAsk)} = ${dollars(minAsk * 100)}`
               : "n/a"}
           </div>
-          <div className="mt-1">Try a larger budget, SPY, or XSP. Lottery-ticket strikes are excluded by design.</div>
+          <div className="mt-1">
+            No realistic SPX contract fits this budget. Try XSP/SPY or increase budget. Far-OTM lottery strikes and negative-ROI picks are excluded by design.
+          </div>
         </div>
       )}
 
       {/* RECOMMENDED TRADE */}
-      {!noAffordable && recommended && (
+      {!noAffordable && !noValid && recommended && (
         <div className="mb-3 rounded-md border border-border bg-background/60 p-3">
           <div className="mb-1 flex items-center justify-between">
             <div className={`font-mono text-base font-bold ${sideTone}`}>
@@ -589,7 +612,7 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
       )}
 
       {/* THREE DISTINCT PICKS */}
-      {!noAffordable && (
+      {!noAffordable && !noValid && (
         <div className="mb-3 grid gap-2 sm:grid-cols-3">
           {renderPick("Best ROI", bestRoi, sideTone)}
           {renderPick("Best Balanced", distinctBalanced, "text-foreground")}
@@ -597,36 +620,42 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
         </div>
       )}
 
-      {/* TAKE-PROFIT LIMITS */}
-      {!noAffordable && (
-        <div className="rounded-md border border-border bg-background/40 p-2">
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Sell-Limit Ladder (option price)
-          </div>
-          <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
-            {[
-              { label: "TP1", px: tp1Px },
-              { label: "TP2", px: tp2Px },
-              { label: "TP3", px: tp3Px },
-            ].map((lvl) => {
-              const roiPct = entryPx > 0 ? ((lvl.px - entryPx) / entryPx) * 100 : 0;
-              const dollarsAt = contracts * (lvl.px - entryPx) * 100;
-              return (
-                <div key={lvl.label} className="rounded border border-border bg-background/60 p-2">
-                  <div className="text-[10px] uppercase text-muted-foreground">{lvl.label}</div>
-                  <div className="text-sm font-bold">${fmt(lvl.px)}</div>
-                  <div className="text-[10px] text-muted-foreground">
-                    {pct(roiPct)} · {dollars(dollarsAt)}
+      {/* TAKE-PROFIT LIMITS — only when projected gain is positive */}
+      {!noAffordable && !noValid && (
+        projectedGain > 0 ? (
+          <div className="rounded-md border border-border bg-background/40 p-2">
+            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Sell-Limit Ladder (option price)
+            </div>
+            <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
+              {[
+                { label: "TP1", px: tp1Px },
+                { label: "TP2", px: tp2Px },
+                { label: "TP3", px: tp3Px },
+              ].map((lvl) => {
+                const roiPct = entryPx > 0 ? ((lvl.px - entryPx) / entryPx) * 100 : 0;
+                const dollarsAt = contracts * (lvl.px - entryPx) * 100;
+                return (
+                  <div key={lvl.label} className="rounded border border-border bg-background/60 p-2">
+                    <div className="text-[10px] uppercase text-muted-foreground">{lvl.label}</div>
+                    <div className="text-sm font-bold">${fmt(lvl.px)}</div>
+                    <div className="text-[10px] text-muted-foreground">
+                      {pct(roiPct)} · {dollars(dollarsAt)}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            <div className="mt-1 text-[11px] text-muted-foreground">
+              Entry ${fmt(entryPx)} → Target ${fmt(targetPx)}.
+              {" "}Suggested sell limit <span className="font-mono font-bold">${fmt(sellLimitPx)}</span>; scale out at TP1/TP2 to lock risk.
+            </div>
           </div>
-          <div className="mt-1 text-[11px] text-muted-foreground">
-            Entry ${fmt(entryPx)} → Target ${fmt(targetPx)}.
-            {" "}Suggested sell limit <span className="font-mono font-bold">${fmt(sellLimitPx)}</span>; scale out at TP1/TP2 to lock risk.
+        ) : (
+          <div className="rounded-md border border-bear/40 bg-bear/5 p-2 text-[11px] text-bear">
+            Target does not produce profit for this contract — TP ladder hidden.
           </div>
-        </div>
+        )
       )}
     </div>
   );
