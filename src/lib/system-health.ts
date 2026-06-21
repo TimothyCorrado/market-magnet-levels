@@ -159,7 +159,74 @@ export function computeSystemHealth(inp: SystemHealthInputs): SystemHealth {
     detail: stale === 0 ? "✓ no stale entries" : `${stale} stale entr${stale === 1 ? "y" : "ies"}`,
   };
 
-  const pillars = [snapshotPillar, historicalPillar, futuresPillar, logPillar, roadmapPillar];
+  // ----- 6. Historical Match Health Pillar (v2.6.0) -----
+  // 100 = current TCC setup has ≥10 matches (cascade succeeded); 0 = report 0.
+  const histMatches = Number(inp.tcc?.history?.matches ?? 0);
+  const histTier = inp.tcc?.history?.matchTier ?? "None";
+  const matchHealthScore = histMatches >= 50 ? 100
+    : histMatches >= 20 ? 85
+    : histMatches >= 10 ? 70
+    : histMatches >= 5 ? 50
+    : histMatches > 0 ? 30 : 0;
+  const matchHealthPillar: HealthPillar = {
+    key: "matchHealth",
+    label: "Historical Match Health",
+    score: matchHealthScore,
+    tier: tierFor(matchHealthScore),
+    detail: `${histMatches} matches (${histTier})`,
+  };
+
+  // ----- 7. AI Review Coverage Pillar (v2.6.0) -----
+  const implementedCount = inp.knownFeatures.length || 1;
+  const visibleCount = inp.visibleFeatures ?? implementedCount;
+  const coverageScore = Math.max(0, Math.min(100, Math.round((visibleCount / implementedCount) * 100)));
+  const coveragePillar: HealthPillar = {
+    key: "coverage",
+    label: "AI Review Coverage",
+    score: coverageScore,
+    tier: tierFor(coverageScore),
+    detail: `${visibleCount}/${implementedCount} features visible`,
+  };
+
+  // ----- 8. Timestamp Health Pillar (v2.6.0) -----
+  const futureTs = inp.futureTimestamps ?? 0;
+  const timestampScore = futureTs === 0 ? 100 : Math.max(0, 100 - futureTs * 20);
+  const timestampPillar: HealthPillar = {
+    key: "timestamp",
+    label: "Timestamp Health",
+    score: timestampScore,
+    tier: tierFor(timestampScore),
+    detail: futureTs === 0 ? "✓ no future-dated entries" : `⚠ ${futureTs} future timestamp${futureTs === 1 ? "" : "s"}`,
+  };
+
+  // ----- 9. Magnet Integrity Pillar (v2.6.0) -----
+  const mi = inp.tcc?.magnetIntegrity;
+  let magnetScore = 100;
+  let magnetDetail = "no live setup";
+  if (mi) {
+    if (mi.pass) {
+      magnetScore = 100;
+      magnetDetail = `✓ raw magnet ${mi.rawMagnet ?? "—"} passed (${mi.distancePct ?? "—"}% from spot)`;
+    } else if (mi.correctionApplied !== "none") {
+      magnetScore = 70;
+      magnetDetail = `corrected via ${mi.correctionApplied} — ${mi.failReasons.join(", ")}`;
+    } else {
+      magnetScore = 30;
+      magnetDetail = `failed: ${mi.failReasons.join(", ")}`;
+    }
+  }
+  const magnetPillar: HealthPillar = {
+    key: "magnet",
+    label: "Magnet Integrity",
+    score: magnetScore,
+    tier: tierFor(magnetScore),
+    detail: magnetDetail,
+  };
+
+  const pillars = [
+    snapshotPillar, historicalPillar, futuresPillar, logPillar, roadmapPillar,
+    matchHealthPillar, coveragePillar, timestampPillar, magnetPillar,
+  ];
   const overall = Math.round(pillars.reduce((s, p) => s + p.score, 0) / pillars.length);
 
   // ----- Snapshot recovery rate (from audit) -----
