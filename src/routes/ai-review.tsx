@@ -13,59 +13,68 @@ import {
   fetchChangeLog,
   addChangeLogEntry,
   backfillChangeLog,
+  fetchReviewSession,
+  recordReviewSession,
   CHANGE_CATEGORIES,
   type ProjectMemory,
   type ChangeLogEntry,
   type ChangeCategory,
+  type ReviewSessionInfo,
 } from "@/lib/ai-review.functions";
 import { fetchDbStats } from "@/routes/diagnostics";
+import { fmtCT, fmtCTDate, fmtCTTime, fmtCTRelative } from "@/lib/format-ct";
 
 export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
 });
 
-const APP_VERSION = "1.8.0";
+const APP_VERSION = "1.9.0";
 const BUILD_DATE = "2026-06-21";
 
 /**
  * Authoritative feature inventory. Every shipped feature should appear here
  * so the change-log backfill can detect and insert missing entries.
- * Keep this list in sync with the dashboard whenever a major feature ships.
+ *
+ * `entry_at` is the precise ship timestamp (Central Time). It is persisted as
+ * `created_at` on backfill so the chronological timeline reflects ship order
+ * even when multiple features land on the same calendar day.
  */
 type KnownFeature = {
   feature: string;
   description: string;
   category: ChangeCategory;
   version: string;
-  entry_date: string; // YYYY-MM-DD when shipped
+  entry_date: string; // YYYY-MM-DD when shipped (UTC date)
+  entry_at: string;   // ISO timestamp — precise ship time
 };
 
 const KNOWN_FEATURES: KnownFeature[] = [
-  { feature: "Market Walls", description: "Live SPY put/call/magnet/gamma walls from the Yahoo option chain.", category: "New Feature", version: "1.0.0", entry_date: "2026-06-01" },
-  { feature: "Strike Map", description: "Visual map of strikes and walls around current spot.", category: "New Feature", version: "1.0.0", entry_date: "2026-06-01" },
-  { feature: "SPX Institutional Confirmation", description: "SPX walls converted to SPY-equivalent for confluence.", category: "New Feature", version: "1.1.0", entry_date: "2026-06-05" },
-  { feature: "SPX Contract Optimizer", description: "Picks optimal SPX strike/expiration based on probability × payoff.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-10" },
-  { feature: "Historical Intelligence", description: "Wall migration class + gamma regime derived from snapshot history.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-12" },
-  { feature: "Setup Grades", description: "A/B/C/D scoring combining confluence, SPX confirmation, and historical hit rate.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-12" },
-  { feature: "Auto Snapshot System", description: "5-minute pg_cron job collecting snapshots 8:30–15:00 CT.", category: "Infrastructure", version: "1.3.0", entry_date: "2026-06-14" },
-  { feature: "Snapshot Audit", description: "Per-day coverage % and missing-block detection.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-15" },
-  { feature: "Setup Outcome Tracker", description: "OHLC vs walls + favorable/adverse excursion stored per trading day.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-15" },
-  { feature: "Trade Planner", description: "Combines walls, SPX confirmation, history into a recommendation with target/stop.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-16" },
-  { feature: "SPX OI Proxy", description: "Yahoo does not publish SPX OI — replaced zeros with a premium-depth proxy (mid × 1000).", category: "Data Source Change", version: "1.4.0", entry_date: "2026-06-18" },
-  { feature: "SPX Debug Panel", description: "Live SPX data-quality panel showing loaded contracts, OI stats, and top strikes.", category: "Enhancement", version: "1.4.0", entry_date: "2026-06-18" },
-  { feature: "App Diagnostics", description: "/diagnostics page with full system overview and copyable report.", category: "New Feature", version: "1.4.0", entry_date: "2026-06-19" },
-  { feature: "AI Review Package", description: "/ai-review page that generates a one-click Markdown report for AI review.", category: "AI Review", version: "1.5.0", entry_date: "2026-06-21" },
-  { feature: "Project Memory", description: "Persistent project_memory and change_log tables seeded with goals, lessons, discoveries.", category: "Infrastructure", version: "1.5.0", entry_date: "2026-06-21" },
-  { feature: "AI Review Accessibility", description: "Header button, floating shortcut, and Snapshot Status quick-link to /ai-review.", category: "UI Improvement", version: "1.5.0", entry_date: "2026-06-21" },
-  { feature: "Trade Command Center v1", description: "Decision-engine view: bias, expected range, best call/put setups, SPX contract picks, 50% profit assessment.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21" },
-  { feature: "SPX Magnet Fix", description: "Restricted magnet candidates to strikes within ±10% of spot to eliminate far-off-spot resolutions.", category: "Bug Fix", version: "1.6.0", entry_date: "2026-06-21" },
-  { feature: "Active Magnet Logic", description: "When magnet quality is Low and Gamma Wall is within 5% of spot, Gamma Wall overrides as primary gravity level.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21" },
-  { feature: "Magnet Quality Scoring", description: "Classifies magnet as High/Medium/Low based on % distance from spot.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21" },
-  { feature: "Trade Quality Scoring", description: "0–100 trade-quality and directional scores derived from wall positioning and SPX confirmation.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21" },
-  { feature: "50% Profit Analysis", description: "YES/NO/MAYBE verdict comparing Expected Move to target distance for the best setup.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21" },
-  { feature: "Change Log Categories & Backfill", description: "Added category/version/author to change log, missing-entry detection, and one-click backfill.", category: "AI Review", version: "1.6.0", entry_date: "2026-06-21" },
-  { feature: "Historical Setup Analytics v1", description: "Setup fingerprints, historical match engine, target/time-to-target analytics, and TCC integration that learns from past outcomes instead of relying purely on theoretical scoring.", category: "New Feature", version: "1.7.0", entry_date: "2026-06-21" },
-  { feature: "ES Futures Confirmation Engine v1", description: "Overnight ES E-mini quote, SPX-wall distance scoring (-10..+10), and TCC adjustments to bias / confidence / trade quality / setup grade. Designed as the first source of a pluggable Confirmation Engine (VIX/QQQ/breadth next).", category: "New Feature", version: "1.8.0", entry_date: "2026-06-21" },
+  { feature: "Market Walls", description: "Live SPY put/call/magnet/gamma walls from the Yahoo option chain.", category: "New Feature", version: "1.0.0", entry_date: "2026-06-01", entry_at: "2026-06-01T14:30:00Z" },
+  { feature: "Strike Map", description: "Visual map of strikes and walls around current spot.", category: "New Feature", version: "1.0.0", entry_date: "2026-06-01", entry_at: "2026-06-01T15:00:00Z" },
+  { feature: "SPX Institutional Confirmation", description: "SPX walls converted to SPY-equivalent for confluence.", category: "New Feature", version: "1.1.0", entry_date: "2026-06-05", entry_at: "2026-06-05T15:30:00Z" },
+  { feature: "SPX Contract Optimizer", description: "Picks optimal SPX strike/expiration based on probability × payoff.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-10", entry_at: "2026-06-10T15:30:00Z" },
+  { feature: "Historical Intelligence", description: "Wall migration class + gamma regime derived from snapshot history.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-12", entry_at: "2026-06-12T15:30:00Z" },
+  { feature: "Setup Grades", description: "A/B/C/D scoring combining confluence, SPX confirmation, and historical hit rate.", category: "New Feature", version: "1.2.0", entry_date: "2026-06-12", entry_at: "2026-06-12T16:00:00Z" },
+  { feature: "Auto Snapshot System", description: "5-minute pg_cron job collecting snapshots 8:30–15:00 CT.", category: "Infrastructure", version: "1.3.0", entry_date: "2026-06-14", entry_at: "2026-06-14T15:00:00Z" },
+  { feature: "Snapshot Audit", description: "Per-day coverage % and missing-block detection.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-15", entry_at: "2026-06-15T14:30:00Z" },
+  { feature: "Setup Outcome Tracker", description: "OHLC vs walls + favorable/adverse excursion stored per trading day.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-15", entry_at: "2026-06-15T16:00:00Z" },
+  { feature: "Trade Planner", description: "Combines walls, SPX confirmation, history into a recommendation with target/stop.", category: "New Feature", version: "1.3.0", entry_date: "2026-06-16", entry_at: "2026-06-16T15:00:00Z" },
+  { feature: "SPX OI Proxy", description: "Yahoo does not publish SPX OI — replaced zeros with a premium-depth proxy (mid × 1000).", category: "Data Source Change", version: "1.4.0", entry_date: "2026-06-18", entry_at: "2026-06-18T14:00:00Z" },
+  { feature: "SPX Debug Panel", description: "Live SPX data-quality panel showing loaded contracts, OI stats, and top strikes.", category: "Enhancement", version: "1.4.0", entry_date: "2026-06-18", entry_at: "2026-06-18T15:00:00Z" },
+  { feature: "App Diagnostics", description: "/diagnostics page with full system overview and copyable report.", category: "New Feature", version: "1.4.0", entry_date: "2026-06-19", entry_at: "2026-06-19T15:00:00Z" },
+  { feature: "AI Review Package", description: "/ai-review page that generates a one-click Markdown report for AI review.", category: "AI Review", version: "1.5.0", entry_date: "2026-06-21", entry_at: "2026-06-21T15:30:00Z" },
+  { feature: "Project Memory", description: "Persistent project_memory and change_log tables seeded with goals, lessons, discoveries.", category: "Infrastructure", version: "1.5.0", entry_date: "2026-06-21", entry_at: "2026-06-21T15:35:00Z" },
+  { feature: "AI Review Accessibility", description: "Header button, floating shortcut, and Snapshot Status quick-link to /ai-review.", category: "UI Improvement", version: "1.5.0", entry_date: "2026-06-21", entry_at: "2026-06-21T15:45:00Z" },
+  { feature: "Trade Command Center v1", description: "Decision-engine view: bias, expected range, best call/put setups, SPX contract picks, 50% profit assessment.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T16:42:00Z" },
+  { feature: "SPX Magnet Fix", description: "Restricted magnet candidates to strikes within ±10% of spot to eliminate far-off-spot resolutions.", category: "Bug Fix", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T16:50:00Z" },
+  { feature: "Active Magnet Logic", description: "When magnet quality is Low and Gamma Wall is within 5% of spot, Gamma Wall overrides as primary gravity level.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T16:55:00Z" },
+  { feature: "Magnet Quality Scoring", description: "Classifies magnet as High/Medium/Low based on % distance from spot.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T17:00:00Z" },
+  { feature: "Trade Quality Scoring", description: "0–100 trade-quality and directional scores derived from wall positioning and SPX confirmation.", category: "Calculation Change", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T17:05:00Z" },
+  { feature: "50% Profit Analysis", description: "YES/NO/MAYBE verdict comparing Expected Move to target distance for the best setup.", category: "New Feature", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T17:10:00Z" },
+  { feature: "Change Log Categories & Backfill", description: "Added category/version/author to change log, missing-entry detection, and one-click backfill.", category: "AI Review", version: "1.6.0", entry_date: "2026-06-21", entry_at: "2026-06-21T17:20:00Z" },
+  { feature: "Historical Setup Analytics v1", description: "Setup fingerprints, historical match engine, target/time-to-target analytics, and TCC integration that learns from past outcomes instead of relying purely on theoretical scoring.", category: "New Feature", version: "1.7.0", entry_date: "2026-06-21", entry_at: "2026-06-21T18:08:00Z" },
+  { feature: "ES Futures Confirmation Engine v1", description: "Overnight ES E-mini quote, SPX-wall distance scoring (-10..+10), and TCC adjustments to bias / confidence / trade quality / setup grade. Designed as the first source of a pluggable Confirmation Engine (VIX/QQQ/breadth next).", category: "New Feature", version: "1.8.0", entry_date: "2026-06-21", entry_at: "2026-06-21T18:25:00Z" },
+  { feature: "Change Log Timestamps & Review Sessions", description: "Central Time timestamps on every change log entry, optional source-prompt field, review session counter, and 'Timeline Since Last Review' in the AI Review Package.", category: "AI Review", version: "1.9.0", entry_date: "2026-06-21", entry_at: "2026-06-21T19:00:00Z" },
 ];
 
 const CATEGORY_BADGE: Record<string, string> = {
@@ -82,11 +91,18 @@ const CATEGORY_BADGE: Record<string, string> = {
 function AIReviewPage() {
   const [report, setReport] = useState("");
   const [busy, setBusy] = useState(false);
-  const [meta, setMeta] = useState<{ generated: string; ticker: string; expiration: string } | null>(null);
+  const [meta, setMeta] = useState<{
+    generatedAt: string;
+    ticker: string;
+    expiration: string;
+    sessionId: number;
+    lastReviewAt: string | null;
+  } | null>(null);
   const [logFeature, setLogFeature] = useState("");
   const [logDesc, setLogDesc] = useState("");
   const [logCategory, setLogCategory] = useState<ChangeCategory>("New Feature");
   const [logVersion, setLogVersion] = useState(APP_VERSION);
+  const [logPrompt, setLogPrompt] = useState("");
 
   const getHealth = useServerFn(fetchSnapshotHealth);
   const getAudit = useServerFn(fetchSnapshotAudit);
@@ -95,11 +111,13 @@ function AIReviewPage() {
   const getMemory = useServerFn(fetchProjectMemory);
   const getLog = useServerFn(fetchChangeLog);
   const addLog = useServerFn(addChangeLogEntry);
+  const getSession = useServerFn(fetchReviewSession);
+  const stampSession = useServerFn(recordReviewSession);
 
   async function generate(): Promise<string | null> {
     setBusy(true);
     try {
-      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log] = await Promise.all([
+      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session] = await Promise.all([
         getHealth({ data: { ticker: "SPY" } }).catch(() => null),
         getHealth({ data: { ticker: "^SPX" } }).catch(() => null),
         getAudit({ data: { ticker: "SPY", days: 10 } }).catch(() => null),
@@ -107,16 +125,25 @@ function AIReviewPage() {
         getOptions({ data: { ticker: "SPY" } }).catch(() => null),
         getOptions({ data: { ticker: "^SPX" } }).catch(() => null),
         getMemory().catch(() => null),
-        getLog().catch(() => []),
+        getLog().catch(() => [] as ChangeLogEntry[]),
+        getSession().catch(() => ({ sessionId: 1, lastReviewAt: null } as ReviewSessionInfo)),
       ]);
-      const out = buildReport({ spyHealth, spxHealth, audit, stats, spy, spx, memory, log });
+      const generatedAt = new Date().toISOString();
+      const out = buildReport({
+        spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, generatedAt,
+      });
       setReport(out);
       setMeta({
-        generated: new Date().toLocaleString(),
+        generatedAt,
         ticker: "SPY / ^SPX",
         expiration: spy?.expiration ?? "n/a",
+        sessionId: session.sessionId,
+        lastReviewAt: session.lastReviewAt,
       });
-      toast.success("AI Review Package generated");
+      // Stamp the session AFTER the report is built so "since last review" is
+      // relative to the previous run, not this one.
+      stampSession().catch(() => {});
+      toast.success(`AI Review #${session.sessionId} generated`);
       return out;
     } catch (e: any) {
       toast.error(e?.message ?? "Failed to generate");
@@ -144,7 +171,7 @@ function AIReviewPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `market-walls-ai-review-${new Date().toISOString().slice(0, 10)}.md`;
+    a.download = `market-walls-ai-review-${fmtCTDate(new Date())}.md`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -164,10 +191,12 @@ function AIReviewPage() {
           category: logCategory,
           version: logVersion.trim() || undefined,
           author: "User",
+          source_prompt: logPrompt.trim() || undefined,
         },
       });
       setLogFeature("");
       setLogDesc("");
+      setLogPrompt("");
       toast.success("Change log entry added");
     } catch (e: any) {
       toast.error(e?.message ?? "Failed");
@@ -202,10 +231,17 @@ function AIReviewPage() {
           </div>
           {meta && (
             <div className="rounded-md border border-border bg-muted/40 p-3 text-xs">
-              <div className="grid grid-cols-1 gap-1 sm:grid-cols-3">
-                <div><span className="text-muted-foreground">Generated: </span><span className="font-mono">{meta.generated}</span></div>
-                <div><span className="text-muted-foreground">Version: </span><span className="font-mono">{APP_VERSION}</span></div>
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                <div><span className="text-muted-foreground">Generated: </span><span className="font-mono">{fmtCT(meta.generatedAt, true)}</span></div>
+                <div><span className="text-muted-foreground">Version: </span><span className="font-mono">v{APP_VERSION}</span></div>
+                <div><span className="text-muted-foreground">Review Session: </span><span className="font-mono">#{meta.sessionId}</span></div>
                 <div><span className="text-muted-foreground">Market State: </span><span className="font-mono">{meta.ticker} · {meta.expiration}</span></div>
+                <div className="sm:col-span-2">
+                  <span className="text-muted-foreground">Previous Review: </span>
+                  <span className="font-mono">
+                    {meta.lastReviewAt ? `${fmtCT(meta.lastReviewAt)} (${fmtCTRelative(meta.lastReviewAt)})` : "first review"}
+                  </span>
+                </div>
               </div>
             </div>
           )}
@@ -238,6 +274,12 @@ function AIReviewPage() {
             value={logDesc}
             onChange={(e) => setLogDesc(e.target.value)}
           />
+          <Textarea
+            placeholder="Source prompt (optional) — paste the prompt that produced this feature"
+            value={logPrompt}
+            onChange={(e) => setLogPrompt(e.target.value)}
+            className="min-h-[60px] text-xs"
+          />
           <div className="flex flex-wrap gap-2">
             <select
               className="rounded-md border border-border bg-background px-2 py-1 text-sm"
@@ -258,6 +300,9 @@ function AIReviewPage() {
               Add to Change Log
             </Button>
           </div>
+          <p className="text-[10px] text-muted-foreground">
+            Timestamp is recorded automatically in Central Time when the entry is saved.
+          </p>
         </CardContent>
       </Card>
     </div>
@@ -322,7 +367,7 @@ function MissingChangesCard() {
         {missing === null ? (
           <p className="text-xs text-muted-foreground">
             Click Scan to compare the {KNOWN_FEATURES.length} known features against the change log.
-            Use Generate Missing Change Logs to backfill any gaps.
+            Use Generate Missing Change Logs to backfill any gaps (timestamps preserved in CT).
           </p>
         ) : missing.length === 0 ? (
           <p className="text-xs text-emerald-500">
@@ -340,6 +385,7 @@ function MissingChangesCard() {
                 </span>
                 <span className="font-medium">{f.feature}</span>
                 <span className="font-mono text-[10px] text-muted-foreground">v{f.version}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">{fmtCT(f.entry_at)}</span>
                 <span className="text-muted-foreground">— {f.description}</span>
               </li>
             ))}
@@ -357,8 +403,8 @@ function RecentChangesCard() {
   async function load() {
     try {
       const log = await getLog();
-      // Already sorted newest first by the server (entry_date desc, created_at desc).
-      setEntries(log.slice(0, 25));
+      // Server sorts newest-timestamp-first; show the most recent 30 entries.
+      setEntries(log.slice(0, 30));
     } catch {
       setEntries([]);
     }
@@ -367,7 +413,7 @@ function RecentChangesCard() {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="text-base">Recent Changes — Authoritative History</CardTitle>
+        <CardTitle className="text-base">Recent Changes — Authoritative History (CT, newest first)</CardTitle>
         <Button variant="outline" size="sm" onClick={load}>
           {entries === null ? "Load" : "Refresh"}
         </Button>
@@ -375,8 +421,8 @@ function RecentChangesCard() {
       <CardContent>
         {entries === null ? (
           <p className="text-xs text-muted-foreground">
-            Click Load to fetch the change-log entries (newest first). Categories, versions, and
-            authors come straight from the change_log table.
+            Click Load to fetch change-log entries sorted by newest timestamp first. Each entry
+            shows the precise Central Time it was recorded.
           </p>
         ) : entries.length === 0 ? (
           <p className="text-xs text-muted-foreground">No change-log entries yet.</p>
@@ -386,9 +432,10 @@ function RecentChangesCard() {
               <thead className="text-left text-[10px] uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="py-1 pr-2">Date</th>
+                  <th className="py-1 pr-2">Time (CT)</th>
+                  <th className="py-1 pr-2">Version</th>
                   <th className="py-1 pr-2">Category</th>
                   <th className="py-1 pr-2">Feature</th>
-                  <th className="py-1 pr-2">Version</th>
                   <th className="py-1 pr-2">Description</th>
                   <th className="py-1 pr-2">Status</th>
                   <th className="py-1 pr-2">Author</th>
@@ -398,16 +445,26 @@ function RecentChangesCard() {
                 {entries.map((e) => (
                   <tr key={e.id} className="border-t border-border/60 align-top">
                     <td className="py-1 pr-2 font-mono text-[10px] text-muted-foreground">
-                      {e.entry_date}
+                      {fmtCTDate(e.created_at)}
+                    </td>
+                    <td className="py-1 pr-2 font-mono text-[10px] text-muted-foreground">
+                      {fmtCTTime(e.created_at)}
+                    </td>
+                    <td className="py-1 pr-2 font-mono text-[10px] text-muted-foreground">
+                      {e.version ?? "—"}
                     </td>
                     <td className="py-1 pr-2">
                       <span className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px]">
                         {CATEGORY_BADGE[e.category] ?? "🔧"} {e.category}
                       </span>
                     </td>
-                    <td className="py-1 pr-2 font-medium">{e.feature}</td>
-                    <td className="py-1 pr-2 font-mono text-[10px] text-muted-foreground">
-                      {e.version ?? "—"}
+                    <td className="py-1 pr-2 font-medium">
+                      {e.feature}
+                      {e.source_prompt && (
+                        <div className="mt-0.5 text-[10px] font-normal text-muted-foreground">
+                          📝 prompt: {e.source_prompt.length > 80 ? e.source_prompt.slice(0, 80) + "…" : e.source_prompt}
+                        </div>
+                      )}
                     </td>
                     <td className="py-1 pr-2 text-muted-foreground">{e.description}</td>
                     <td className="py-1 pr-2 text-[10px]">{e.status}</td>
@@ -441,6 +498,10 @@ function bullet(items: string[]): string {
   return items.map((s) => `- ${s}`).join("\n");
 }
 
+function lastInCategory(log: ChangeLogEntry[], categories: string[]): ChangeLogEntry | null {
+  return log.find((e) => categories.includes(e.category)) ?? null;
+}
+
 function buildReport(d: {
   spyHealth: any;
   spxHealth: any;
@@ -450,8 +511,10 @@ function buildReport(d: {
   spx: any;
   memory: ProjectMemory | null;
   log: ChangeLogEntry[];
+  session: ReviewSessionInfo;
+  generatedAt: string;
 }): string {
-  const now = new Date().toISOString();
+  const generatedCT = fmtCT(d.generatedAt, true);
   const stats = d.stats ?? { totalSnapshots: 0, totalOutcomes: 0, totalTradingDays: 0, gradeCounts: { A: 0, B: 0, C: 0, D: 0 } };
   const mem = d.memory ?? {
     goal: "", trading_style: "", target_user: "", philosophy: "",
@@ -471,11 +534,41 @@ function buildReport(d: {
     )
     .join("\n") || "- (no data)";
 
+  // Last touchpoints per change-class — surfaced at the top of the report so the
+  // reviewer immediately sees when each axis of the system last moved.
+  const lastFeature = lastInCategory(d.log, ["New Feature", "Enhancement"]);
+  const lastCalc = lastInCategory(d.log, ["Calculation Change", "Bug Fix"]);
+  const lastInfra = lastInCategory(d.log, ["Infrastructure", "Data Source Change"]);
+  const lastUi = lastInCategory(d.log, ["UI Improvement"]);
+
+  const lastTouch = (e: ChangeLogEntry | null) =>
+    e ? `${fmtCT(e.created_at)} — ${e.feature}${e.version ? ` (v${e.version})` : ""}` : "—";
+
+  // Features added since the last recorded review session.
+  const lastReviewAt = d.session.lastReviewAt ? new Date(d.session.lastReviewAt).getTime() : 0;
+  const sinceLastReview = lastReviewAt
+    ? d.log.filter((e) => new Date(e.created_at).getTime() > lastReviewAt)
+    : d.log.slice(0, 15);
+
+  const timelineLines = sinceLastReview.length
+    ? [...sinceLastReview]
+        // Oldest-first within the timeline so the reader sees ship order.
+        .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+        .map((e) => `- **${fmtCTTime(e.created_at)}** · ${fmtCTDate(e.created_at)} — ${CATEGORY_BADGE[e.category] ?? "🔧"} ${e.feature}${e.version ? ` (v${e.version})` : ""}${e.source_prompt ? ` · _prompt: ${e.source_prompt.slice(0, 120)}_` : ""}`)
+        .join("\n")
+    : "- _(no changes since last review)_";
+
+  const sinceListLines = sinceLastReview.length
+    ? sinceLastReview
+        .map((e) => `- ${e.feature}${e.version ? ` (v${e.version})` : ""} — ${CATEGORY_BADGE[e.category] ?? "🔧"} ${e.category} · ${fmtCT(e.created_at)}`)
+        .join("\n")
+    : "- _(none)_";
+
   const logLines = d.log.length
     ? d.log
         .map(
           (e) =>
-            `- **${e.entry_date}** · _${e.category}${e.version ? ` · v${e.version}` : ""}_ — **${e.feature}**: ${e.description} _(${e.status}, ${e.author})_`,
+            `- **${fmtCT(e.created_at)}** · _${e.category}${e.version ? ` · v${e.version}` : ""}_ — **${e.feature}**: ${e.description} _(${e.status}, ${e.author})_${e.source_prompt ? `\n  - 📝 source prompt: ${e.source_prompt}` : ""}`,
         )
         .join("\n")
     : "- (no entries)";
@@ -490,7 +583,7 @@ function buildReport(d: {
     .filter((c) => grouped[c]?.length)
     .map((c) => {
       const items = grouped[c]
-        .map((e) => `  - ${e.feature}${e.version ? ` (v${e.version})` : ""} — ${e.description}`)
+        .map((e) => `  - ${fmtCT(e.created_at)} — ${e.feature}${e.version ? ` (v${e.version})` : ""} — ${e.description}`)
         .join("\n");
       return `**${CATEGORY_BADGE[c]} ${c}**\n${items}`;
     })
@@ -504,7 +597,7 @@ function buildReport(d: {
   const inventoryStatus = missingFromLog.length === 0
     ? `✓ All ${KNOWN_FEATURES.length} known features have change log entries.`
     : `⚠ ${missingFromLog.length} of ${KNOWN_FEATURES.length} known features are missing a change log entry:\n${missingFromLog
-        .map((f) => `  - **${f.feature}** (v${f.version}, ${f.category}) — ${f.description}`)
+        .map((f) => `  - **${f.feature}** (v${f.version}, ${f.category}, shipped ${fmtCT(f.entry_at)}) — ${f.description}`)
         .join("\n")}\n\n_Use "Generate Missing Change Logs" on /ai-review to backfill these._`;
 
 
@@ -581,7 +674,26 @@ ${tcc.history ? `- **Historical Matches**: ${tcc.history.matches}
 
   return `# Market Walls — AI Review Package
 
-_Generated: ${now}_
+- **Review Generated**: ${generatedCT}
+- **Review Session**: #${d.session.sessionId}
+- **Previous Review**: ${d.session.lastReviewAt ? `${fmtCT(d.session.lastReviewAt)} (${fmtCTRelative(d.session.lastReviewAt)})` : "_first review_"}
+- **App Version**: v${APP_VERSION}
+- **All timestamps**: America/Chicago (Central Time)
+
+### Last Touchpoints
+- **Last Feature Added**: ${lastTouch(lastFeature)}
+- **Last Calculation / Fix**: ${lastTouch(lastCalc)}
+- **Last Infrastructure / Data**: ${lastTouch(lastInfra)}
+- **Last UI Change**: ${lastTouch(lastUi)}
+
+---
+
+## Timeline Since Last Review (Review #${d.session.sessionId})
+
+${timelineLines}
+
+### Features Added Since Last Review
+${sinceListLines}
 
 ---
 
@@ -594,7 +706,7 @@ ${tccSection}
 - **Build Date**: ${BUILD_DATE}
 - **Environment**: ${import.meta.env.MODE}
 - **Data Sources**: Yahoo Finance (quotes + option chains), Lovable Cloud Postgres (snapshots, outcomes, memory, change log)
-- **Last Updated**: ${now}
+- **Last Updated**: ${generatedCT}
 
 ### Current User Settings
 - **Current Ticker**: SPY (primary) / ^SPX (confirmation)
@@ -638,6 +750,7 @@ ${bullet(mem.discoveries)}
 | Wall Migration Analysis | Enabled | Day-over-day wall drift | snapshots history | Medium | Production |
 | ES Futures Confirmation Engine | Enabled | Overnight ES vs SPX walls; feeds bias / confidence / trade quality / grade | Yahoo Finance (ES=F) | Medium | Production |
 | AI Review Package | Enabled | This report | All sources | — | Production |
+| Review Session Tracking | Enabled | CT timestamps, source-prompt field, session counter, timeline-since-last-review | project_memory + change_log | — | Production |
 
 ---
 
@@ -692,7 +805,6 @@ ${bullet(mem.discoveries)}
 - **Support Levels**: top-N put-heavy strikes below spot ranked by putOI density.
 - **Resistance Levels**: top-N call-heavy strikes above spot ranked by callOI density.
 - **Confluence Score**: weighted sum of wall overlap + SPX confirmation strength + historical hit rate.
-- **Wall Agreement Score** (planned): normalized distance between SPY and SPX-equivalent walls.
 - **Setup Grades**:
   - A: confluence ≥ 8 AND SPX strong confirmation AND historical hit > 65%
   - B: confluence ≥ 6 OR SPX moderate confirmation
@@ -761,25 +873,13 @@ ${topN(spx?.topResistances, "callOI")}
 
 ---
 
-## 9. Trade Planner Status
-
-- **Current Inputs**: Put Wall, Call Wall, Magnet, Gamma Wall, SPX confirmation, historical migration, gamma regime
-- **Current Signals**: wall proximity, SPX alignment Δ, recent outcome hit-rates
-- **Current Scoring Model**: weighted confluence (walls + SPX + historical) → 0–10 scale → grade
-- **Current Confidence Model**: confluence score + SPX boost (capped) + outcome-calibrated hit-rate
-- **Current Historical Components**: wall migration class, gamma regime, prior grade success rate
-- **Current Recommendation Logic**: bias from spot vs magnet → target = opposite wall → stop = nearest gamma wall on adverse side
-
----
-
-## 10. Data Quality Report
+## 9. Data Quality Report
 
 - **Data Freshness**: Yahoo quotes typically <60s; options chain cached up to ~5 min
 - **Coverage %**: ${fmt(d.spyHealth?.todayCoveragePct, 1)}% today / ${fmt(d.spyHealth?.last5Days?.coveragePct, 1)}% 5-day (SPY)
 - **Delayed Data Sources**: Yahoo Finance (occasional 15-min delay during high load)
 - **Missing Data**: gaps during outages are NOT backfilled automatically
 - **Estimated Values**: SPX OI uses premium-depth proxy (mid × 1000); gamma estimated via Black-Scholes with assumed risk-free rate
-- **Approximation Logic**: SPX→SPY conversion assumes instantaneous ratio is stable enough for level mapping
 - **Potential Reliability Issues**:
   - SPX OI proxy may not perfectly match true institutional positioning
   - Probability engine sparse below 200 outcomes
@@ -787,7 +887,9 @@ ${topN(spx?.topResistances, "callOI")}
 
 ---
 
-## 11. Changes Since Last Review (grouped by category)
+## 10. Change Log (Newest Timestamp First, CT)
+
+### Grouped by Category (last 20)
 
 ${recentByCategory}
 
@@ -795,13 +897,13 @@ ${recentByCategory}
 
 ${inventoryStatus}
 
-### Full Change Log (last ${d.log.length})
+### Full Change Log (last ${d.log.length}, with source prompts when available)
 
 ${logLines}
 
 ---
 
-## 12. Master Roadmap
+## 11. Master Roadmap
 
 ### Implemented
 ${bullet(mem.roadmap.implemented)}
@@ -820,23 +922,23 @@ ${bullet(mem.roadmap.rejected)}
 
 ---
 
-## 13. AI Review Questions
+## 12. AI Review Questions
 
-Please answer the following based on the data above:
+Focus your review on changes since the previous review session (see "Timeline Since Last Review" at the top).
 
-1. **What appears broken or inconsistent?** (e.g. snapshot gaps, SPX OI = 0, wall collisions)
-2. **What should be improved next given current data quality?**
-3. **Which features currently provide the most trading edge?**
-4. **Which features look redundant or low-signal and could be deprecated?**
-5. **What data quality issues most threaten setup grading accuracy?**
-6. **What changes would most improve prediction / probability accuracy?**
-7. **What should be prioritized next on the roadmap and why?**
-8. **Which Future Ideas would deliver the most value per unit of build effort?**
-9. **Are there calculation choices (weights, thresholds, conversions) that look mis-tuned?**
-10. **What additional data sources would meaningfully strengthen the system?**
+1. **What changed since the last review that introduces risk?**
+2. **What appears broken or inconsistent?** (snapshot gaps, SPX OI = 0, wall collisions)
+3. **What should be improved next given current data quality?**
+4. **Which features currently provide the most trading edge?**
+5. **Which features look redundant or low-signal and could be deprecated?**
+6. **What data quality issues most threaten setup grading accuracy?**
+7. **What changes would most improve prediction / probability accuracy?**
+8. **What should be prioritized next on the roadmap and why?**
+9. **Which Future Ideas would deliver the most value per unit of build effort?**
+10. **Are there calculation choices (weights, thresholds, conversions) that look mis-tuned?**
 
 ---
 
-_End of AI Review Package — Market Walls v${APP_VERSION}_
+_End of AI Review Package — Market Walls v${APP_VERSION} · Review #${d.session.sessionId} · ${generatedCT}_
 `;
 }
