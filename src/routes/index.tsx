@@ -9,6 +9,8 @@ import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/l
 import { fetchHistory, type HistSnap } from "@/lib/history.functions";
 import { fetchSnapshotHealth, type SnapshotHealth } from "@/lib/snapshot-health.functions";
 import { fetchRecentDaily, type DailyBar } from "@/lib/planner.functions";
+import { fetchHistoricalMatches, type HistoricalSetupMatches } from "@/lib/historical-setup.functions";
+import { buildSetupFingerprint, describeFingerprint, positionVs } from "@/lib/setup-fingerprint";
 import { toast } from "sonner";
 import {
   Dialog,
