@@ -15,6 +15,7 @@ import {
   backfillChangeLog,
   fetchReviewSession,
   recordReviewSession,
+  syncRoadmap,
   CHANGE_CATEGORIES,
   type ProjectMemory,
   type ChangeLogEntry,
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
 });
 
-const APP_VERSION = "1.9.0";
+const APP_VERSION = "2.0.0";
 const BUILD_DATE = "2026-06-21";
 
 /**
