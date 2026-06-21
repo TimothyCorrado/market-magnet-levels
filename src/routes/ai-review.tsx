@@ -613,6 +613,10 @@ function buildReport(d: {
   backfill: BackfillStatus | null;
   engineStatus: HistoricalEngineStatus | null;
   futureTimestamps: number;
+  learning: AdaptiveLearningStatus | null;
+  coverageTrend: CoverageTrend;
+  regimeConfidence: ReturnType<typeof computeAllRegimeConfidence>;
+  tsAudit: TimestampAudit;
 }): string {
 
   const generatedCT = fmtCT(d.generatedAt, true);
