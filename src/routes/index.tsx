@@ -1168,6 +1168,43 @@ function TradeCommandCenter({
         })}
       </div>
 
+      {/* SECTION C2 — PROFIT MAXIMIZER (v2.9.0) */}
+      {(() => {
+        const pickSide: "C" | "P" | null =
+          tcc.fiftyPct.pickSide === "call"
+            ? "C"
+            : tcc.fiftyPct.pickSide === "put"
+              ? "P"
+              : tcc.bias === "Bullish"
+                ? "C"
+                : tcc.bias === "Bearish"
+                  ? "P"
+                  : null;
+        const setup =
+          pickSide === "C" ? tcc.bestCall : pickSide === "P" ? tcc.bestPut : null;
+        const spyTarget = setup?.target ?? null;
+        const nextWall =
+          pickSide === "C"
+            ? (levels.callWall?.strike ?? null)
+            : (levels.putWall?.strike ?? null);
+        const targetAnalytics = tcc.history?.targetAnalytics ?? null;
+        return (
+          <ProfitMaximizerPanel
+            side={pickSide}
+            spxPrice={spxConfirm?.spxPrice ?? null}
+            spyPrice={livePrice ?? data.price}
+            spyTarget={spyTarget}
+            ratio={spxConfirm?.ratio ?? null}
+            spxChain={spxConfirm?.spxChain ?? null}
+            regime={regime?.regime ?? null}
+            confidence={tcc.confidence}
+            targetHitRate={(targetAnalytics as any)?.targetHitRate ?? null}
+            avgOvershootPct={(targetAnalytics as any)?.avgOvershootPct ?? null}
+            nextSpyWallBeyondTarget={nextWall}
+          />
+        );
+      })()}
+
       {/* SECTION D — 50% PROFIT ANALYSIS */}
       <div className={`rounded-lg border-2 p-3 ${verdictTone(tcc.fiftyPct.verdict)}`}>
         <div className="flex flex-wrap items-center gap-3">
