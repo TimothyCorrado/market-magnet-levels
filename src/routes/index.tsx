@@ -1187,6 +1187,130 @@ function FuturesConfirmationPanel({ conf, loading }: { conf: Confirmation; loadi
 }
 
 
+function agreementTone(label: WallAgreementResult["agreementLabel"]) {
+  if (label === "Extreme") return "bg-bull/20 text-bull border-bull/40";
+  if (label === "Strong") return "bg-bull/10 text-bull border-bull/30";
+  if (label === "Moderate") return "bg-magnet/15 text-magnet border-magnet/40";
+  return "bg-bear/10 text-bear border-bear/30";
+}
+
+function WallAgreementPanel({
+  agreement,
+  price,
+}: {
+  agreement: WallAgreementResult;
+  price: number;
+}) {
+  const support = agreement.primarySupport;
+  const resistance = agreement.primaryResistance;
+  return (
+    <div className="mb-4 rounded-lg border border-border bg-background/40 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            A3 · Wall Agreement Engine
+          </div>
+          <div className="text-sm font-bold">
+            Institutional Cluster Strength
+            <span className="ml-2 font-mono">{agreement.agreementScore}/10</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className={`rounded border px-1.5 py-0.5 font-semibold ${agreementTone(agreement.agreementLabel)}`}>
+            {agreement.agreementLabel}
+          </span>
+          <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+            Contributors <span className="font-mono">{agreement.contributorCount}</span>
+          </span>
+          <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+            Confidence Impact <span className={`font-mono font-semibold ${
+              agreement.confidenceImpact > 0 ? "text-bull" : agreement.confidenceImpact < 0 ? "text-bear" : ""
+            }`}>{agreement.confidenceImpact >= 0 ? "+" : ""}{agreement.confidenceImpact}</span>
+          </span>
+          <span className="rounded border border-border bg-muted px-1.5 py-0.5">
+            Trade Quality <span className={`font-mono font-semibold ${
+              agreement.tradeQualityImpact > 0 ? "text-bull" : agreement.tradeQualityImpact < 0 ? "text-bear" : ""
+            }`}>{agreement.tradeQualityImpact >= 0 ? "+" : ""}{agreement.tradeQualityImpact}</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2 text-[11px]">
+        <div className="rounded border border-bull/30 bg-bull/5 p-2">
+          <div className="text-[10px] uppercase text-muted-foreground">Primary Support Cluster</div>
+          {support ? (
+            <>
+              <div className="font-mono text-sm font-semibold text-bull">${support.strike.toFixed(2)}</div>
+              <div className="text-[10px] text-muted-foreground">
+                Strength <span className="font-mono">{support.strength}/10</span> · {support.distancePct >= 0 ? "+" : ""}{support.distancePct.toFixed(2)}% from spot
+              </div>
+              <ul className="mt-1 space-y-0.5">
+                {support.contributors.map((c) => (
+                  <li key={c.label} className="text-[10px]">
+                    ✓ <span className="font-mono">{c.label}</span>
+                    <span className="ml-1 text-muted-foreground">{c.level.toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <div className="text-[10px] text-muted-foreground">No support cluster detected.</div>
+          )}
+        </div>
+        <div className="rounded border border-bear/30 bg-bear/5 p-2">
+          <div className="text-[10px] uppercase text-muted-foreground">Primary Resistance Cluster</div>
+          {resistance ? (
+            <>
+              <div className="font-mono text-sm font-semibold text-bear">${resistance.strike.toFixed(2)}</div>
+              <div className="text-[10px] text-muted-foreground">
+                Strength <span className="font-mono">{resistance.strength}/10</span> · {resistance.distancePct >= 0 ? "+" : ""}{resistance.distancePct.toFixed(2)}% from spot
+              </div>
+              <ul className="mt-1 space-y-0.5">
+                {resistance.contributors.map((c) => (
+                  <li key={c.label} className="text-[10px]">
+                    ✓ <span className="font-mono">{c.label}</span>
+                    <span className="ml-1 text-muted-foreground">{c.level.toFixed(2)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <div className="text-[10px] text-muted-foreground">No resistance cluster detected.</div>
+          )}
+        </div>
+      </div>
+
+      {agreement.clusters.length > 0 && (
+        <div className="mt-2">
+          <div className="text-[10px] uppercase text-muted-foreground">Top Clusters</div>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {agreement.clusters.map((c) => (
+              <span
+                key={`${c.strike}-${c.role}`}
+                className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-mono"
+                title={c.contributors.map((m) => m.label).join(" + ")}
+              >
+                {c.role === "support" ? "↑" : c.role === "resistance" ? "↓" : "•"} ${c.strike.toFixed(2)}
+                <span className="ml-1 text-muted-foreground">{c.strength}/10</span>
+                <span className="ml-1 text-muted-foreground">({c.contributors.length})</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="mt-2 text-[11px] text-muted-foreground">
+        {agreement.reasons.length ? agreement.reasons.join(" · ") : "Awaiting contributor data."}
+      </div>
+      <div className="mt-1 text-[10px] text-muted-foreground">
+        Inputs: {agreement.activeContributors.join(", ") || "—"}. Designed for future contributors (VIX, QQQ, NVDA, breadth, day-type).
+      </div>
+    </div>
+  );
+}
+
+
+
 
 function qualityBadge(q: HistoricalSetupMatches["quality"]) {
   switch (q) {
