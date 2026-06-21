@@ -45,6 +45,13 @@ import {
   fetchHistoricalEngineStatus,
   type HistoricalEngineStatus,
 } from "@/lib/historical-setup.functions";
+import {
+  fetchAdaptiveLearningStatus,
+  type AdaptiveLearningStatus,
+} from "@/lib/adaptive-learning.functions";
+import { computeCoverageTrend, type CoverageTrend } from "@/lib/coverage-trend";
+import { computeAllRegimeConfidence } from "@/lib/regime-confidence";
+import { auditTimestamps, clampToNow, type TimestampAudit } from "@/lib/timestamp-integrity";
 
 export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
