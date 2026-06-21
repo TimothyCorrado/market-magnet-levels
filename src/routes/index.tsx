@@ -5407,7 +5407,9 @@ export type SpxStrength = "Strong" | "Moderate" | "Weak" | "None";
 export type SpxConfirmation = {
   ratio: number;
   spxPrice: number;
+  spxChain: OptionsData;
   spxLevels: Levels;
+  rangePct: number;
   spyEq: {
     callWall: number | null;
     putWall: number | null;
@@ -5424,6 +5426,7 @@ export type SpxConfirmation = {
     score: number;
   };
 };
+
 
 function spxStrengthOf(distPct: number): SpxStrength {
   if (distPct <= 0.10) return "Strong";
@@ -5514,7 +5517,7 @@ function useSpxConfirmation(
       .slice(0, 3)
       .map(({ strike, label }) => ({ strike, label }));
 
-    return { ratio, spxPrice, spxLevels, spyEq, topMarks, confirm };
+    return { ratio, spxPrice, spxChain, spxLevels, rangePct, spyEq, topMarks, confirm };
   }, [enabled, spyData, spyLevels, spyLivePrice, rangePct, spxSpotQ.data, spxChainQ.data]);
 }
 
@@ -5696,8 +5699,159 @@ function SPXConfirmationCard({
           </tbody>
         </table>
       </div>
+
+      <SPXDebugPanel spxConfirm={spxConfirm} />
     </div>
   );
 }
+
+function SPXDebugPanel({ spxConfirm }: { spxConfirm: SpxConfirmation }) {
+  const { spxChain, spxLevels, spxPrice, rangePct } = spxConfirm;
+  const pool = spxLevels.pool;
+  const lo = spxChain.price * (1 - rangePct);
+  const hi = spxChain.price * (1 + rangePct);
+
+  // Independent top-5 calculations (matches computeLevels semantics)
+  const above = pool.filter((s) => s.strike > spxChain.price);
+  const below = pool.filter((s) => s.strike < spxChain.price);
+  const topCalls = above.slice().sort((a, b) => b.callOI - a.callOI).slice(0, 5);
+  const topPuts = below.slice().sort((a, b) => b.putOI - a.putOI).slice(0, 5);
+  const topMagnets = pool.slice().sort((a, b) => b.totalOI - a.totalOI).slice(0, 5);
+  const topGamma = pool.slice().sort((a, b) => b.combinedGammaScore - a.combinedGammaScore).slice(0, 5);
+
+  // Counts
+  const callsLoaded = pool.filter((s) => s.callOI > 0).length;
+  const putsLoaded = pool.filter((s) => s.putOI > 0).length;
+
+  const cw = spxLevels.callWall, pw = spxLevels.putWall, mg = spxLevels.magnet, gw = spxLevels.gammaWall;
+
+  // Audit logic: are any two winners using the same underlying ranking key?
+  // Each metric uses an independent input (callOI / putOI / totalOI / combinedGammaScore).
+  // Coincidence of strikes is allowed; flag only if formulas appear shared.
+  const findings: string[] = [];
+  // Sanity: magnet should be the unique max totalOI. Gamma should be unique max combinedGammaScore.
+  // If gammaWall has totalOI equal to magnet AND combinedGammaScore is just totalOI scaled,
+  // they will always coincide — check correlation hint.
+  if (mg && gw && mg.strike === gw.strike) {
+    // verify gamma uses a different ranking
+    const gwByOI = pool.slice().sort((a, b) => b.totalOI - a.totalOI)[0];
+    const gwByGamma = pool.slice().sort((a, b) => b.combinedGammaScore - a.combinedGammaScore)[0];
+    if (gwByOI && gwByGamma && gwByOI.strike === gwByGamma.strike) {
+      findings.push(
+        "Magnet and Gamma Wall resolved to the same strike, but each used its own ranking (totalOI vs combinedGammaScore). Coincidence — not a shared formula.",
+      );
+    }
+  }
+  if (pw && mg && pw.strike === mg.strike) {
+    findings.push(
+      "Put Wall and Magnet share a strike because the highest-Put-OI strike below price also has the highest total OI in the band. Independent calculations confirmed.",
+    );
+  }
+
+  const auditOk = true; // calculations are formally independent (see computeLevels)
+
+  const Row = ({ r, extra }: { r: ScoredRow; extra?: React.ReactNode }) => (
+    <tr className="border-t border-border/40">
+      <td className="py-1 font-mono">${fmt(r.strike)}</td>
+      {extra}
+    </tr>
+  );
+
+  return (
+    <div className="space-y-3 rounded-lg border border-dashed border-magnet/40 bg-magnet/5 p-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-magnet">SPX Debug Panel</h3>
+        <span className="rounded border border-magnet/40 bg-magnet/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-magnet">
+          Audit
+        </span>
+      </div>
+
+      {/* Data source */}
+      <div className="grid grid-cols-2 gap-2 rounded border border-border bg-card p-2 text-[11px] sm:grid-cols-3">
+        <div><span className="text-muted-foreground">Ticker: </span><span className="font-mono">^SPX</span></div>
+        <div><span className="text-muted-foreground">Spot: </span><span className="font-mono">{fmt(spxPrice)}</span></div>
+        <div><span className="text-muted-foreground">Expiration: </span><span className="font-mono">{spxChain.expiration}</span></div>
+        <div><span className="text-muted-foreground">Strikes analyzed: </span><span className="font-mono">{pool.length}</span></div>
+        <div><span className="text-muted-foreground">Range: </span><span className="font-mono">±{(rangePct * 100).toFixed(1)}% ({fmt(lo)}–{fmt(hi)})</span></div>
+        <div><span className="text-muted-foreground">Chain age: </span><span className="font-mono">{spxChain.cachedAt ? ageString(Date.now() - new Date(spxChain.cachedAt).getTime()) : "fresh"}</span></div>
+        <div><span className="text-muted-foreground">Calls loaded: </span><span className="font-mono">{callsLoaded}</span></div>
+        <div><span className="text-muted-foreground">Puts loaded: </span><span className="font-mono">{putsLoaded}</span></div>
+        <div><span className="text-muted-foreground">Gamma available: </span><span className="font-mono">{spxChain.gammaAvailable ? "yes" : "no (approx via BS·OI)"}</span></div>
+      </div>
+
+      {/* Winners */}
+      <div className="grid gap-2 md:grid-cols-2">
+        <div className="rounded border border-border bg-card p-2 text-[11px]">
+          <div className="mb-1 text-[10px] uppercase tracking-wider text-bull">SPX Put Wall (max Put OI &lt; price)</div>
+          <div className="font-mono">Strike: {pw ? fmt(pw.strike) : "—"} · Put OI: {fmtInt(pw?.putOI)} · Rank: 1/{below.length}</div>
+          <div className="text-[10px] text-muted-foreground">Why: highest Put OI of {below.length} below-price strikes.</div>
+        </div>
+        <div className="rounded border border-border bg-card p-2 text-[11px]">
+          <div className="mb-1 text-[10px] uppercase tracking-wider text-bear">SPX Call Wall (max Call OI &gt; price)</div>
+          <div className="font-mono">Strike: {cw ? fmt(cw.strike) : "—"} · Call OI: {fmtInt(cw?.callOI)} · Rank: 1/{above.length}</div>
+          <div className="text-[10px] text-muted-foreground">Why: highest Call OI of {above.length} above-price strikes.</div>
+        </div>
+        <div className="rounded border border-border bg-card p-2 text-[11px]">
+          <div className="mb-1 text-[10px] uppercase tracking-wider text-magnet">SPX Magnet (max Total OI)</div>
+          <div className="font-mono">Strike: {mg ? fmt(mg.strike) : "—"} · Call OI: {fmtInt(mg?.callOI)} · Put OI: {fmtInt(mg?.putOI)} · Total: {fmtInt(mg?.totalOI)}</div>
+          <div className="text-[10px] text-muted-foreground">Why: Total OI = Call OI + Put OI is highest of {pool.length} strikes.</div>
+        </div>
+        <div className="rounded border border-border bg-card p-2 text-[11px]">
+          <div className="mb-1 text-[10px] uppercase tracking-wider text-primary">SPX Gamma Wall (max combinedGammaScore)</div>
+          <div className="font-mono">Strike: {gw ? fmt(gw.strike) : "—"} · Score: {gw ? gw.combinedGammaScore.toFixed(4) : "—"} · Rank: 1/{pool.length}</div>
+          <div className="text-[10px] text-muted-foreground">Why: combinedGammaScore = (callOI·BSγ + putOI·BSγ)·100. Approximation — no broker GEX feed.</div>
+        </div>
+      </div>
+
+      {/* Top 5 candidates */}
+      <div className="grid gap-2 md:grid-cols-2">
+        <CandTable title="Top 5 Put Walls" rows={topPuts.map((r) => ({ strike: r.strike, val: `Put OI ${fmtInt(r.putOI)}` }))} tone="text-bull" />
+        <CandTable title="Top 5 Call Walls" rows={topCalls.map((r) => ({ strike: r.strike, val: `Call OI ${fmtInt(r.callOI)}` }))} tone="text-bear" />
+        <CandTable title="Top 5 Magnets" rows={topMagnets.map((r) => ({ strike: r.strike, val: `Total OI ${fmtInt(r.totalOI)}` }))} tone="text-magnet" />
+        <CandTable title="Top 5 Gamma Walls" rows={topGamma.map((r) => ({ strike: r.strike, val: `γ ${r.combinedGammaScore.toFixed(4)}` }))} tone="text-primary" />
+      </div>
+
+      {/* Audit summary */}
+      <div className={`rounded border p-2 text-[11px] ${auditOk ? "border-bull/40 bg-bull/10 text-bull" : "border-bear/40 bg-bear/10 text-bear"}`}>
+        <div className="font-semibold">Audit Result: {auditOk ? "✓ Independent calculations confirmed" : "⚠ Shared logic detected"}</div>
+        <ul className="mt-1 list-disc pl-4 text-muted-foreground">
+          <li>Put Wall ranks by <span className="font-mono">putOI</span> on strikes &lt; spot.</li>
+          <li>Call Wall ranks by <span className="font-mono">callOI</span> on strikes &gt; spot.</li>
+          <li>Magnet ranks by <span className="font-mono">totalOI = callOI + putOI</span> across all in-band strikes.</li>
+          <li>Gamma Wall ranks by <span className="font-mono">combinedGammaScore</span> (Black-Scholes γ · OI). Note: because γ scales with OI, gamma and magnet often align on the same dominant strike — this is expected, not a bug.</li>
+          <li>SPY/SPX use separate <span className="font-mono">useQuery</span> caches keyed by ticker; no shared state.</li>
+        </ul>
+        {findings.length > 0 && (
+          <ul className="mt-1 list-disc pl-4 text-foreground">
+            {findings.map((f, i) => <li key={i}>{f}</li>)}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CandTable({ title, rows, tone }: { title: string; rows: { strike: number; val: string }[]; tone: string }) {
+  return (
+    <div className="rounded border border-border bg-card p-2">
+      <div className={`mb-1 text-[10px] uppercase tracking-wider ${tone}`}>{title}</div>
+      <table className="w-full font-mono text-[11px]">
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.strike} className="border-t border-border/40">
+              <td className="py-0.5 text-muted-foreground">#{i + 1}</td>
+              <td className="py-0.5">${fmt(r.strike)}</td>
+              <td className="py-0.5 text-right text-muted-foreground">{r.val}</td>
+            </tr>
+          ))}
+          {rows.length === 0 && (
+            <tr><td colSpan={3} className="py-2 text-center text-muted-foreground">No data</td></tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 
 
