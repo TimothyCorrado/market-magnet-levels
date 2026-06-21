@@ -3079,6 +3079,20 @@ function MarketMap({
   const gammaStrike = levels.gammaWall?.strike ?? null;
   const topSpx = spxConfirm?.topMarks?.[0] ?? null;
   const bias = useMemo(() => computeBias(price, levels), [price, levels]);
+  const rangeMid =
+    primarySupport != null && primaryResistance != null
+      ? (primarySupport + primaryResistance) / 2
+      : null;
+  const directionalPull = useMemo(
+    () =>
+      computeDirectionalPull({
+        price,
+        magnet: magnetStrike,
+        gammaWall: gammaStrike,
+        rangeMid,
+      }),
+    [price, magnetStrike, gammaStrike, rangeMid],
+  );
 
   // Publish for cross-panel consistency check.
   useEffect(() => {
@@ -3091,9 +3105,10 @@ function MarketMap({
       magnet: magnetStrike,
       gammaWall: gammaStrike,
       bias: bias.label,
+      directionalPull,
       generatedAtUtc: new Date().toISOString(),
     };
-  }, [data.ticker, price, primarySupport, primaryResistance, magnetStrike, gammaStrike, bias.label]);
+  }, [data.ticker, price, primarySupport, primaryResistance, magnetStrike, gammaStrike, bias.label, directionalPull]);
 
   // Plain-English interpretation.
   const interpretation = (() => {
