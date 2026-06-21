@@ -1283,6 +1283,35 @@ ${rec ? `- **Summary**: ${rec.sideLabel} · ${rec.contractLabel} · ROI ${(rec.p
 
 ---
 
+## v3.5.0 — Dual-Side Profit Diagnostics
+
+${(() => {
+  const dual = typeof window !== "undefined"
+    ? ((window as unknown as { __profitMaximizerDual?: Record<string, any> | null }).__profitMaximizerDual ?? null)
+    : null;
+  if (!dual) return "- _(dashboard not loaded — open / to populate)_";
+  const fmtBest = (b: any) => b
+    ? `${b.contract} · prem $${b.premium.toFixed(2)} · ROI ${b.roiPct.toFixed(0)}% · Prob ${b.probabilityPct.toFixed(0)}% · Q${b.qualityScore} (${b.qualityGrade}) · EV ${b.evScore.toFixed(0)}`
+    : "(none)";
+  return `- **Engine**: v${dual.version} dual-side — both calls and puts always scanned
+- **Calls Scanned**: ${dual.callsScanned} (valid ${dual.call.valid}, affordable ${dual.call.affordable}, rejected ${dual.call.rejected})
+- **Puts Scanned**: ${dual.putsScanned} (valid ${dual.put.valid}, affordable ${dual.put.affordable}, rejected ${dual.put.rejected})
+- **Best Call**: ${fmtBest(dual.call.best)}
+- **Best Put**: ${fmtBest(dual.put.best)}
+- **Call Score**: ${dual.callScore.toFixed(1)}
+- **Put Score**: ${dual.putScore.toFixed(1)}
+- **Decision Threshold**: ${dual.decisionThreshold}
+- **Final Side**: ${dual.finalSide}
+- **Conflict Detected**: ${dual.conflictDetected ? "YES" : "no"}
+- **Market Bias**: ${dual.marketBias ?? "—"}
+- **Directional Pull**: ${dual.directionalPull ? `${dual.directionalPull.direction} ${dual.directionalPull.strength.toFixed(1)}/10${dual.directionalPull.target != null ? ` toward ${dual.directionalPull.target}` : ""}` : "—"}
+- **Wall Agreement Score**: ${dual.wallAgreementScore != null ? dual.wallAgreementScore.toFixed(0) : "—"}
+- **Reason Selected**: ${dual.reasonSelected}`;
+})()}
+
+---
+
+
 ## v3.4.0 — Market Map Consistency Check
 
 ${(() => {

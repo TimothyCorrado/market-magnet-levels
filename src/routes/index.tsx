@@ -1227,21 +1227,24 @@ function TradeCommandCenter({
                 : tcc.bias === "Bearish"
                   ? "P"
                   : null;
-        const setup =
-          pickSide === "C" ? tcc.bestCall : pickSide === "P" ? tcc.bestPut : null;
-        const spyTarget = setup?.target ?? null;
+        const hist = tcc.history as (HistoricalSetupMatches & { targetAnalytics?: { targetHitRate?: number; avgOvershootPct?: number } }) | null;
+        const targetAnalytics = hist?.targetAnalytics ?? null;
+        const callTarget = tcc.bestCall?.target ?? null;
+        const putTarget = tcc.bestPut?.target ?? null;
+        const spyTarget =
+          pickSide === "C" ? callTarget : pickSide === "P" ? putTarget : null;
         const nextWall =
           pickSide === "C"
             ? (levels.callWall?.strike ?? null)
             : (levels.putWall?.strike ?? null);
-        const hist = tcc.history as (HistoricalSetupMatches & { targetAnalytics?: { targetHitRate?: number; avgOvershootPct?: number } }) | null;
-        const targetAnalytics = hist?.targetAnalytics ?? null;
         return (
           <ProfitMaximizerPanel
             side={pickSide}
             spxPrice={spxConfirm?.spxPrice ?? null}
             spyPrice={livePrice ?? data.price}
             spyTarget={spyTarget}
+            spyTargetCall={callTarget}
+            spyTargetPut={putTarget}
             ratio={spxConfirm?.ratio ?? null}
             spxChain={spxConfirm?.spxChain ?? null}
             regime={regime?.type ?? null}
@@ -1249,6 +1252,15 @@ function TradeCommandCenter({
             targetHitRate={targetAnalytics?.targetHitRate ?? null}
             avgOvershootPct={targetAnalytics?.avgOvershootPct ?? null}
             nextSpyWallBeyondTarget={nextWall}
+            marketBias={tcc.bias}
+            directionalPull={{
+              direction: directionalPull.direction,
+              strength: directionalPull.strength,
+              target: directionalPull.target,
+            }}
+            wallAgreementScore={wallAgreement?.agreementScore != null ? wallAgreement.agreementScore * 10 : null}
+            gammaHitRatePct={hist?.targets?.gammaWall?.hitRate ?? null}
+            magnetHitRatePct={hist?.targets?.magnet?.hitRate ?? null}
           />
         );
       })()}
