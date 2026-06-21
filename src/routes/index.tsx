@@ -949,6 +949,11 @@ function TradeCommandCenter({
         loading={futuresQ.isFetching && !futuresQ.data}
       />
 
+      {/* SECTION A3 — WALL AGREEMENT ENGINE */}
+      <WallAgreementPanel agreement={wallAgreement} price={livePrice ?? data.price} />
+
+
+
 
 
       {/* SECTION B — BEST TRADE TODAY */}
