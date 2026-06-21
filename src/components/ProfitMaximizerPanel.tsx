@@ -277,9 +277,40 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     props.targetHitRate,
   ]);
 
+  // Count both sides scanned (for direction-aware diagnostics)
+  const sideCounts = useMemo(() => {
+    const chain = props.spxChain;
+    if (!chain) return { calls: 0, puts: 0 };
+    let c = 0, p = 0;
+    for (const r of chain.strikes) {
+      if (r.callMid > 0) c++;
+      if (r.putMid > 0) p++;
+    }
+    return { calls: c, puts: p };
+  }, [props.spxChain]);
+
+  // No directional signal: side is null (NO TRADE bias from TCC)
+  const noDirectionalSignal = props.side == null;
+
   // Publish diagnostics for AI Review
   useEffect(() => {
-    if (typeof window === "undefined" || !result) return;
+    if (typeof window === "undefined") return;
+    const w = window as unknown as { __profitMaximizerDiag?: unknown };
+    if (noDirectionalSignal) {
+      w.__profitMaximizerDiag = {
+        version: "3.3.0",
+        directionAware: true,
+        biasSide: "NONE",
+        targetSource: "n/a (no directional setup)",
+        callsScanned: sideCounts.calls,
+        putsScanned: sideCounts.puts,
+        contractsEvaluated: 0,
+        finalContract: null,
+        budgetUsd: budget,
+      };
+      return;
+    }
+    if (!result) return;
     const total = result.scored.length;
     const rejected = result.scored.filter((s) => s.rejected);
     const reasonsCount: Record<string, number> = {};
@@ -290,13 +321,17 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     const affordablePos = effectiveBudget === Infinity
       ? positiveRoi
       : result.scored.filter((s) => s.pick.expectedRoi > 0 && !s.rejected && s.pick.currentPremium * 100 <= effectiveBudget).length;
-    (window as unknown as { __profitMaximizerDiag?: unknown }).__profitMaximizerDiag = {
-      version: "3.2.0",
+    w.__profitMaximizerDiag = {
+      version: "3.3.0",
+      directionAware: true,
+      biasSide: props.side === "C" ? "CALL" : "PUT",
       probabilityModel: PROB_MODEL_VERSION,
       evFormula: "EV = ROI% × Probability (lottery contracts ×0.35)",
       budgetUsd: budget,
       effectiveBudget: effectiveBudget === Infinity ? null : effectiveBudget,
       contractsEvaluated: total,
+      callsScanned: props.side === "C" ? total : 0,
+      putsScanned: props.side === "P" ? total : 0,
       contractsRejected: rejected.length,
       positiveRoiContracts: positiveRoi,
       affordablePositiveRoi: affordablePos,
@@ -304,12 +339,30 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
       probabilityCap: MAX_PROBABILITY,
       confidenceCap: MAX_CONFIDENCE,
       lotteryThresholdUsd: LOTTERY_THRESHOLD,
-      targetSource: props.side === "C" ? "Trade Command Center · Best Call target" : props.side === "P" ? "Trade Command Center · Best Put target" : "n/a",
+      targetSource: props.side === "C" ? "Trade Command Center · Best Call target" : "Trade Command Center · Best Put target",
       targetSpyPrice: props.spyTarget,
       targetSpxPrice: result.spxTarget,
       filters: "ROI > 0 · prob ≥ 10% · quality ≥ C · estAtTarget > entry · |strike-target| ≤ 3× expectedMove",
     };
-  }, [result, budget, effectiveBudget, props.side, props.spyTarget]);
+  }, [result, budget, effectiveBudget, props.side, props.spyTarget, noDirectionalSignal, sideCounts]);
+
+  // NO TRADE branch — direction-aware
+  if (noDirectionalSignal) {
+    // Clear any stale published recommendation so summary card shows "no trade".
+    if (typeof window !== "undefined") {
+      (window as unknown as { __profitMaximizerRec?: unknown }).__profitMaximizerRec = null;
+    }
+    return (
+      <div className="mb-4 rounded-lg border-2 border-dashed border-border bg-background/40 p-3">
+        <div className="mb-1 text-sm font-bold text-muted-foreground">
+          Profit Maximizer v3.3 — No Trade
+        </div>
+        <div className="text-xs text-muted-foreground">
+          No high-quality directional setup detected. Calls scanned: {sideCounts.calls} · Puts scanned: {sideCounts.puts}.
+        </div>
+      </div>
+    );
+  }
 
   if (!ready || !result || !result.opt.bestRoi) {
     return (
@@ -406,6 +459,43 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     ? (expectedGainDollars / capitalRequired) * 100
     : 0;
 
+  // ---- Publish authoritative recommendation snapshot (v3.3 single source of truth) ----
+  if (typeof window !== "undefined") {
+    const w = window as unknown as { __profitMaximizerRec?: unknown };
+    if (recommended && !noValid && !noAffordable && projectedGain > 0) {
+      w.__profitMaximizerRec = {
+        version: "3.3.0",
+        source: "Profit Maximizer",
+        side,
+        sideLabel: side === "C" ? "CALL" : "PUT",
+        contractLabel: `SPX ${recommended.pick.contract.strike.toFixed(0)}${side}`,
+        strike: recommended.pick.contract.strike,
+        expiration: recommended.pick.contract.expiration,
+        spyTarget: props.spyTarget,
+        spxTarget,
+        premium: entryPx,
+        estAtTarget: targetPx,
+        projectedRoiPct: recommended.pick.expectedRoi * 100,
+        probabilityPct: recommended.probabilityV2 * 100,
+        qualityGrade: recommended.qualityGrade,
+        qualityScore: recommended.qualityScore,
+        evScore: recommended.evScore,
+        budget,
+        effectiveBudget: effectiveBudget === Infinity ? null : effectiveBudget,
+        contracts,
+        capitalRequired,
+        expectedGain: expectedGainDollars,
+        expectedRoiPct,
+        tp1: tp1Px,
+        tp2: tp2Px,
+        tp3: tp3Px,
+        sellLimit: sellLimitPx,
+      };
+    } else {
+      w.__profitMaximizerRec = null;
+    }
+  }
+
   const reasonFor = (label: "Best ROI" | "Best Balanced" | "Best Affordable", s: Scored | null) => {
     if (!s) return "—";
     if (label === "Best ROI") return `Highest projected return (${pct(s.pick.expectedRoi * 100)}).`;
@@ -458,7 +548,7 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
     <div className={`mb-4 rounded-lg border-2 p-3 ${sideAccent}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className={`text-sm font-bold ${sideTone}`}>
-          Profit Maximizer v3.2 — Best {labelSide}
+          Profit Maximizer v3.3 — Best {labelSide}
         </div>
         <span className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px]">
           Target SPY {props.spyTarget != null ? fmt(props.spyTarget, 0) : "—"} → SPX {fmt(spxTarget, 0)} · {dte}d · expMove ±{fmt(expectedMove, 1)}
