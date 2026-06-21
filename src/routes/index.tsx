@@ -5020,6 +5020,13 @@ type OutcomeDerived = {
   favorablePct: number;
   adversePct: number;
   movePct: number;
+  /** Per-target hit/minutes — populated when wall levels are passed in. */
+  targets: {
+    gammaWall: { hit: boolean | null; minutes: number | null };
+    magnet: { hit: boolean | null; minutes: number | null };
+    callWall: { hit: boolean | null; minutes: number | null };
+    putWall: { hit: boolean | null; minutes: number | null };
+  };
 };
 
 // ET time helpers
