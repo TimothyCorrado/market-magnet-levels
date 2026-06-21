@@ -10,8 +10,6 @@ import {
   type ContractPick,
   type OptimizerOutput,
 } from "@/lib/contract-optimizer-v2";
-import { buildTakeProfitPlan } from "@/lib/take-profit-engine";
-import { computePositionSizing } from "@/lib/position-sizing";
 
 type SpxChainLike = {
   expiration: string;
@@ -153,39 +151,77 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
   const sideAccent = side === "C" ? "border-bull/40 bg-bull/5" : "border-bear/40 bg-bear/5";
   const labelSide = side === "C" ? "Call" : "Put";
 
-  const bestRoi = opt.bestRoi!;
+  // ---- Position sizing inputs (drive affordability + contract selection) ----
+  const acct = parseFloat(accountSize);
+  const rp = parseFloat(riskPct);
+  const hasSizingInputs = Number.isFinite(acct) && acct > 0 && Number.isFinite(rp) && rp > 0;
+  const maxCapital = hasSizingInputs ? acct * (rp / 100) : Infinity;
+
+  // ---- Affordability-aware pick selection ----
+  // Default to the unconstrained Best ROI. If user supplied account+risk,
+  // search the ranked list for the highest-ROI contract that fits the budget.
+  const unconstrainedBestRoi = opt.bestRoi!;
+  const affordableCandidates = hasSizingInputs
+    ? opt.ranked
+        .filter((p) => p.currentPremium * 100 <= maxCapital)
+        .sort((a, b) => b.expectedRoi - a.expectedRoi)
+    : [];
+  const noAffordable = hasSizingInputs && affordableCandidates.length === 0;
+  const bestRoi: ContractPick = hasSizingInputs && affordableCandidates[0]
+    ? affordableCandidates[0]
+    : unconstrainedBestRoi;
+  const affordabilityDowngrade =
+    hasSizingInputs &&
+    !noAffordable &&
+    bestRoi.contract.strike !== unconstrainedBestRoi.contract.strike;
+
   const balanced = opt.bestRiskAdjusted;
   const safer = opt.bestProbability;
 
-  // Build TP plan in OPTION-PRICE units (entry = currentPremium, target = est at target)
-  // The take-profit engine uses absolute price math, so feed option prices directly.
-  const tp = buildTakeProfitPlan({
-    side,
-    entry: bestRoi.currentPremium,
-    stop: Math.max(0.05, bestRoi.currentPremium * 0.5),
-    target: bestRoi.estimatedPremiumAtTarget,
-    spot: bestRoi.currentPremium,
-    regime: props.regime ?? null,
-    targetHitRate: props.targetHitRate ?? null,
-    avgOvershootPct: props.avgOvershootPct ?? null,
-  });
+  // ---- TP ladder (explicit math; do NOT use take-profit engine here) ----
+  // Per spec:
+  //   TP1 = entry + 33% of projected gain
+  //   TP2 = entry + 66% of projected gain
+  //   TP3 = estimated premium at target
+  //   Suggested sell-limit = TP3
+  const entryPx = bestRoi.currentPremium;
+  const targetPx = bestRoi.estimatedPremiumAtTarget;
+  const projectedGain = Math.max(0, targetPx - entryPx);
+  const tp1Px = entryPx + projectedGain * 0.33;
+  const tp2Px = entryPx + projectedGain * 0.66;
+  const tp3Px = entryPx + projectedGain; // == targetPx when gain >= 0
+  const sellLimitPx = tp3Px;
+  const ladder = [
+    { label: "TP1", px: tp1Px, frac: 0.33 },
+    { label: "TP2", px: tp2Px, frac: 0.66 },
+    { label: "TP3", px: tp3Px, frac: 1.0 },
+  ];
 
-  const tp1 = tp.levels[0];
-  const tp2 = tp.levels[1];
-  const tp3 = tp.levels[2];
-
-  // Position sizing
-  const acct = parseFloat(accountSize);
-  const rp = parseFloat(riskPct);
-  const sizing =
-    Number.isFinite(acct) && acct > 0 && Number.isFinite(rp) && rp > 0
-      ? computePositionSizing({
-          accountSize: acct,
-          riskPerTradePct: rp / 100,
-          currentPremium: bestRoi.currentPremium,
-          expectedPremiumAtTarget: bestRoi.estimatedPremiumAtTarget,
-        })
-      : null;
+  // ---- Position sizing math (recomputed on every input change) ----
+  let sizing: null | {
+    contracts: number;
+    capitalRequired: number;
+    maxRiskDollars: number;
+    expectedGainDollars: number;
+    expectedRoiPct: number;
+  } = null;
+  if (hasSizingInputs && !noAffordable) {
+    const perContractCost = entryPx * 100;
+    const perContractGain = projectedGain * 100;
+    const contracts = perContractCost > 0
+      ? Math.max(0, Math.floor(maxCapital / perContractCost))
+      : 0;
+    const capitalRequired = contracts * perContractCost;
+    sizing = {
+      contracts,
+      capitalRequired,
+      maxRiskDollars: capitalRequired,
+      expectedGainDollars: contracts * perContractGain,
+      expectedRoiPct: capitalRequired > 0
+        ? ((contracts * perContractGain) / capitalRequired) * 100
+        : 0,
+    };
+  }
 
   const riskLabel = (p: ContractPick) =>
     p.expectedRoi > 1.5 ? "High" : p.expectedRoi > 0.6 ? "Moderate" : "Low";
@@ -200,6 +236,21 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
           Target SPX ${fmt(spxTarget, 0)} · {dte}d · {opt.diagnostics.sampledCount} evaluated
         </span>
       </div>
+
+      {noAffordable && (
+        <div className="mb-3 rounded-md border border-bear/50 bg-bear/10 p-2 text-[11px] text-bear">
+          No affordable SPX contract fits this risk limit
+          (max capital {dollars(maxCapital)}). Increase account size, raise max
+          risk %, or trade SPY/XSP instead.
+        </div>
+      )}
+      {affordabilityDowngrade && (
+        <div className="mb-3 rounded-md border border-magnet/40 bg-magnet/10 p-2 text-[11px]">
+          Best unconstrained ROI was SPX {unconstrainedBestRoi.contract.strike.toFixed(0)}{side}
+          {" "}(${fmt(unconstrainedBestRoi.currentPremium)} / contract) — too expensive for your
+          risk budget. Showing best affordable contract instead.
+        </div>
+      )}
 
       {/* RECOMMENDED TRADE */}
       <div className="mb-3 rounded-md border border-border bg-background/60 p-3">
@@ -216,16 +267,16 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
           </span>
         </div>
         <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono text-[11px] sm:grid-cols-3">
-          <div><span className="text-muted-foreground">Current Premium:</span> ${fmt(bestRoi.currentPremium)}</div>
-          <div><span className="text-muted-foreground">Est. @ Target:</span> <span className={sideTone}>${fmt(bestRoi.estimatedPremiumAtTarget)}</span></div>
+          <div><span className="text-muted-foreground">Current Premium:</span> ${fmt(entryPx)}</div>
+          <div><span className="text-muted-foreground">Est. @ Target:</span> <span className={sideTone}>${fmt(targetPx)}</span></div>
           <div><span className="text-muted-foreground">Projected Gain:</span> <span className={sideTone}>{pct(bestRoi.expectedRoi * 100, 0)}</span></div>
-          <div><span className="text-muted-foreground">$ Gain / contract:</span> {dollars(bestRoi.expectedDollarGain)}</div>
+          <div><span className="text-muted-foreground">$ Gain / contract:</span> {dollars(projectedGain * 100)}</div>
           <div><span className="text-muted-foreground">Probability:</span> {(bestRoi.probabilityScore * 100).toFixed(0)}%</div>
-          <div><span className="text-muted-foreground">Suggested Sell Limit:</span> <span className="font-bold">${fmt(Math.max(0, bestRoi.estimatedPremiumAtTarget * 0.99))}</span></div>
+          <div><span className="text-muted-foreground">Sell Limit (TP3):</span> <span className="font-bold">${fmt(sellLimitPx)}</span></div>
         </div>
         <div className="mt-2 text-[11px] text-muted-foreground">
-          Why: highest projected ROI if SPX reaches {fmt(spxTarget, 0)}.
-          {" "}Higher-ROI contracts decay faster and have lower probability — manage with TP levels below.
+          Why: highest projected ROI {hasSizingInputs ? "that fits your risk budget" : ""} if SPX reaches {fmt(spxTarget, 0)}.
+          {" "}Manage with TP levels below.
         </div>
       </div>
 
@@ -260,25 +311,29 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
           Sell-Limit Ladder (option price)
         </div>
         <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
-          {[tp1, tp2, tp3].map((lvl) => (
-            <div key={lvl.label} className="rounded border border-border bg-background/60 p-2">
-              <div className="text-[10px] uppercase text-muted-foreground">{lvl.label}</div>
-              <div className="text-sm font-bold">${fmt(Math.max(0, lvl.exitPrice))}</div>
-              <div className="text-[10px] text-muted-foreground">
-                {lvl.expectedRoiPct != null ? pct(lvl.expectedRoiPct, 0) : `${(lvl.pctOfTarget * 100).toFixed(0)}%`}
+          {ladder.map((lvl) => {
+            const roiPct = entryPx > 0 ? ((lvl.px - entryPx) / entryPx) * 100 : 0;
+            return (
+              <div key={lvl.label} className="rounded border border-border bg-background/60 p-2">
+                <div className="text-[10px] uppercase text-muted-foreground">{lvl.label}</div>
+                <div className="text-sm font-bold">${fmt(lvl.px)}</div>
+                <div className="text-[10px] text-muted-foreground">
+                  {projectedGain > 0 ? pct(roiPct, 0) : `${(lvl.frac * 100).toFixed(0)}%`}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <div className="mt-1 text-[11px] text-muted-foreground">
-          Recommended: sell limit <span className="font-mono font-bold">${fmt(Math.max(0, tp3.exitPrice))}</span> for the full move; scale out at TP1/TP2 to lock risk.
+          Entry ${fmt(entryPx)} → Target ${fmt(targetPx)} (gain ${fmt(projectedGain)}).
+          {" "}Suggested sell limit <span className="font-mono font-bold">${fmt(sellLimitPx)}</span>; scale out at TP1/TP2 to lock risk.
         </div>
       </div>
 
-      {/* POSITION SIZING (OPTIONAL) */}
+      {/* POSITION SIZING */}
       <div className="rounded-md border border-border bg-background/40 p-2">
         <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Position Sizing (optional)
+          Position Sizing
         </div>
         <div className="flex flex-wrap items-end gap-2 text-[11px]">
           <label className="flex flex-col">
@@ -301,16 +356,26 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
               className="w-20 rounded border border-border bg-background px-1.5 py-0.5 font-mono"
             />
           </label>
-          {sizing && sizing.recommendedContracts > 0 ? (
-            <div className="flex flex-1 flex-wrap gap-x-4 gap-y-1 font-mono text-[11px]">
-              <div><span className="text-muted-foreground">Contracts:</span> <span className="font-bold">{sizing.recommendedContracts}</span></div>
-              <div><span className="text-muted-foreground">Capital:</span> {dollars(sizing.capitalRequired)}</div>
-              <div><span className="text-muted-foreground">Max Risk:</span> {dollars(sizing.maxLossDollars)}</div>
-              <div><span className="text-muted-foreground">Expected Gain:</span> <span className={sideTone}>{dollars(sizing.expectedGainDollars)}</span></div>
-            </div>
+          {hasSizingInputs ? (
+            noAffordable ? (
+              <div className="flex-1 text-[11px] text-bear">
+                Max capital {dollars(maxCapital)} — no SPX {labelSide} contract on the chain fits.
+              </div>
+            ) : sizing && sizing.contracts > 0 ? (
+              <div className="flex flex-1 flex-wrap gap-x-4 gap-y-1 font-mono text-[11px]">
+                <div><span className="text-muted-foreground">Max Capital:</span> {dollars(maxCapital)}</div>
+                <div><span className="text-muted-foreground">Contracts:</span> <span className="font-bold">{sizing.contracts}</span></div>
+                <div><span className="text-muted-foreground">Capital Req:</span> {dollars(sizing.capitalRequired)}</div>
+                <div><span className="text-muted-foreground">Max Risk:</span> {dollars(sizing.maxRiskDollars)}</div>
+                <div><span className="text-muted-foreground">Exp. Gain:</span> <span className={sideTone}>{dollars(sizing.expectedGainDollars)}</span></div>
+                <div><span className="text-muted-foreground">Exp. ROI:</span> <span className={sideTone}>{pct(sizing.expectedRoiPct, 0)}</span></div>
+              </div>
+            ) : (
+              <div className="text-[11px] text-bear">Budget too small for 1 contract.</div>
+            )
           ) : (
             <div className="text-[11px] text-muted-foreground">
-              Enter account size + risk % to compute contract count.
+              Enter account size + risk % to size the trade.
             </div>
           )}
         </div>
