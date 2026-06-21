@@ -39,10 +39,10 @@ export type ProfitMaximizerInputs = {
 const BUDGET_KEY = "tradeBudgetUsd";
 const BUDGET_PRESETS = [250, 500, 1000, 2500, 5000];
 const DEFAULT_BUDGET = 500;
-const PROB_MODEL_VERSION = "v2.1";
+const PROB_MODEL_VERSION = "v2.2";
 const MAX_PROBABILITY = 0.90;
 const MAX_CONFIDENCE = 0.90;
-const MIN_PROBABILITY = 0.05;
+const MIN_PROBABILITY = 0.10; // v3.2: floor raised from 5% → 10%
 const LOTTERY_THRESHOLD = 0.50;
 
 function fmt(n: number, d = 2): string {
