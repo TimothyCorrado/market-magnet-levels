@@ -442,6 +442,7 @@ function computeLevels(data: OptionsData, rangePct: number): Levels {
   return {
     callWall, putWall, magnet, gammaWall,
     activeMagnet, magnetQuality, magnetDistPct, magnetOverriddenByGamma,
+    magnetIntegrity,
     supports, resistances, visible, pool,
   };
 }
