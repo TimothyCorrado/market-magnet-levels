@@ -350,21 +350,34 @@ export function StrikeMap(props: Props) {
                 </div>
               </div>
               {chips.length > 0 && (
-                <div className="flex flex-wrap justify-center gap-1 pb-1">
-                  {chips.map((c, i) => (
-                    <span
-                      key={`${b.strike}-${i}-${c.label}`}
-                      className={`rounded px-1.5 text-[10px] ${
-                        c.side === "support"
-                          ? "bg-bull/15 text-bull"
-                          : c.side === "resistance"
-                            ? "bg-bear/15 text-bear"
-                            : "bg-magnet/20 text-magnet"
-                      }`}
-                    >
-                      {c.label}
-                    </span>
-                  ))}
+                <div
+                  className={`flex flex-wrap justify-center gap-1 pb-1 ${
+                    b.totalScore >= 3 || isTopSup || isTopRes || isMagnet
+                      ? ""
+                      : "max-h-0 overflow-hidden opacity-0 transition-all hover:max-h-12 hover:opacity-100"
+                  }`}
+                >
+                  {chips.map((c, i) => {
+                    // Hierarchy: SPX/SPY walls and Wall Clusters are primary;
+                    // raw OI is secondary (smaller, muted).
+                    const isSecondary = /OI$/.test(String(c.label));
+                    return (
+                      <span
+                        key={`${b.strike}-${i}-${c.label}`}
+                        className={`rounded px-1.5 text-[10px] ${
+                          isSecondary ? "opacity-60" : ""
+                        } ${
+                          c.side === "support"
+                            ? "bg-bull/15 text-bull"
+                            : c.side === "resistance"
+                              ? "bg-bear/15 text-bear"
+                              : "bg-magnet/20 text-magnet"
+                        }`}
+                      >
+                        {c.label}
+                      </span>
+                    );
+                  })}
                   {more > 0 && (
                     <span className="rounded bg-muted px-1.5 text-[10px] text-muted-foreground">
                       +{more}
