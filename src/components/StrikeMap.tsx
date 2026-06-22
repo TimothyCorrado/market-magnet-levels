@@ -55,8 +55,10 @@ export function StrikeMap(props: Props) {
           gammaHitRate: props.gammaHitRate,
           magnetHitRate: props.magnetHitRate,
         },
+        ticker: props.ticker,
       }),
     [
+      props.ticker,
       props.price,
       props.visibleRows,
       props.spyLevels,
