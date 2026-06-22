@@ -506,8 +506,8 @@ export function buildInstitutionalStrikeMap(args: {
       const distFromLow = (price - gravityZone.low) / span; // can be < 0 or > 1
       const distFromHigh = (gravityZone.high - price) / span;
       // Wall agreement strength → strengthens stay
-      if (wallAgreement?.consensusStrength != null) {
-        const cs = wallAgreement.consensusStrength;
+      if (wallAgreement?.agreementScore != null) {
+        const cs = wallAgreement.agreementScore;
         stay += Math.min(20, cs * 2);
         factors.push(`Wall agreement ${cs.toFixed(1)}/10 → +stay`);
       }
