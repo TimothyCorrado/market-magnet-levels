@@ -443,22 +443,124 @@ export function buildInstitutionalStrikeMap(args: {
       ? +(((oiMagnet - gravityCenter) / price) * 100).toFixed(2)
       : null;
 
+  // ── v4.0 GRAVITY STATE ENGINE ─────────────────────────────────────────────
+  const insideGravity = !!(gravityZone && price >= gravityZone.low && price <= gravityZone.high);
+  const now = Date.now();
+  const histKey = ticker || "default";
+  const hist = (PRICE_HISTORY.get(histKey) ?? []).filter((h) => now - h.t < HISTORY_MS);
+  hist.push({ t: now, price, insideGravity });
+  if (hist.length > HISTORY_MAX) hist.splice(0, hist.length - HISTORY_MAX);
+  PRICE_HISTORY.set(histKey, hist);
+  const wasInsideRecently = hist.slice(0, -1).some((h) => h.insideGravity);
+
+  let state: GravityState = "No Gravity";
+  let stateIcon = "·";
+  let stateTone: MarketStructure["stateTone"] = "neutral";
+  if (gravityZone) {
+    if (ceiling && price > ceiling.high) {
+      state = "Escaping Up"; stateIcon = "🚀"; stateTone = "bull";
+    } else if (floor && price < floor.low) {
+      state = "Escaping Down"; stateIcon = "🚀"; stateTone = "bear";
+    } else if (insideGravity) {
+      state = "Pinning Inside Gravity"; stateIcon = "🟡"; stateTone = "magnet";
+    } else if (wasInsideRecently) {
+      state = "Rejecting From Gravity"; stateIcon = "🔴"; stateTone = "bear";
+    } else {
+      state = "Pulling Into Gravity"; stateIcon = "🟢"; stateTone = "bull";
+    }
+  }
+
+  // ── v4.0 LIKELY PATH (state-aware) ────────────────────────────────────────
+  const zLabel = gravityZone
+    ? (gravityZone.low === gravityZone.high ? `${gravityZone.low}` : `${gravityZone.low}–${gravityZone.high}`)
+    : "—";
   const likelyPath = (() => {
     if (!gravityZone) return null;
-    const zoneLabel =
-      gravityZone.low === gravityZone.high
-        ? `${gravityZone.low}`
-        : `${gravityZone.low}–${gravityZone.high}`;
-    if (price < gravityZone.low) {
-      const nextRes = ceiling ? ` → ${ceiling.low} test` : "";
-      return `${price.toFixed(2)} → ${zoneLabel}${nextRes}`;
+    switch (state) {
+      case "Pulling Into Gravity":
+        return `${price.toFixed(2)} → ${gravityZone.center.toFixed(2)}`;
+      case "Pinning Inside Gravity":
+        return `${gravityZone.low} ↔ ${gravityZone.high} rotation`;
+      case "Rejecting From Gravity":
+        return price < gravityZone.low && floor
+          ? `${gravityZone.low} → ${floor.high} → ${floor.low}`
+          : price > gravityZone.high && ceiling
+            ? `${gravityZone.high} → ${ceiling.low} → ${ceiling.high}`
+            : `Rejecting ${zLabel}`;
+      case "Escaping Up":
+        return `${gravityZone.high} → ${ceiling?.low ?? "—"}${ceiling ? ` → ${ceiling.high}` : ""}`;
+      case "Escaping Down":
+        return `${gravityZone.low} → ${floor?.high ?? "—"}${floor ? ` → ${floor.low}` : ""}`;
+      default:
+        return `Inside gravity ${zLabel}`;
     }
-    if (price > gravityZone.high) {
-      const nextSup = floor ? ` → ${floor.high} test` : "";
-      return `${price.toFixed(2)} → ${zoneLabel}${nextSup}`;
-    }
-    return `Inside gravity ${zoneLabel} — pin/breakout watch`;
   })();
+
+  // ── v4.0 BREAKOUT PROBABILITIES ───────────────────────────────────────────
+  const breakoutOdds = (() => {
+    const factors: string[] = [];
+    let stay = 50;
+    let upBias = 0; // positive = leans up, negative = leans down
+    if (gravityZone) {
+      const span = Math.max(0.01, gravityZone.high - gravityZone.low);
+      const distFromLow = (price - gravityZone.low) / span; // can be < 0 or > 1
+      const distFromHigh = (gravityZone.high - price) / span;
+      // Wall agreement strength → strengthens stay
+      if (wallAgreement?.consensusStrength != null) {
+        const cs = wallAgreement.consensusStrength;
+        stay += Math.min(20, cs * 2);
+        factors.push(`Wall agreement ${cs.toFixed(1)}/10 → +stay`);
+      }
+      // Historical hit rate (gamma/magnet pin behaviour)
+      const hitAvg = (gammaHit + magnetHit) / 2;
+      stay += (hitAvg - 0.5) * 30;
+      factors.push(`Historical pin ${(hitAvg * 100).toFixed(0)}%`);
+      // Distance from gravity edges — closer to an edge → easier to break
+      if (insideGravity) {
+        const edge = Math.min(distFromLow, distFromHigh);
+        stay -= (0.5 - edge) * 25;
+        upBias += (distFromLow - 0.5) * 20; // top of zone leans up
+      } else if (price < gravityZone.low) {
+        stay -= 15;
+        upBias += 15;
+        factors.push("Below gravity → likely pull up");
+      } else {
+        stay -= 15;
+        upBias -= 15;
+        factors.push("Above gravity → likely pull down");
+      }
+      // Gamma concentration in zone
+      const gammaInZone = bins
+        .filter((b) => b.strike >= gravityZone.low && b.strike <= gravityZone.high)
+        .reduce((a, b) => a + b.weights.gamma, 0);
+      if (gammaInZone > 0.5) {
+        stay += 8;
+        factors.push("Gamma concentration in zone → +stay");
+      }
+      // External confirmations
+      if (spxConfirmAgrees === true) { factors.push("SPX confirms"); }
+      if (spxConfirmAgrees === false) { stay -= 6; factors.push("SPX conflict"); }
+      if (esConfirmAgrees === true) { factors.push("ES confirms"); }
+      if (esConfirmAgrees === false) { stay -= 6; factors.push("ES conflict"); }
+      // Ceiling/floor strength reduces break in that direction
+      if (ceiling) upBias -= Math.min(10, ceiling.strength);
+      if (floor) upBias += Math.min(10, floor.strength);
+    } else {
+      factors.push("No gravity zone — odds unreliable");
+    }
+    stay = clamp(stay, 15, 85);
+    const breakTotal = 100 - stay;
+    // Map upBias [-30..30] → up share of breakTotal
+    const upShare = clamp(0.5 + upBias / 60, 0.05, 0.95);
+    const up = Math.round(breakTotal * upShare);
+    const down = Math.round(breakTotal - up);
+    return { stay: Math.round(stay), up, down, factors };
+  })();
+
+  // Canonical primary support / resistance for the entire app:
+  // prefer Floor.high / Ceiling.low (zone edges) → fall back to top clusters.
+  const canonicalSupport = floor?.high ?? primarySupport;
+  const canonicalResistance = ceiling?.low ?? primaryResistance;
 
   const marketStructure: MarketStructure = {
     floor,
@@ -469,6 +571,12 @@ export function buildInstitutionalStrikeMap(args: {
     oiMagnetAgreesWithGravity,
     oiMagnetVsGravityPct,
     likelyPath,
+    state,
+    stateIcon,
+    stateTone,
+    breakoutOdds,
+    primarySupport: canonicalSupport,
+    primaryResistance: canonicalResistance,
   };
 
   // ── Directional Pull — target gravity zone first ──────────────────────────
