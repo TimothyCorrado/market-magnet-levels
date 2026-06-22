@@ -702,23 +702,40 @@ export function ProfitMaximizerPanel(props: ProfitMaximizerInputs) {
   const histHit =
     props.targetHitRate != null && props.targetHitRate > 0 ? props.targetHitRate / 100 : null;
 
-  // Default per-side targets. If a dedicated call/put target wasn't provided,
-  // fall back to (a) spyTarget for the bias side, (b) the active magnet target
-  // implied by Directional Pull, or (c) spyPrice + 0.25%/0.25% as a soft default
-  // so the optimizer can still rank contracts.
+  // v3.7 — read shared marketStructure for Gravity-zone target preference.
+  const [marketStructure, setMarketStructure] = useState<any>(null);
+  useEffect(() => {
+    const read = () => {
+      if (typeof window === "undefined") return;
+      setMarketStructure((window as any).__marketStructure ?? null);
+    };
+    read();
+    const id = setInterval(read, 2000);
+    return () => clearInterval(id);
+  }, []);
+
+  // Default per-side targets. v3.7: prefer Institutional Gravity Zone over
+  // legacy magnet — upper-edge for calls, floor.high for puts. Falls back to
+  // the prop-supplied target or a soft default so the optimizer can still rank.
   const callTarget = useMemo(() => {
+    if (marketStructure?.gravityZone?.high != null && props.spyPrice != null && props.spyPrice < marketStructure.gravityZone.high) {
+      return marketStructure.gravityZone.high;
+    }
     if (props.spyTargetCall != null) return props.spyTargetCall;
     if (props.side === "C" && props.spyTarget != null) return props.spyTarget;
     if (props.spyPrice != null) return props.spyPrice * 1.0025;
     return null;
-  }, [props.spyTargetCall, props.side, props.spyTarget, props.spyPrice]);
+  }, [marketStructure, props.spyTargetCall, props.side, props.spyTarget, props.spyPrice]);
 
   const putTarget = useMemo(() => {
+    if (marketStructure?.floor?.high != null && props.spyPrice != null && props.spyPrice > marketStructure.floor.high) {
+      return marketStructure.floor.high;
+    }
     if (props.spyTargetPut != null) return props.spyTargetPut;
     if (props.side === "P" && props.spyTarget != null) return props.spyTarget;
     if (props.spyPrice != null) return props.spyPrice * 0.9975;
     return null;
-  }, [props.spyTargetPut, props.side, props.spyTarget, props.spyPrice]);
+  }, [marketStructure, props.spyTargetPut, props.side, props.spyTarget, props.spyPrice]);
 
   const callRes = useMemo<SideResult | null>(() => {
     if (!ready || callTarget == null) return null;
