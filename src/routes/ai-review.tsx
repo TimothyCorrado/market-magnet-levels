@@ -1374,7 +1374,7 @@ ${checks.join("\n")}
 
 ---
 
-### v3.7.0 — Institutional Gravity Diagnostics
+### v4.0.0 — Institutional Gravity Engine Diagnostics
 
 ${(() => {
   const ms: any = typeof window !== "undefined" ? (window as any).__marketStructure : null;
@@ -1391,27 +1391,37 @@ ${(() => {
     for (const l of labels) if (!uniq.includes(l)) uniq.push(l);
     return uniq.slice(0, 6).join(", ");
   };
-  // Consistency check across panels
+  // Single-source-of-truth check: every panel must consume __marketStructure.
   const mmL: any = (window as any).__marketMap ?? null;
   const tccL: any = (window as any).__marketWallsTCC ?? null;
   const pmL: any = (window as any).__profitMaximizerDual ?? null;
   const gravityCenter = ms.gravityCenter;
   const pmTarget = pmL?.recommendation?.pick?.contract?.strike ?? null;
+  const near = (a: any, b: any, tol = 0.5) =>
+    a != null && b != null && Math.abs(a - b) <= tol;
+  const fail = (cond: boolean) => (cond ? "⚠ FAIL" : "✓");
+  const odds = ms.breakoutOdds ?? { stay: 0, up: 0, down: 0, factors: [] };
   const checkRows = [
+    `- **Gravity State**: ${ms.stateIcon ?? "·"} **${ms.state ?? "—"}**`,
+    `- **Breakout Odds**: Stay ${odds.stay}% · Up ${odds.up}% · Down ${odds.down}% · ${(odds.factors ?? []).slice(0, 3).join(" / ")}`,
     `- **Floor**: ${zStr(ms.floor)} · strength ${ms.floor?.strength?.toFixed?.(1) ?? "—"}/10`,
     `- **Gravity Zone**: ${zStr(ms.gravityZone)} · center ${ms.gravityCenter ?? "—"} · strength ${ms.gravityZone?.strength?.toFixed?.(1) ?? "—"}/10`,
     `- **Ceiling**: ${zStr(ms.ceiling)} · strength ${ms.ceiling?.strength?.toFixed?.(1) ?? "—"}/10`,
+    `- **Canonical Primary Support**: ${ms.primarySupport ?? "—"}`,
+    `- **Canonical Primary Resistance**: ${ms.primaryResistance ?? "—"}`,
     `- **OI Magnet**: ${ms.oiMagnet ?? "—"} · ${ms.oiMagnetAgreesWithGravity ? "✓ inside gravity" : `⚠ differs (${ms.oiMagnetVsGravityPct ?? "?"}%)`}`,
-    `- **Directional Pull Target**: ${ms.pull?.target ?? "—"} · ${ms.pull?.direction ?? "—"} · ${ms.pull?.strength?.toFixed?.(1) ?? "—"}/10`,
     `- **Contributors (gravity)**: ${contribLabels(ms.gravityZone) || "—"}`,
     `- **Likely Path**: ${ms.likelyPath ?? "—"}`,
   ];
   const consistency = [
-    `- ${mmL && gravityCenter ? "•" : "✓"} Market Map present: ${mmL ? "yes" : "no"}`,
+    `- ${fail(!!tccL && ms.primarySupport != null && tccL.primarySupport != null && !near(tccL.primarySupport, ms.primarySupport))} TCC Primary Support matches gravity engine — ${tccL?.primarySupport ?? "—"} vs ${ms.primarySupport ?? "—"}`,
+    `- ${fail(!!tccL && ms.primaryResistance != null && tccL.primaryResistance != null && !near(tccL.primaryResistance, ms.primaryResistance))} TCC Primary Resistance matches gravity engine — ${tccL?.primaryResistance ?? "—"} vs ${ms.primaryResistance ?? "—"}`,
+    `- ${fail(!!mmL && ms.primarySupport != null && mmL.primarySupport != null && !near(mmL.primarySupport, ms.primarySupport))} Market Map Primary Support matches gravity engine — ${mmL?.primarySupport ?? "—"} vs ${ms.primarySupport ?? "—"}`,
+    `- ${fail(!!mmL && ms.primaryResistance != null && mmL.primaryResistance != null && !near(mmL.primaryResistance, ms.primaryResistance))} Market Map Primary Resistance matches gravity engine — ${mmL?.primaryResistance ?? "—"} vs ${ms.primaryResistance ?? "—"}`,
     `- ${tccL && gravityCenter && Math.abs((tccL.activeMagnet ?? 0) - gravityCenter) > 2 ? "⚠" : "✓"} TCC active magnet vs gravity center — ${tccL?.activeMagnet ?? "—"} vs ${gravityCenter ?? "—"}`,
     `- ${pmTarget && gravityCenter && Math.abs(pmTarget - gravityCenter) > 5 ? "⚠" : "✓"} Profit Maximizer target near gravity — ${pmTarget ?? "—"} vs ${gravityCenter ?? "—"}`,
   ];
-  return `**Engine**: v${ms.version} — single shared marketStructure object.\n\n${checkRows.join("\n")}\n\n**Consistency Check**\n\n${consistency.join("\n")}`;
+  return `**Engine**: v${ms.version} — single shared marketStructure object (states · likely path · breakout odds).\n\n${checkRows.join("\n")}\n\n**Single-Source-of-Truth Consistency Check**\n\n${consistency.join("\n")}`;
 })()}
 
 
