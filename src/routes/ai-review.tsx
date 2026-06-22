@@ -1371,6 +1371,50 @@ ${checks.join("\n")}
 **Directional Pull**: ${sm.pull?.direction ?? "—"}${sm.pull?.target != null ? ` toward ${sm.pull.target}` : ""} · Strength ${sm.pull?.strength?.toFixed?.(1) ?? "—"}/10`;
 })()}
 
+
+---
+
+### v3.7.0 — Institutional Gravity Diagnostics
+
+${(() => {
+  const ms: any = typeof window !== "undefined" ? (window as any).__marketStructure : null;
+  if (!ms) return "- _(Market Structure not yet rendered)_";
+  const zStr = (z: any) => {
+    if (!z) return "—";
+    if (z.low === z.high) return String(z.low);
+    return String(z.low) + "–" + String(z.high);
+  };
+  const contribLabels = (z: any) => {
+    if (!z || !Array.isArray(z.contributors)) return "";
+    const labels = z.contributors.map((c: any) => c.label);
+    const uniq: string[] = [];
+    for (const l of labels) if (!uniq.includes(l)) uniq.push(l);
+    return uniq.slice(0, 6).join(", ");
+  };
+  // Consistency check across panels
+  const mmL: any = (window as any).__marketMap ?? null;
+  const tccL: any = (window as any).__marketWallsTCC ?? null;
+  const pmL: any = (window as any).__profitMaximizerDual ?? null;
+  const gravityCenter = ms.gravityCenter;
+  const pmTarget = pmL?.recommendation?.pick?.contract?.strike ?? null;
+  const checkRows = [
+    `- **Floor**: ${zStr(ms.floor)} · strength ${ms.floor?.strength?.toFixed?.(1) ?? "—"}/10`,
+    `- **Gravity Zone**: ${zStr(ms.gravityZone)} · center ${ms.gravityCenter ?? "—"} · strength ${ms.gravityZone?.strength?.toFixed?.(1) ?? "—"}/10`,
+    `- **Ceiling**: ${zStr(ms.ceiling)} · strength ${ms.ceiling?.strength?.toFixed?.(1) ?? "—"}/10`,
+    `- **OI Magnet**: ${ms.oiMagnet ?? "—"} · ${ms.oiMagnetAgreesWithGravity ? "✓ inside gravity" : `⚠ differs (${ms.oiMagnetVsGravityPct ?? "?"}%)`}`,
+    `- **Directional Pull Target**: ${ms.pull?.target ?? "—"} · ${ms.pull?.direction ?? "—"} · ${ms.pull?.strength?.toFixed?.(1) ?? "—"}/10`,
+    `- **Contributors (gravity)**: ${contribLabels(ms.gravityZone) || "—"}`,
+    `- **Likely Path**: ${ms.likelyPath ?? "—"}`,
+  ];
+  const consistency = [
+    `- ${mmL && gravityCenter ? "•" : "✓"} Market Map present: ${mmL ? "yes" : "no"}`,
+    `- ${tccL && gravityCenter && Math.abs((tccL.activeMagnet ?? 0) - gravityCenter) > 2 ? "⚠" : "✓"} TCC active magnet vs gravity center — ${tccL?.activeMagnet ?? "—"} vs ${gravityCenter ?? "—"}`,
+    `- ${pmTarget && gravityCenter && Math.abs(pmTarget - gravityCenter) > 5 ? "⚠" : "✓"} Profit Maximizer target near gravity — ${pmTarget ?? "—"} vs ${gravityCenter ?? "—"}`,
+  ];
+  return `**Engine**: v${ms.version} — single shared marketStructure object.\n\n${checkRows.join("\n")}\n\n**Consistency Check**\n\n${consistency.join("\n")}`;
+})()}
+
+
 ---
 
 

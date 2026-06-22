@@ -73,7 +73,7 @@ export function StrikeMap(props: Props) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     (window as any).__strikeMap = {
-      version: "3.6.0",
+      version: "3.7.0",
       ticker: props.ticker,
       price: props.price,
       primarySupport: map.primarySupport,
@@ -84,9 +84,19 @@ export function StrikeMap(props: Props) {
       topSupport: map.topSupport,
       topResistance: map.topResistance,
       magnetCluster: map.magnetCluster,
+      marketStructure: map.marketStructure,
       topTen: map.diagnostics.topTen,
       missingLabels: map.diagnostics.missingLabels,
       weightsUsed: map.diagnostics.weightsUsed,
+      generatedAtUtc: new Date().toISOString(),
+    };
+    // Single shared market structure object (Floor / Gravity / Ceiling).
+    (window as any).__marketStructure = {
+      version: "3.7.0",
+      ticker: props.ticker,
+      price: props.price,
+      ...map.marketStructure,
+      pull: map.pull,
       generatedAtUtc: new Date().toISOString(),
     };
   }, [map, props.ticker, props.price]);
@@ -112,44 +122,86 @@ export function StrikeMap(props: Props) {
         ? "text-bear"
         : "text-muted-foreground";
 
+  const ms = map.marketStructure;
+  const zoneLabel = (z: { low: number; high: number } | null) =>
+    !z ? "—" : z.low === z.high ? fmt(z.low) : `${fmt(z.low)}–${fmt(z.high)}`;
+
   const setupLean = (() => {
-    const sup = map.primarySupport;
-    const res = map.primaryResistance;
-    const target = map.pull.target ?? res ?? sup;
-    if (map.pull.direction === "Bullish" && target != null && sup != null) {
-      return `Call scalp toward ${fmt(target)} unless ${fmt(sup)} breaks`;
+    if (ms.gravityZone) {
+      if (props.price < ms.gravityZone.low) {
+        return `Call lean → gravity ${zoneLabel(ms.gravityZone)}${ms.ceiling ? `, then ${fmt(ms.ceiling.low)}` : ""}`;
+      }
+      if (props.price > ms.gravityZone.high) {
+        return `Put lean → gravity ${zoneLabel(ms.gravityZone)}${ms.floor ? `, then ${fmt(ms.floor.high)}` : ""}`;
+      }
+      return `Inside gravity ${zoneLabel(ms.gravityZone)} — pin/breakout`;
     }
-    if (map.pull.direction === "Bearish" && target != null && res != null) {
-      return `Put scalp toward ${fmt(target)} unless ${fmt(res)} breaks`;
-    }
-    return "No clear lean — wait for break of support/resistance";
+    return "No gravity zone — wait for setup";
   })();
 
   return (
     <div className="rounded-lg border border-border bg-card p-3">
-      {/* QUICK-READ HEADER */}
-      <div className="mb-2 grid gap-2 rounded-md border border-primary/30 bg-background/50 p-2 text-xs sm:grid-cols-5">
-        <HeaderCell label="Price" value={fmt(props.price)} tone="text-primary" />
-        <HeaderCell
-          label="Nearest Support"
-          value={map.primarySupport != null ? fmt(map.primarySupport) : "—"}
-          tone="text-bull"
+      {/* QUICK-READ HEADER — FLOOR / GRAVITY / CEILING (3-second read) */}
+      <div className="mb-2 grid gap-1.5 sm:grid-cols-3">
+        <ZoneCell
+          icon="🟢"
+          label="FLOOR"
+          value={zoneLabel(ms.floor)}
+          strength={ms.floor?.strength ?? null}
+          tone="border-bull/50 bg-bull/10 text-bull"
         />
-        <HeaderCell
-          label={`Pull ${pullArrow}`}
-          value={map.pull.target != null ? fmt(map.pull.target) : "—"}
-          tone={pullTone}
+        <ZoneCell
+          icon="🧲"
+          label="GRAVITY"
+          value={zoneLabel(ms.gravityZone)}
+          strength={ms.gravityZone?.strength ?? null}
+          tone="border-magnet/60 bg-magnet/15 text-magnet"
+          big
         />
-        <HeaderCell
-          label="Strongest Resistance"
-          value={map.primaryResistance != null ? fmt(map.primaryResistance) : "—"}
-          tone="text-bear"
+        <ZoneCell
+          icon="🔴"
+          label="CEILING"
+          value={zoneLabel(ms.ceiling)}
+          strength={ms.ceiling?.strength ?? null}
+          tone="border-bear/50 bg-bear/10 text-bear"
         />
-        <div className="rounded border border-border bg-muted/40 p-1.5">
-          <div className="text-[9px] uppercase text-muted-foreground">Setup Lean</div>
-          <div className="font-mono text-[11px]">{setupLean}</div>
+      </div>
+
+      {/* OI MAGNET vs GRAVITY + LIKELY PATH + LEAN */}
+      <div className="mb-2 grid gap-1.5 rounded-md border border-primary/20 bg-background/50 p-2 text-[11px] sm:grid-cols-3">
+        <div>
+          <div className="text-[9px] uppercase text-muted-foreground">OI Magnet</div>
+          <div className="font-mono text-sm">
+            {ms.oiMagnet != null ? fmt(ms.oiMagnet) : "—"}
+            {!ms.oiMagnetAgreesWithGravity && ms.oiMagnet != null && ms.gravityZone && (
+              <span className="ml-2 rounded bg-bear/15 px-1 py-0.5 text-[9px] text-bear">
+                ≠ gravity ({ms.oiMagnetVsGravityPct != null ? `${ms.oiMagnetVsGravityPct > 0 ? "+" : ""}${ms.oiMagnetVsGravityPct}%` : ""})
+              </span>
+            )}
+          </div>
+        </div>
+        <div>
+          <div className="text-[9px] uppercase text-muted-foreground">Directional Pull</div>
+          <div className={`font-mono text-sm font-bold ${pullTone}`}>
+            {pullArrow} {map.pull.direction}
+            {map.pull.target != null && map.pull.direction !== "Neutral"
+              ? ` → ${fmt(map.pull.target)}`
+              : ""}
+            {" · "}
+            <span className="text-muted-foreground">{map.pull.strength.toFixed(1)}/10</span>
+          </div>
+        </div>
+        <div>
+          <div className="text-[9px] uppercase text-muted-foreground">Likely Path</div>
+          <div className="font-mono text-[11px]">{ms.likelyPath ?? setupLean}</div>
         </div>
       </div>
+      {!ms.oiMagnetAgreesWithGravity && ms.oiMagnet != null && ms.gravityZone && (
+        <div className="mb-2 rounded border border-bear/30 bg-bear/5 p-1.5 text-[10px] text-bear">
+          ⚠ OI Magnet {fmt(ms.oiMagnet)} differs from institutional gravity {zoneLabel(ms.gravityZone)} —
+          combined pressure favours the gravity zone.
+        </div>
+      )}
 
       {/* CLUSTER BADGES */}
       <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -306,6 +358,22 @@ function HeaderCell({ label, value, tone }: { label: string; value: string; tone
     <div className="rounded border border-border bg-muted/40 p-1.5">
       <div className="text-[9px] uppercase text-muted-foreground">{label}</div>
       <div className={`font-mono text-sm font-bold ${tone}`}>{value}</div>
+    </div>
+  );
+}
+
+function ZoneCell({
+  icon, label, value, strength, tone, big,
+}: {
+  icon: string; label: string; value: string; strength: number | null; tone: string; big?: boolean;
+}) {
+  return (
+    <div className={`rounded border-2 p-2 ${tone} ${big ? "ring-1 ring-magnet/40" : ""}`}>
+      <div className="flex items-center justify-between text-[10px] uppercase tracking-wider opacity-80">
+        <span>{icon} {label}</span>
+        {strength != null && <span className="font-mono">{strength.toFixed(1)}/10</span>}
+      </div>
+      <div className={`font-mono font-bold ${big ? "text-lg" : "text-base"}`}>{value}</div>
     </div>
   );
 }
