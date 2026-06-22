@@ -805,6 +805,51 @@ function verdictTone(v: "YES" | "NO" | "MAYBE") {
   return v === "YES" ? "bg-bull/20 text-bull border-bull/40" : v === "NO" ? "bg-bear/20 text-bear border-bear/40" : "bg-magnet/15 text-magnet border-magnet/40";
 }
 
+function GravityStrip() {
+  const [ms, setMs] = useState<any>(null);
+  useEffect(() => {
+    const read = () => {
+      if (typeof window === "undefined") return;
+      setMs((window as any).__marketStructure ?? null);
+    };
+    read();
+    const id = setInterval(read, 1500);
+    return () => clearInterval(id);
+  }, []);
+  if (!ms) return null;
+  const z = (zz: any) => (!zz ? "—" : zz.low === zz.high ? fmt(zz.low) : `${fmt(zz.low)}–${fmt(zz.high)}`);
+  return (
+    <div className="mt-2 grid gap-1.5 rounded-md border border-magnet/30 bg-magnet/5 px-3 py-2 text-[11px] sm:grid-cols-4">
+      <div>
+        <div className="text-[9px] uppercase text-muted-foreground">🟢 Floor</div>
+        <div className="font-mono font-bold text-bull">{z(ms.floor)}</div>
+      </div>
+      <div>
+        <div className="text-[9px] uppercase text-muted-foreground">🧲 Institutional Gravity</div>
+        <div className="font-mono font-bold text-magnet">{z(ms.gravityZone)}</div>
+      </div>
+      <div>
+        <div className="text-[9px] uppercase text-muted-foreground">🔴 Ceiling</div>
+        <div className="font-mono font-bold text-bear">{z(ms.ceiling)}</div>
+      </div>
+      <div>
+        <div className="text-[9px] uppercase text-muted-foreground">OI Magnet</div>
+        <div className="font-mono">
+          {ms.oiMagnet != null ? fmt(ms.oiMagnet) : "—"}
+          {!ms.oiMagnetAgreesWithGravity && ms.oiMagnet != null && ms.gravityZone && (
+            <span className="ml-1 rounded bg-bear/15 px-1 text-[9px] text-bear">≠ gravity</span>
+          )}
+        </div>
+      </div>
+      {ms.likelyPath && (
+        <div className="sm:col-span-4 border-t border-magnet/20 pt-1 text-[10px] text-muted-foreground">
+          Likely path: <span className="font-mono text-foreground">{ms.likelyPath}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function DirectionalPullPanel({ pull }: { pull: DirectionalPull }) {
   const tone =
     pull.direction === "Bullish"
@@ -814,7 +859,8 @@ function DirectionalPullPanel({ pull }: { pull: DirectionalPull }) {
         : "bg-secondary/40 border-border text-foreground";
   return (
     <div className={`mt-2 rounded-md border px-3 py-2 ${tone}`}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <GravityStrip />
+      <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <div className="text-[10px] uppercase tracking-wider opacity-80">
             Directional Pull
