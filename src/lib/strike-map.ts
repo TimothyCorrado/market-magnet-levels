@@ -83,6 +83,21 @@ export type Zone = {
   contributors: Contributor[];
 };
 
+export type GravityState =
+  | "Pulling Into Gravity"
+  | "Pinning Inside Gravity"
+  | "Rejecting From Gravity"
+  | "Escaping Up"
+  | "Escaping Down"
+  | "No Gravity";
+
+export type BreakoutOdds = {
+  stay: number; // 0..100
+  up: number;
+  down: number;
+  factors: string[];
+};
+
 export type MarketStructure = {
   floor: Zone | null;
   gravityZone: Zone | null;
@@ -92,7 +107,20 @@ export type MarketStructure = {
   oiMagnetAgreesWithGravity: boolean;
   oiMagnetVsGravityPct: number | null;
   likelyPath: string | null;
+  state: GravityState;
+  stateIcon: string;
+  stateTone: "bull" | "bear" | "magnet" | "neutral";
+  breakoutOdds: BreakoutOdds;
+  /** Canonical source of truth — every panel must read these. */
+  primarySupport: number | null;
+  primaryResistance: number | null;
 };
+
+// ── Price-history cache for state detection (module-scoped, per ticker) ─────
+type HistEntry = { t: number; price: number; insideGravity: boolean };
+const PRICE_HISTORY = new Map<string, HistEntry[]>();
+const HISTORY_MS = 5 * 60_000;
+const HISTORY_MAX = 200;
 
 export type StrikeMapResult = {
   bins: StrikeBin[];
