@@ -1368,7 +1368,9 @@ ${audit || "- _(no labels resolved)_"}
 
 ${checks.join("\n")}
 
-**Directional Pull**: ${sm.pull?.direction ?? "—"}${sm.pull?.target != null ? ` toward ${sm.pull.target}` : ""} · Strength ${sm.pull?.strength?.toFixed?.(1) ?? "—"}/10
+**Directional Pull**: ${sm.pull?.direction ?? "—"}${sm.pull?.target != null ? ` toward ${sm.pull.target}` : ""} · Strength ${sm.pull?.strength?.toFixed?.(1) ?? "—"}/10`;
+})()}
+
 
 ---
 
