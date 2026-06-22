@@ -75,7 +75,7 @@ export function StrikeMap(props: Props) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     (window as any).__strikeMap = {
-      version: "3.7.0",
+      version: "4.0.0",
       ticker: props.ticker,
       price: props.price,
       primarySupport: map.primarySupport,
@@ -94,7 +94,7 @@ export function StrikeMap(props: Props) {
     };
     // Single shared market structure object (Floor / Gravity / Ceiling).
     (window as any).__marketStructure = {
-      version: "3.7.0",
+      version: "4.0.0",
       ticker: props.ticker,
       price: props.price,
       ...map.marketStructure,
