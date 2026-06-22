@@ -320,18 +320,8 @@ export function buildInstitutionalStrikeMap(args: {
   const primarySupport = topSupport[0]?.strike ?? spyLevels.putWall ?? null;
   const primaryResistance = topResistance[0]?.strike ?? spyLevels.callWall ?? null;
 
-  // ── Directional Pull (single source of truth via existing lib) ────────────
-  const pull = computeDirectionalPull({
-    price,
-    magnet: spyLevels.magnet ?? spxLevelsSpyEq.magnet ?? null,
-    gammaWall: spyLevels.gammaWall ?? spxLevelsSpyEq.gammaWall ?? null,
-    rangeMid:
-      primarySupport != null && primaryResistance != null
-        ? (primarySupport + primaryResistance) / 2
-        : null,
-    magnetHitRate: magnetHit,
-    gammaHitRate: gammaHit,
-  });
+  // (v3.7) Directional Pull is computed AFTER market structure below
+  // so it can target the gravity zone center.
 
   // ── Directional Pull (single source of truth via existing lib) ────────────
   // v3.7 — pass gravity zone as a target override below (after we compute it).
