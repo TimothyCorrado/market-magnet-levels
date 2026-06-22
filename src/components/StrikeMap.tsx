@@ -141,9 +141,61 @@ export function StrikeMap(props: Props) {
     return "No gravity zone — wait for setup";
   })();
 
+  const stateToneClass =
+    ms.stateTone === "bull"
+      ? "border-bull/50 bg-bull/10 text-bull"
+      : ms.stateTone === "bear"
+        ? "border-bear/50 bg-bear/10 text-bear"
+        : ms.stateTone === "magnet"
+          ? "border-magnet/60 bg-magnet/15 text-magnet"
+          : "border-border bg-secondary/40 text-foreground";
+
   return (
     <div className="rounded-lg border border-border bg-card p-3">
-      {/* QUICK-READ HEADER — FLOOR / GRAVITY / CEILING (3-second read) */}
+      {/* ── v4.0 MARKET STRUCTURE SUMMARY (primary 3-second read) ──────── */}
+      <div className={`mb-3 rounded-lg border-2 p-3 ${stateToneClass}`}>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <div className="text-[10px] uppercase tracking-wider opacity-75">Market Structure</div>
+            <div className="text-lg font-bold leading-tight">
+              {ms.stateIcon} {ms.state}
+            </div>
+          </div>
+          <div className="text-right text-[11px] opacity-90">
+            <div className="font-mono">Gravity {zoneLabel(ms.gravityZone)}</div>
+            {ms.gravityCenter != null && (
+              <div className="text-[10px] opacity-70">center {fmt(ms.gravityCenter)}</div>
+            )}
+          </div>
+        </div>
+        <div className="mt-2 grid gap-1.5 text-[11px] sm:grid-cols-3">
+          <div>
+            <div className="text-[9px] uppercase opacity-70">Floor</div>
+            <div className="font-mono font-semibold">{zoneLabel(ms.floor)}</div>
+          </div>
+          <div>
+            <div className="text-[9px] uppercase opacity-70">Ceiling</div>
+            <div className="font-mono font-semibold">{zoneLabel(ms.ceiling)}</div>
+          </div>
+          <div>
+            <div className="text-[9px] uppercase opacity-70">Likely Path</div>
+            <div className="font-mono text-[11px]">{ms.likelyPath ?? "—"}</div>
+          </div>
+        </div>
+        {/* Breakout odds */}
+        <div className="mt-2 grid grid-cols-3 gap-1 text-[10px]">
+          <OddCell label="Stay" pct={ms.breakoutOdds.stay} tone="bg-magnet/30 text-magnet" />
+          <OddCell label="Break Up" pct={ms.breakoutOdds.up} tone="bg-bull/30 text-bull" />
+          <OddCell label="Break Down" pct={ms.breakoutOdds.down} tone="bg-bear/30 text-bear" />
+        </div>
+        {ms.breakoutOdds.factors.length > 0 && (
+          <div className="mt-1 text-[9px] opacity-70">
+            {ms.breakoutOdds.factors.slice(0, 4).join(" · ")}
+          </div>
+        )}
+      </div>
+
+      {/* QUICK-READ HEADER — FLOOR / GRAVITY / CEILING zone tiles */}
       <div className="mb-2 grid gap-1.5 sm:grid-cols-3">
         <ZoneCell
           icon="🟢"
@@ -169,8 +221,8 @@ export function StrikeMap(props: Props) {
         />
       </div>
 
-      {/* OI MAGNET vs GRAVITY + LIKELY PATH + LEAN */}
-      <div className="mb-2 grid gap-1.5 rounded-md border border-primary/20 bg-background/50 p-2 text-[11px] sm:grid-cols-3">
+      {/* OI MAGNET vs GRAVITY (compact strip) */}
+      <div className="mb-2 grid gap-1.5 rounded-md border border-primary/20 bg-background/50 p-2 text-[11px] sm:grid-cols-2">
         <div>
           <div className="text-[9px] uppercase text-muted-foreground">OI Magnet</div>
           <div className="font-mono text-sm">
@@ -183,19 +235,10 @@ export function StrikeMap(props: Props) {
           </div>
         </div>
         <div>
-          <div className="text-[9px] uppercase text-muted-foreground">Directional Pull</div>
-          <div className={`font-mono text-sm font-bold ${pullTone}`}>
-            {pullArrow} {map.pull.direction}
-            {map.pull.target != null && map.pull.direction !== "Neutral"
-              ? ` → ${fmt(map.pull.target)}`
-              : ""}
-            {" · "}
-            <span className="text-muted-foreground">{map.pull.strength.toFixed(1)}/10</span>
+          <div className="text-[9px] uppercase text-muted-foreground">Setup Lean</div>
+          <div className={`font-mono text-[11px] font-bold ${pullTone}`}>
+            {pullArrow} {setupLean}
           </div>
-        </div>
-        <div>
-          <div className="text-[9px] uppercase text-muted-foreground">Likely Path</div>
-          <div className="font-mono text-[11px]">{ms.likelyPath ?? setupLean}</div>
         </div>
       </div>
       {!ms.oiMagnetAgreesWithGravity && ms.oiMagnet != null && ms.gravityZone && (
