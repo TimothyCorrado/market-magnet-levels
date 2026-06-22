@@ -436,6 +436,20 @@ function ZoneCell({
   );
 }
 
+function OddCell({ label, pct, tone }: { label: string; pct: number; tone: string }) {
+  return (
+    <div className="rounded bg-background/40 p-1">
+      <div className="flex items-center justify-between text-[9px] uppercase opacity-75">
+        <span>{label}</span>
+        <span className="font-mono font-bold">{pct}%</span>
+      </div>
+      <div className="mt-0.5 h-1 w-full rounded bg-muted">
+        <div className={`h-full rounded ${tone}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 function PriceLine({ price, pullArrow, pullTone }: { price: number; pullArrow: string; pullTone: string }) {
   return (
     <div className="my-1 flex items-center gap-2">
