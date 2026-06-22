@@ -333,6 +333,136 @@ export function buildInstitutionalStrikeMap(args: {
     gammaHitRate: gammaHit,
   });
 
+  // ── Directional Pull (single source of truth via existing lib) ────────────
+  // v3.7 — pass gravity zone as a target override below (after we compute it).
+  // We compute marketStructure FIRST then recompute pull using the gravity target.
+
+  // ── v3.7 Market Structure: Floor / Gravity / Ceiling ──────────────────────
+  const oiMagnet = spyLevels.magnet ?? spxLevelsSpyEq.magnet ?? null;
+
+  // Group adjacent strikes (within 2× tolerance) whose component score >= cutoff
+  // into contiguous zones.
+  function buildZones(
+    scoreOf: (b: StrikeBin) => number,
+    filterRole: (b: StrikeBin) => boolean,
+    cutoffFrac = 0.55,
+  ): Zone[] {
+    const candidates = bins
+      .filter((b) => filterRole(b) && scoreOf(b) > 0)
+      .sort((a, b) => a.strike - b.strike);
+    if (!candidates.length) return [];
+    const peak = Math.max(...candidates.map(scoreOf));
+    const cutoff = Math.max(1.5, peak * cutoffFrac);
+    const groupTol = tol * 2.1; // allow adjacent strikes
+    const zones: Zone[] = [];
+    let cur: StrikeBin[] = [];
+    const flush = () => {
+      if (!cur.length) return;
+      const strong = cur.filter((b) => scoreOf(b) >= cutoff);
+      if (!strong.length) return;
+      const strikes = strong.map((b) => b.strike).sort((a, b) => a - b);
+      const low = strikes[0];
+      const high = strikes[strikes.length - 1];
+      const center = strong.reduce((acc, b) => acc + b.strike * scoreOf(b), 0) /
+        strong.reduce((acc, b) => acc + scoreOf(b), 0);
+      const strength = Math.max(...strong.map(scoreOf));
+      const contributors = strong.flatMap((b) => b.contributors);
+      zones.push({
+        low,
+        high,
+        center: Math.round(center * 100) / 100,
+        strikes,
+        strength: Math.round(strength * 10) / 10,
+        contributors,
+      });
+    };
+    for (const b of candidates) {
+      if (!cur.length || b.strike - cur[cur.length - 1].strike <= groupTol) {
+        cur.push(b);
+      } else {
+        flush();
+        cur = [b];
+      }
+    }
+    flush();
+    return zones.sort((a, b) => b.strength - a.strength);
+  }
+
+  // Floor: support zones strictly below price
+  const floorZones = buildZones(
+    (b) => b.supportScore,
+    (b) => b.strike < price,
+  );
+  const floor = floorZones[0] ?? null;
+
+  // Ceiling: resistance zones strictly above price
+  const ceilingZones = buildZones(
+    (b) => b.resistanceScore,
+    (b) => b.strike > price,
+  );
+  const ceiling = ceilingZones[0] ?? null;
+
+  // Gravity: zones of strongest combined pull (magnet pressure) anywhere
+  const gravityZones = buildZones(
+    (b) => b.pullScore + b.totalScore * 0.25,
+    () => true,
+    0.6,
+  );
+  const gravityZone = gravityZones[0] ?? null;
+  const gravityCenter = gravityZone?.center ?? null;
+
+  const oiMagnetAgreesWithGravity = !!(
+    oiMagnet != null &&
+    gravityZone &&
+    oiMagnet >= gravityZone.low - tol &&
+    oiMagnet <= gravityZone.high + tol
+  );
+  const oiMagnetVsGravityPct =
+    oiMagnet != null && gravityCenter != null
+      ? +(((oiMagnet - gravityCenter) / price) * 100).toFixed(2)
+      : null;
+
+  const likelyPath = (() => {
+    if (!gravityZone) return null;
+    const zoneLabel =
+      gravityZone.low === gravityZone.high
+        ? `${gravityZone.low}`
+        : `${gravityZone.low}–${gravityZone.high}`;
+    if (price < gravityZone.low) {
+      const nextRes = ceiling ? ` → ${ceiling.low} test` : "";
+      return `${price.toFixed(2)} → ${zoneLabel}${nextRes}`;
+    }
+    if (price > gravityZone.high) {
+      const nextSup = floor ? ` → ${floor.high} test` : "";
+      return `${price.toFixed(2)} → ${zoneLabel}${nextSup}`;
+    }
+    return `Inside gravity ${zoneLabel} — pin/breakout watch`;
+  })();
+
+  const marketStructure: MarketStructure = {
+    floor,
+    gravityZone,
+    gravityCenter,
+    ceiling,
+    oiMagnet,
+    oiMagnetAgreesWithGravity,
+    oiMagnetVsGravityPct,
+    likelyPath,
+  };
+
+  // ── Directional Pull — target gravity zone first ──────────────────────────
+  const pull = computeDirectionalPull({
+    price,
+    magnet: gravityCenter ?? oiMagnet,
+    gammaWall: spyLevels.gammaWall ?? spxLevelsSpyEq.gammaWall ?? null,
+    rangeMid:
+      primarySupport != null && primaryResistance != null
+        ? (primarySupport + primaryResistance) / 2
+        : null,
+    magnetHitRate: magnetHit,
+    gammaHitRate: gammaHit,
+  });
+
   // ── Missing-label audit ───────────────────────────────────────────────────
   const renderedLabels = new Set<string>();
   for (const b of bins) for (const c of b.contributors) renderedLabels.add(String(c.label));
@@ -351,7 +481,6 @@ export function buildInstitutionalStrikeMap(args: {
   const missingLabels: MissingLabelAudit[] = expected.map((e) => ({
     label: e.label,
     expectedLevel: e.expectedLevel,
-    // "Price" is always rendered separately by the component
     rendered:
       e.label === "Price"
         ? true
@@ -369,9 +498,10 @@ export function buildInstitutionalStrikeMap(args: {
     magnetCluster,
     primarySupport,
     primaryResistance,
-    magnet: spyLevels.magnet ?? spxLevelsSpyEq.magnet ?? null,
+    magnet: oiMagnet,
     gammaWall: spyLevels.gammaWall ?? spxLevelsSpyEq.gammaWall ?? null,
     pull,
+    marketStructure,
     diagnostics: {
       topTen,
       missingLabels,
