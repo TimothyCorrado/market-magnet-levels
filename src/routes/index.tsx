@@ -818,8 +818,25 @@ function GravityStrip() {
   }, []);
   if (!ms) return null;
   const z = (zz: any) => (!zz ? "—" : zz.low === zz.high ? fmt(zz.low) : `${fmt(zz.low)}–${fmt(zz.high)}`);
+  const stateTone =
+    ms.stateTone === "bull" ? "text-bull" :
+    ms.stateTone === "bear" ? "text-bear" :
+    ms.stateTone === "magnet" ? "text-magnet" : "text-foreground";
   return (
     <div className="mt-2 grid gap-1.5 rounded-md border border-magnet/30 bg-magnet/5 px-3 py-2 text-[11px] sm:grid-cols-4">
+      <div className="sm:col-span-4 flex flex-wrap items-baseline justify-between gap-2 border-b border-magnet/20 pb-1.5">
+        <div>
+          <div className="text-[9px] uppercase text-muted-foreground">Gravity State</div>
+          <div className={`text-sm font-bold ${stateTone}`}>{ms.stateIcon} {ms.state}</div>
+        </div>
+        {ms.breakoutOdds && (
+          <div className="flex gap-2 font-mono text-[10px]">
+            <span className="text-magnet">Stay {ms.breakoutOdds.stay}%</span>
+            <span className="text-bull">Up {ms.breakoutOdds.up}%</span>
+            <span className="text-bear">Down {ms.breakoutOdds.down}%</span>
+          </div>
+        )}
+      </div>
       <div>
         <div className="text-[9px] uppercase text-muted-foreground">🟢 Floor</div>
         <div className="font-mono font-bold text-bull">{z(ms.floor)}</div>
