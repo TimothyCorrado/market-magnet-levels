@@ -187,8 +187,11 @@ export function buildInstitutionalStrikeMap(args: {
     gammaHitRate: number | null; // 0..100
     magnetHitRate: number | null; // 0..100
   };
+  ticker?: string;
+  spxConfirmAgrees?: boolean | null;
+  esConfirmAgrees?: boolean | null;
 }): StrikeMapResult {
-  const { price, visibleRows, spyLevels, spxLevelsSpyEq, spxMarks = [], esPriceSpyEq, wallAgreement, history } = args;
+  const { price, visibleRows, spyLevels, spxLevelsSpyEq, spxMarks = [], esPriceSpyEq, wallAgreement, history, ticker = "default", spxConfirmAgrees, esConfirmAgrees } = args;
   const tol = bandTolerance(price);
 
   // ── Normalisation references (per visible window) ──────────────────────────
