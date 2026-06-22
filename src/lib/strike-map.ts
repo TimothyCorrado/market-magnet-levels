@@ -72,6 +72,28 @@ export type MissingLabelAudit = {
   rendered: boolean;
 };
 
+/** A contiguous price zone derived from adjacent strikes sharing strong score. */
+export type Zone = {
+  low: number;
+  high: number;
+  center: number;
+  strikes: number[];
+  /** Peak component score across the zone (0..10). */
+  strength: number;
+  contributors: Contributor[];
+};
+
+export type MarketStructure = {
+  floor: Zone | null;
+  gravityZone: Zone | null;
+  gravityCenter: number | null;
+  ceiling: Zone | null;
+  oiMagnet: number | null;
+  oiMagnetAgreesWithGravity: boolean;
+  oiMagnetVsGravityPct: number | null;
+  likelyPath: string | null;
+};
+
 export type StrikeMapResult = {
   bins: StrikeBin[];
   topSupport: StrikeCluster[];
@@ -82,6 +104,8 @@ export type StrikeMapResult = {
   magnet: number | null;
   gammaWall: number | null;
   pull: DirectionalPull;
+  /** v3.7 — unified market structure (Floor / Gravity / Ceiling). */
+  marketStructure: MarketStructure;
   diagnostics: {
     topTen: StrikeBin[];
     missingLabels: MissingLabelAudit[];
