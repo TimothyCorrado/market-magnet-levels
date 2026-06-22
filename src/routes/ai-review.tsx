@@ -1377,9 +1377,18 @@ ${checks.join("\n")}
 ${(() => {
   const ms: any = typeof window !== "undefined" ? (window as any).__marketStructure : null;
   if (!ms) return "- _(Market Structure not yet rendered)_";
-  const zStr = (z: any) => !z ? "—" : z.low === z.high ? `${z.low}` : `${z.low}–${z.high}`;
-  const contribLabels = (z: any) =>
-    !z ? "" : Array.from(new Set((z.contributors ?? []).map((c: any) => c.label))).slice(0, 6).join(", ");
+  const zStr = (z: any) => {
+    if (!z) return "—";
+    if (z.low === z.high) return String(z.low);
+    return String(z.low) + "–" + String(z.high);
+  };
+  const contribLabels = (z: any) => {
+    if (!z || !Array.isArray(z.contributors)) return "";
+    const labels = z.contributors.map((c: any) => c.label);
+    const uniq: string[] = [];
+    for (const l of labels) if (!uniq.includes(l)) uniq.push(l);
+    return uniq.slice(0, 6).join(", ");
+  };
   // Consistency check across panels
   const mmL: any = (window as any).__marketMap ?? null;
   const tccL: any = (window as any).__marketWallsTCC ?? null;
