@@ -362,6 +362,22 @@ function HeaderCell({ label, value, tone }: { label: string; value: string; tone
   );
 }
 
+function ZoneCell({
+  icon, label, value, strength, tone, big,
+}: {
+  icon: string; label: string; value: string; strength: number | null; tone: string; big?: boolean;
+}) {
+  return (
+    <div className={`rounded border-2 p-2 ${tone} ${big ? "ring-1 ring-magnet/40" : ""}`}>
+      <div className="flex items-center justify-between text-[10px] uppercase tracking-wider opacity-80">
+        <span>{icon} {label}</span>
+        {strength != null && <span className="font-mono">{strength.toFixed(1)}/10</span>}
+      </div>
+      <div className={`font-mono font-bold ${big ? "text-lg" : "text-base"}`}>{value}</div>
+    </div>
+  );
+}
+
 function PriceLine({ price, pullArrow, pullTone }: { price: number; pullArrow: string; pullTone: string }) {
   return (
     <div className="my-1 flex items-center gap-2">
