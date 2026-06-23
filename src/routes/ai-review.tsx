@@ -135,7 +135,10 @@ function AIReviewPage() {
       if (sync.moved.length) {
         toast.message(`Roadmap synced: ${sync.moved.length} feature${sync.moved.length === 1 ? "" : "s"} moved to Implemented`);
       }
-      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, backfill, engineStatus, learning, audit20, outcomeAudit] = await Promise.all([
+      // Auto-finalize today's day-validation row before we read it back so the
+      // scorecard / migration / lessons reflect the latest close snapshot.
+      await runFinalize({ data: { ticker: "SPY", force: true } }).catch(() => null);
+      const [spyHealth, spxHealth, audit, stats, spy, spx, memory, log, session, backfill, engineStatus, learning, audit20, outcomeAudit, dayVal, dayHist, accuracy] = await Promise.all([
         getHealth({ data: { ticker: "SPY" } }).catch(() => null),
         getHealth({ data: { ticker: "^SPX" } }).catch(() => null),
         getAudit({ data: { ticker: "SPY", days: 10 } }).catch(() => null),
@@ -150,6 +153,9 @@ function AIReviewPage() {
         getLearning({ data: { ticker: "SPY" } }).catch(() => null),
         getAudit({ data: { ticker: "SPY", days: 20 } }).catch(() => null),
         runOutcomeAudit({ data: { ticker: "SPY", sampleSize: 30 } }).catch(() => null),
+        getDayValidation({ data: { ticker: "SPY" } }).catch(() => null),
+        getDayHistory({ data: { ticker: "SPY", limit: 30 } }).catch(() => [] as DayValidationRow[]),
+        getAccuracy({ data: { ticker: "SPY" } }).catch(() => null),
       ]);
       const generatedAt = new Date().toISOString();
       const tcc: any = typeof window !== "undefined" ? (window as any).__marketWallsTCC : null;
