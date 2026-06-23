@@ -668,6 +668,9 @@ function buildReport(d: {
   regimeExplanation: ReturnType<typeof explainRegime>;
   postTarget: ReturnType<typeof decidePostTarget> | null;
   outcomeAudit: OutcomeAuditResult | null;
+  dayVal: DayValidationRow | null;
+  dayHist: DayValidationRow[];
+  accuracy: Awaited<ReturnType<typeof fetchAccuracyMetrics>> | null;
 }): string {
 
   const generatedCT = fmtCT(d.generatedAt, true);
