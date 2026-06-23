@@ -56,6 +56,13 @@ import { computeSnapshotReliability, type ReliabilityStatus } from "@/lib/snapsh
 import { explainRegime } from "@/lib/regime-intelligence-v2";
 import { decidePostTarget } from "@/lib/post-target-decision";
 import { auditOutcomes, type OutcomeAuditResult } from "@/lib/outcome-validation.functions";
+import {
+  fetchDayValidation,
+  fetchDayValidationHistory,
+  fetchAccuracyMetrics,
+  finalizeDayValidation,
+  type DayValidationRow,
+} from "@/lib/day-validation.functions";
 
 export const Route = createFileRoute("/ai-review")({
   component: AIReviewPage,
