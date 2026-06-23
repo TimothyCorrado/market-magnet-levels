@@ -670,7 +670,7 @@ function buildReport(d: {
   outcomeAudit: OutcomeAuditResult | null;
   dayVal: DayValidationRow | null;
   dayHist: DayValidationRow[];
-  accuracy: Awaited<ReturnType<typeof fetchAccuracyMetrics>> | null;
+  accuracy: any;
 }): string {
 
   const generatedCT = fmtCT(d.generatedAt, true);
