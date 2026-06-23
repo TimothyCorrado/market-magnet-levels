@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, fetchSpotPrice, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { useLivePrice } from "@/lib/useLivePrice";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
+import { recordStructureSnap, finalizeDayValidation, classifyWindow } from "@/lib/day-validation.functions";
 import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/lib/outcomes.functions";
 import { fetchHistory, type HistSnap } from "@/lib/history.functions";
 import { fetchSnapshotHealth, type SnapshotHealth } from "@/lib/snapshot-health.functions";
