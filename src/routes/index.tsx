@@ -2283,6 +2283,7 @@ function Dashboard() {
             <SystemHealthCard knownFeatures={KNOWN_FEATURES} />
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
+            <DayValidationCapture ticker={data.ticker} />
 
 
             {viewMode === "simple" && (
