@@ -1395,6 +1395,129 @@ ${checks.join("\n")}
 
 ---
 
+### v3.9.0 — Day Validation Report
+
+${(() => {
+  const dv = d.dayVal;
+  const hist = d.dayHist ?? [];
+  const acc = d.accuracy;
+  if (!dv) {
+    return "- _(no day-validation row yet — premarket/intraday/close snapshots are captured automatically while the dashboard is open)_";
+  }
+  const snapLines = (label: string, s: any) => {
+    if (!s) return `**${label} Snapshot:** _(not captured)_`;
+    const z = (zz: any) => (!zz ? "—" : zz.low === zz.high ? String(zz.low) : `${zz.low}–${zz.high}`);
+    return [
+      `**${label} Snapshot:**`,
+      `- Time: ${s.time ? fmtCT(s.time, true) : "—"}`,
+      `- Price: ${s.price ?? "—"}`,
+      `- Gravity Zone: ${z(s.gravityZone)}`,
+      `- Gravity Center: ${s.gravityCenter ?? "—"}`,
+      `- Floor: ${z(s.floor)}`,
+      `- Ceiling: ${z(s.ceiling)}`,
+      `- Magnet: ${s.magnet ?? "—"}`,
+      `- Gamma Wall: ${s.gammaWall ?? "—"}`,
+      `- Institutional Cluster: ${s.institutionalCluster ?? "—"}`,
+    ].join("\n");
+  };
+  const closeSnap = (dv.close as any) ?? (dv.intraday_latest as any);
+  const sd = (n: number | null | undefined) =>
+    n == null ? "—" : (n > 0 ? `+${n}` : String(n));
+  const migrationLines = (m: any) => {
+    if (!m) return "_(needs both premarket and close snapshots to compute)_";
+    return [
+      `- **Gravity Migration:** ${m.gravity.from} → ${m.gravity.to} (${sd(m.gravityCenter.delta)} points)`,
+      `- **Gravity Center:** ${m.gravityCenter.from ?? "—"} → ${m.gravityCenter.to ?? "—"} (${sd(m.gravityCenter.delta)})`,
+      `- **Institutional Cluster:** ${m.cluster.from ?? "—"} → ${m.cluster.to ?? "—"} (${sd(m.cluster.delta)})`,
+      `- **Magnet:** ${m.magnet.from ?? "—"} → ${m.magnet.to ?? "—"} (${sd(m.magnet.delta)})`,
+      `- **Gamma Wall:** ${m.gammaWall.from ?? "—"} → ${m.gammaWall.to ?? "—"} (${m.gammaWall.delta === 0 ? "Stable" : sd(m.gammaWall.delta)})`,
+      `- **Classification:** **${m.classification}**`,
+    ].join("\n");
+  };
+  const ico = (v: string | null | undefined) =>
+    v === "success" ? "✅ Success" : v === "partial" ? "⚠ Partial Success" : v === "fail" ? "❌ Failed" : "—";
+  const scLines = (sc: any) => {
+    if (!sc) return "_(scorecard pending finalization)_";
+    return [
+      `- **Gravity Prediction:** ${ico(sc.gravity)}`,
+      `- **Expected Range:** ${ico(sc.expectedRange)}`,
+      `- **Market Bias:** ${ico(sc.bias)}`,
+      `- **Institutional Cluster:** ${ico(sc.cluster)}`,
+      `- **Magnet Prediction:** ${ico(sc.magnet)}`,
+      `- **Gamma Wall Prediction:** ${ico(sc.gammaWall)}`,
+    ].join("\n");
+  };
+  const accBlock = (label: string, a: any) => {
+    if (!a) return `**${label}:** _(no data)_`;
+    const pct = (v: any) => (v == null ? "—" : `${v}%`);
+    return [
+      `**${label}** (n=${a.sampleSize}):`,
+      `- Gravity Hold: ${pct(a.gravityHold)} · Failure: ${pct(a.gravityFailure)}`,
+      `- Magnet Touch: ${pct(a.magnetTouch)} · Reach: ${pct(a.magnetReach)}`,
+      `- Gamma Wall Respect: ${pct(a.gammaWallRespect)}`,
+      `- Floor Hold: ${pct(a.floorHold)} · Ceiling Hold: ${pct(a.ceilingHold)}`,
+      `- Range Accuracy: ${pct(a.rangeAccuracy)} · Bias Accuracy: ${pct(a.biasAccuracy)}`,
+    ].join("\n");
+  };
+  const ohlcLine = `**Day OHLC:** O ${dv.open_price ?? "—"} · H ${dv.high_price ?? "—"} · L ${dv.low_price ?? "—"} · C ${dv.close_price ?? "—"}`;
+  const dayTypeLine = `**Intraday Behavior Classification:** ${dv.day_type ?? "_(pending)_"}`;
+  const lessons = Array.isArray(dv.lessons) && dv.lessons.length
+    ? dv.lessons.map((l) => `- ${l}`).join("\n")
+    : "- _(no lessons yet — finalizes after close snapshot)_";
+  const histTable = hist.length
+    ? [
+        "| Date | Day Type | Gravity | Range | Bias | Cluster |",
+        "|---|---|---|---|---|---|",
+        ...hist.slice(0, 10).map((r) => {
+          const sc: any = r.scorecard ?? {};
+          const cell = (v: string | undefined) =>
+            v === "success" ? "✅" : v === "partial" ? "⚠" : v === "fail" ? "❌" : "—";
+          return `| ${r.trade_date} | ${r.day_type ?? "—"} | ${cell(sc.gravity)} | ${cell(sc.expectedRange)} | ${cell(sc.bias)} | ${cell(sc.cluster)} |`;
+        }),
+      ].join("\n")
+    : "_(no history yet)_";
+
+  return `_Tracks today's premarket prediction vs. how the market actually evolved. Premarket / intraday / close snapshots are recorded automatically while the dashboard is open. Finalization runs every time AI Review is generated._
+
+**Trade Date:** ${dv.trade_date} · **Finalized:** ${dv.finalized ? "yes" : "no"}
+
+${snapLines("Premarket", dv.premarket)}
+
+${snapLines("Close", closeSnap)}
+
+${ohlcLine}
+
+#### Migration Analysis
+
+${migrationLines((dv.migration as any) ?? null)}
+
+#### Prediction Scorecard
+
+${scLines((dv.scorecard as any) ?? null)}
+
+#### Error Analysis & Today's Lessons
+
+${dayTypeLine}
+
+${lessons}
+
+#### Accuracy Metrics
+
+${accBlock("Last 5 Days", acc?.last5)}
+
+${accBlock("Last 20 Days", acc?.last20)}
+
+${accBlock("All Time", acc?.allTime)}
+
+#### Recent Day History
+
+${histTable}`;
+})()}
+
+
+---
+
+
 ### v4.0.0 — Institutional Gravity Engine Diagnostics
 
 ${(() => {
