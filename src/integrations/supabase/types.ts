@@ -53,6 +53,69 @@ export type Database = {
         }
         Relationships: []
       }
+      day_validations: {
+        Row: {
+          accuracy: Json | null
+          close: Json | null
+          close_price: number | null
+          created_at: string
+          day_type: string | null
+          finalized: boolean
+          high_price: number | null
+          id: string
+          intraday_latest: Json | null
+          lessons: Json | null
+          low_price: number | null
+          migration: Json | null
+          open_price: number | null
+          premarket: Json | null
+          scorecard: Json | null
+          ticker: string
+          trade_date: string
+          updated_at: string
+        }
+        Insert: {
+          accuracy?: Json | null
+          close?: Json | null
+          close_price?: number | null
+          created_at?: string
+          day_type?: string | null
+          finalized?: boolean
+          high_price?: number | null
+          id?: string
+          intraday_latest?: Json | null
+          lessons?: Json | null
+          low_price?: number | null
+          migration?: Json | null
+          open_price?: number | null
+          premarket?: Json | null
+          scorecard?: Json | null
+          ticker: string
+          trade_date: string
+          updated_at?: string
+        }
+        Update: {
+          accuracy?: Json | null
+          close?: Json | null
+          close_price?: number | null
+          created_at?: string
+          day_type?: string | null
+          finalized?: boolean
+          high_price?: number | null
+          id?: string
+          intraday_latest?: Json | null
+          lessons?: Json | null
+          low_price?: number | null
+          migration?: Json | null
+          open_price?: number | null
+          premarket?: Json | null
+          scorecard?: Json | null
+          ticker?: string
+          trade_date?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       options_cache: {
         Row: {
           cache_key: string

@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, fetchSpotPrice, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { useLivePrice } from "@/lib/useLivePrice";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
+import { recordStructureSnap, finalizeDayValidation, classifyWindow } from "@/lib/day-validation.functions";
 import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/lib/outcomes.functions";
 import { fetchHistory, type HistSnap } from "@/lib/history.functions";
 import { fetchSnapshotHealth, type SnapshotHealth } from "@/lib/snapshot-health.functions";
@@ -803,6 +804,52 @@ function biasTone(b: "Bullish" | "Bearish" | "Neutral") {
 }
 function verdictTone(v: "YES" | "NO" | "MAYBE") {
   return v === "YES" ? "bg-bull/20 text-bull border-bull/40" : v === "NO" ? "bg-bear/20 text-bear border-bear/40" : "bg-magnet/15 text-magnet border-magnet/40";
+}
+
+function DayValidationCapture({ ticker }: { ticker: string }) {
+  const record = useServerFn(recordStructureSnap);
+  const finalize = useServerFn(finalizeDayValidation);
+  const lastWindowRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined" || !ticker) return;
+    const tick = async () => {
+      const ms: any = (window as any).__marketStructure;
+      const tcc: any = (window as any).__marketWallsTCC;
+      if (!ms) return;
+      const w = classifyWindow();
+      // throttle: only record every ~60s per window, but always record on window transitions
+      const key = `${w}:${Math.floor(Date.now() / 60_000)}`;
+      if (lastWindowRef.current === key) return;
+      lastWindowRef.current = key;
+      const snap = {
+        time: new Date().toISOString(),
+        price: ms.price ?? tcc?.spot ?? null,
+        gravityZone: ms.gravityZone ?? null,
+        gravityCenter: ms.gravityCenter ?? null,
+        floor: ms.floor ?? null,
+        ceiling: ms.ceiling ?? null,
+        magnet: ms.oiMagnet ?? tcc?.activeMagnet ?? null,
+        gammaWall: ms.gammaWall ?? tcc?.gammaWall ?? null,
+        institutionalCluster: ms.gravityCenter ?? null,
+        bias: tcc?.bias ?? null,
+        expectedMove: tcc?.expectedMove ?? null,
+        state: ms.state ?? null,
+      };
+      try {
+        await record({ data: { ticker, window: w, snapshot: snap } });
+        // After close window, auto-finalize once.
+        if (w === "close") {
+          await finalize({ data: { ticker } });
+        }
+      } catch {
+        /* swallow — background capture should never disrupt UI */
+      }
+    };
+    tick();
+    const id = setInterval(tick, 60_000);
+    return () => clearInterval(id);
+  }, [ticker, record, finalize]);
+  return null;
 }
 
 function GravityStrip() {
@@ -2236,6 +2283,7 @@ function Dashboard() {
             <SystemHealthCard knownFeatures={KNOWN_FEATURES} />
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
+            <DayValidationCapture ticker={data.ticker} />
 
 
             {viewMode === "simple" && (
