@@ -207,6 +207,7 @@ function AIReviewPage() {
         roadmapSync: sync, systemHealth, autoMaint, backfill, engineStatus,
         futureTimestamps, learning, coverageTrend, regimeConfidence, tsAudit,
         reliability, regimeExplanation, postTarget, outcomeAudit,
+        dayVal, dayHist, accuracy,
       });
 
       setReport(out);
