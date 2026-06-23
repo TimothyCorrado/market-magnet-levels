@@ -415,7 +415,7 @@ export const finalizeDayValidation = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!row) return { ok: false, reason: "no_row" };
-    const r = row as DayValidationRow;
+    const r = (row as unknown) as DayValidationRow;
     if (r.finalized && !data.force) return { ok: true, finalized: true, cached: true };
 
     // Use close snapshot if present, else intraday_latest
