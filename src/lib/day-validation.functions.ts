@@ -161,7 +161,7 @@ export const fetchDayValidation = createServerFn({ method: "GET" })
       .eq("trade_date", tradeDate)
       .maybeSingle();
     if (error) throw new Error(error.message);
-    return (row as DayValidationRow | null) ?? null;
+    return ((row as unknown) as DayValidationRow | null) ?? null;
   });
 
 export const fetchDayValidationHistory = createServerFn({ method: "GET" })
@@ -177,7 +177,7 @@ export const fetchDayValidationHistory = createServerFn({ method: "GET" })
       .order("trade_date", { ascending: false })
       .limit(limit);
     if (error) throw new Error(error.message);
-    return (rows as DayValidationRow[] | null) ?? [];
+    return (((rows as unknown) as DayValidationRow[] | null)) ?? [];
   });
 
 /* ============================================================
