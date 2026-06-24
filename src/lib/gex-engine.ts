@@ -1,0 +1,196 @@
+// GEX Engine — single source of truth for Gamma Exposure.
+//
+//   Call GEX  =        γ_call × OI_call × 100 × S
+//   Put  GEX  = −1   × γ_put  × OI_put  × 100 × S
+//   Net  GEX  = Call GEX + Put GEX
+//
+// Always operate on the FULL chain. Visible-window slicing is a UI concern.
+
+import type { OptionsData, StrikeRow } from "@/lib/options.functions";
+
+export type GexSource = "real" | "calculated" | "missing";
+
+export type GexRow = {
+  strike: number;
+  callOI: number;
+  putOI: number;
+  callGamma: number;
+  putGamma: number;
+  callGEX: number;
+  putGEX: number;
+  netGEX: number;
+  source: GexSource;
+};
+
+export type GexStructure = {
+  spot: number;
+  rows: GexRow[];
+  totalGEX: number;
+  gammaWall: number | null;       // strike with strongest |callGEX| above spot (call resistance)
+  callWall: number | null;        // strongest +netGEX above spot
+  putWall: number | null;         // strongest −netGEX below spot (largest negative)
+  gammaFlip: number | null;       // strike where cumulative netGEX crosses zero
+  topPosStrike: number | null;    // largest +netGEX overall
+  topNegStrike: number | null;    // largest −netGEX overall
+  largestPositive: number;        // value at topPosStrike
+  largestNegative: number;        // value at topNegStrike
+  quality: {
+    realPct: number;
+    calculatedPct: number;
+    missingPct: number;
+    overall: "Real Gamma" | "Calculated Gamma" | "Missing Data";
+    oiProxy: boolean;             // SPX-style proxy OI in use
+  };
+};
+
+// Standard normal PDF
+function normPdf(x: number) {
+  return Math.exp(-0.5 * x * x) / Math.sqrt(2 * Math.PI);
+}
+
+/** Black-Scholes gamma (per-share). T in years, sigma annualised. */
+export function bsGamma(S: number, K: number, T: number, sigma: number, r = 0.04): number {
+  if (!S || !K || !T || !sigma || sigma <= 0 || T <= 0) return 0;
+  const d1 = (Math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / (sigma * Math.sqrt(T));
+  return normPdf(d1) / (S * sigma * Math.sqrt(T));
+}
+
+function dteYears(expirationIso: string): number {
+  const ms = new Date(expirationIso + "T16:00:00-04:00").getTime() - Date.now();
+  return Math.max(ms / (365 * 24 * 3600 * 1000), 1 / 365);
+}
+
+/** Compute GEX rows from an existing OptionsData (uses stored gamma when present). */
+export function computeGEX(data: OptionsData, livePrice?: number | null): GexStructure {
+  const spot = livePrice && isFinite(livePrice) && livePrice > 0 ? livePrice : data.price;
+  const T = dteYears(data.expiration);
+  const proxy = data.oiSource === "proxy-premium";
+
+  const rows: GexRow[] = [];
+  let realCount = 0;
+  let calcCount = 0;
+  let missingCount = 0;
+
+  for (const s of data.strikes as StrikeRow[]) {
+    let callGamma = s.callGamma;
+    let putGamma = s.putGamma;
+    let source: GexSource = "real";
+
+    if (!callGamma || !isFinite(callGamma)) {
+      callGamma = s.callIV ? bsGamma(spot, s.strike, T, s.callIV) : 0;
+      source = callGamma ? "calculated" : "missing";
+    }
+    if (!putGamma || !isFinite(putGamma)) {
+      putGamma = s.putIV ? bsGamma(spot, s.strike, T, s.putIV) : 0;
+      if (source !== "missing") source = putGamma ? source : "calculated";
+    }
+
+    const callGEX = callGamma * (s.callOI || 0) * 100 * spot;
+    const putGEX = -1 * putGamma * (s.putOI || 0) * 100 * spot;
+    const netGEX = callGEX + putGEX;
+
+    if (!callGamma && !putGamma) {
+      missingCount++;
+      source = "missing";
+    } else if (source === "calculated") calcCount++;
+    else realCount++;
+
+    rows.push({
+      strike: s.strike,
+      callOI: s.callOI || 0,
+      putOI: s.putOI || 0,
+      callGamma,
+      putGamma,
+      callGEX,
+      putGEX,
+      netGEX,
+      source,
+    });
+  }
+
+  const total = realCount + calcCount + missingCount || 1;
+  const realPct = realCount / total;
+  const calcPct = calcCount / total;
+  const missPct = missingCount / total;
+  let overall: GexStructure["quality"]["overall"] = "Missing Data";
+  if (realPct > 0.8) overall = "Real Gamma";
+  else if (realPct + calcPct > 0.5) overall = "Calculated Gamma";
+
+  rows.sort((a, b) => a.strike - b.strike);
+
+  // Structure metrics from full chain
+  const above = rows.filter((r) => r.strike > spot);
+  const below = rows.filter((r) => r.strike < spot);
+
+  const totalGEX = rows.reduce((a, r) => a + r.netGEX, 0);
+
+  const argMax = <T,>(arr: T[], fn: (x: T) => number): T | null =>
+    arr.reduce<T | null>((b, x) => (b == null || fn(x) > fn(b) ? x : b), null);
+
+  // Gamma Wall: strongest absolute call gamma exposure above spot (dealer hedging ceiling)
+  const gammaWallRow = argMax(above, (r) => Math.abs(r.callGEX));
+  const callWallRow = argMax(above, (r) => r.netGEX);
+  const putWallRow = argMax(below, (r) => -r.netGEX);
+  const topPosRow = argMax(rows, (r) => r.netGEX);
+  const topNegRow = argMax(rows, (r) => -r.netGEX);
+
+  // Gamma Flip: cumulative netGEX (low to high strike) sign change
+  let flip: number | null = null;
+  let cum = 0;
+  let prevCum = 0;
+  let prevStrike = rows[0]?.strike ?? null;
+  for (const r of rows) {
+    prevCum = cum;
+    cum += r.netGEX;
+    if (prevStrike != null && Math.sign(prevCum) !== Math.sign(cum) && cum !== 0 && prevCum !== 0) {
+      flip = r.strike;
+      break;
+    }
+    prevStrike = r.strike;
+  }
+
+  return {
+    spot,
+    rows,
+    totalGEX,
+    gammaWall: gammaWallRow?.strike ?? null,
+    callWall: callWallRow?.strike ?? null,
+    putWall: putWallRow?.strike ?? null,
+    gammaFlip: flip,
+    topPosStrike: topPosRow?.strike ?? null,
+    topNegStrike: topNegRow?.strike ?? null,
+    largestPositive: topPosRow?.netGEX ?? 0,
+    largestNegative: topNegRow?.netGEX ?? 0,
+    quality: {
+      realPct,
+      calculatedPct: calcPct,
+      missingPct: missPct,
+      overall,
+      oiProxy: proxy,
+    },
+  };
+}
+
+/** Format a GEX value as 1.2K / 125K / 14.2M / 1.1B */
+export function formatGEX(n: number | null | undefined): string {
+  if (n == null || !isFinite(n)) return "—";
+  const sign = n < 0 ? "-" : "";
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(1)}B`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(1)}M`;
+  if (abs >= 1e3) return `${sign}${(abs / 1e3).toFixed(1)}K`;
+  return `${sign}${Math.round(abs)}`;
+}
+
+/** Color buckets per spec — strong/mod positive/negative or neutral. */
+export function gexCellColor(intensity: number): { bg: string; fg: string } {
+  const i = Math.max(-1, Math.min(1, intensity));
+  const a = Math.abs(i);
+  if (a < 0.08) return { bg: "rgba(120,120,130,0.10)", fg: "rgb(190,190,200)" };
+  if (i > 0) {
+    if (a > 0.6) return { bg: `rgba(14,120,52,${0.6 + a * 0.35})`, fg: "rgb(225,255,235)" }; // dark green
+    return { bg: `rgba(60,170,90,${0.20 + a * 0.45})`, fg: "rgb(220,255,225)" };               // green
+  }
+  if (a > 0.6) return { bg: `rgba(150,30,40,${0.6 + a * 0.35})`, fg: "rgb(255,225,225)" };   // dark red
+  return { bg: `rgba(210,70,80,${0.20 + a * 0.45})`, fg: "rgb(255,225,225)" };                // red
+}
