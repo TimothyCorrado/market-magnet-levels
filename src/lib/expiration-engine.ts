@@ -111,15 +111,11 @@ export function computeExpirationMetrics(data: OptionsData): ExpirationMetrics {
     .slice()
     .sort((a, b) => Math.abs(a.strike - price) - Math.abs(b.strike - price))[0];
   if (atm) {
-    const cMid =
-      atm.callBid != null && atm.callAsk != null
-        ? (atm.callBid + atm.callAsk) / 2
-        : (atm.callLast ?? null);
-    const pMid =
-      atm.putBid != null && atm.putAsk != null
-        ? (atm.putBid + atm.putAsk) / 2
-        : (atm.putLast ?? null);
-    if (cMid != null && pMid != null) expectedMove = cMid + pMid;
+    const cMid = atm.callMid;
+    const pMid = atm.putMid;
+    if (Number.isFinite(cMid) && Number.isFinite(pMid) && cMid > 0 && pMid > 0) {
+      expectedMove = cMid + pMid;
+    }
   }
 
   // Dominance score: fraction of total OI clustered in top 3 gamma strikes.
