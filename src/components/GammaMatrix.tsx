@@ -12,6 +12,13 @@ import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, type OptionsData } from "@/lib/options.functions";
 import { computeGEX, formatGEX, gexCellColor, type GexRow } from "@/lib/gex-engine";
 
+type SpxOverlay = {
+  gammaWall: number | null;
+  callWall: number | null;
+  putWall: number | null;
+  gammaFlip: number | null;
+} | null;
+
 type Props = {
   data: OptionsData;
   livePrice: number | null;
@@ -19,6 +26,8 @@ type Props = {
   maxExpirations?: number;
   /** Default strikes above / below spot. */
   windowSize?: number;
+  /** SPX structure projected onto SPY scale — renders as overlay tags on matching strikes. */
+  spxOverlay?: SpxOverlay;
 };
 
 type SortKey = "strike" | "totalGamma" | "nearestExp";
