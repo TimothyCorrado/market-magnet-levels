@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, fetchSpotPrice, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { fetchCboeSpxChain } from "@/lib/cboe.functions";
@@ -2066,6 +2066,7 @@ function Dashboard() {
   const fetchFn = useServerFn(fetchOptions);
   const saveFn = useServerFn(saveSnapshot);
   const listFn = useServerFn(listSnapshots);
+  const queryClient = useQueryClient();
 
   const query = useQuery({
     queryKey: ["opts", ticker, expiration],
@@ -2156,7 +2157,16 @@ function Dashboard() {
     [data, levels, snapsList, live.seriesVersion, regimeTick],
   );
 
-  const spxConfirm = useSpxConfirmation(data, levels, live.price, RANGE_PCT[range]);
+  // Manual SPX CSV upload override — when present, takes priority over CBOE/Yahoo.
+  const [manualSpx, setManualSpx] = useState<{
+    data: OptionsData;
+    meta: { fileName: string; rowCount: number; uploadedAt: string };
+  } | null>(null);
+
+  const spxConfirm = useSpxConfirmation(data, levels, live.price, RANGE_PCT[range], manualSpx?.data ?? null);
+  const spxStatus = useSpxStatus(manualSpx?.data ?? null, manualSpx?.meta ?? null, spxConfirm);
+
+
 
 
 
@@ -2272,7 +2282,18 @@ function Dashboard() {
               livePrice={live.price}
               spxConfirm={spxConfirm}
               marketOpen={data.session?.state !== "CLOSED"}
+              spxStatus={spxStatus}
+              onSpxCsvParsed={(d, meta) => {
+                setManualSpx({ data: d, meta });
+                toast.success(`SPX CSV loaded — ${meta.rowCount.toLocaleString()} rows`);
+              }}
+              onClearSpxCsv={manualSpx ? () => setManualSpx(null) : undefined}
+              onRefetchCboe={() => {
+                queryClient.invalidateQueries({ queryKey: ["spx-chain-cboe"] });
+                queryClient.invalidateQueries({ queryKey: ["spx-spot"] });
+              }}
             />
+
 
             {/* Mounted but hidden: keeps window.__marketStructure / __marketWallsTCC
                 published so AI Review and snapshot health continue to work. */}
@@ -7562,6 +7583,7 @@ function useSpxConfirmation(
   spyLevels: Levels | null,
   spyLivePrice: number | null,
   rangePct: number,
+  manualChain?: OptionsData | null,
 ): SpxConfirmation | null {
   const spotFn = useServerFn(fetchSpotPrice);
   const chainFn = useServerFn(fetchOptions);
@@ -7574,9 +7596,10 @@ function useSpxConfirmation(
     queryFn: () => spotFn({ data: { ticker: "^SPX" } }) as Promise<{ price: number }>,
     refetchInterval: 30_000,
     staleTime: 25_000,
-    enabled,
+    enabled: enabled && !manualChain,
   });
   // PRIMARY: CBOE Delayed Quotes (real OI, real greeks). FALLBACK: Yahoo.
+  // Skipped entirely when the user supplied an SPX CSV — that takes priority.
   const spxChainQ = useQuery<OptionsData>({
     queryKey: ["spx-chain-cboe"],
     queryFn: async () => {
@@ -7587,13 +7610,14 @@ function useSpxConfirmation(
       }
     },
     staleTime: 5 * 60_000,
-    enabled,
+    enabled: enabled && !manualChain,
   });
 
   return useMemo<SpxConfirmation | null>(() => {
     if (!enabled || !spyData || !spyLevels) return null;
-    const spxChain = spxChainQ.data ?? null;
-    // Prefer the CBOE-provided spot when present; falls back to Yahoo spot fetch.
+    const spxChain = manualChain ?? spxChainQ.data ?? null;
+    // Prefer the chain-provided spot when present (CBOE & CSV both include it);
+    // fall back to the Yahoo spot fetch only for legacy chains.
     const spxPrice =
       (spxChain?.price && isFinite(spxChain.price) && spxChain.price > 0
         ? spxChain.price
@@ -7642,8 +7666,48 @@ function useSpxConfirmation(
       .map(({ strike, label }) => ({ strike, label }));
 
     return { ratio, spxPrice, spxChain, spxLevels, rangePct, spyEq, topMarks, confirm };
-  }, [enabled, spyData, spyLevels, spyLivePrice, rangePct, spxSpotQ.data, spxChainQ.data]);
+  }, [enabled, spyData, spyLevels, spyLivePrice, rangePct, spxSpotQ.data, spxChainQ.data, manualChain]);
 }
+
+/**
+ * Status snapshot for the SPX layer — what feed produced the active chain,
+ * when, plus the backend query's loading/error state for the panel UI.
+ */
+export function useSpxStatus(
+  manualChain: OptionsData | null,
+  manualMeta: { fileName: string; rowCount: number; uploadedAt: string } | null,
+  spxConfirm: SpxConfirmation | null,
+): import("@/components/SpxStatusPanel").SpxStatus {
+  const cboeQ = useQuery<OptionsData>({ queryKey: ["spx-chain-cboe"], enabled: false });
+  if (manualChain) {
+    return {
+      source: "CSV Upload",
+      timestamp: manualMeta?.uploadedAt ?? manualChain.cachedAt ?? null,
+      loading: false,
+      error: null,
+      spxRowCount: manualMeta?.rowCount ?? manualChain.strikes.length,
+    };
+  }
+  if (spxConfirm?.spxChain) {
+    const ch = spxConfirm.spxChain;
+    const isCboe = (ch.oiSource as string) === "cboe";
+    return {
+      source: isCboe ? "CBOE" : "Unavailable",
+      timestamp: ch.cachedAt ?? null,
+      loading: cboeQ.isFetching,
+      error: null,
+      spxRowCount: ch.strikes.length,
+    };
+  }
+  return {
+    source: "Unavailable",
+    timestamp: null,
+    loading: cboeQ.isFetching,
+    error: cboeQ.error ? (cboeQ.error as Error).message : null,
+    spxRowCount: null,
+  };
+}
+
 
 function SPXConfirmationCard({
   spyData,

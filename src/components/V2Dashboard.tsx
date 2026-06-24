@@ -21,6 +21,7 @@ import { GammaPressureMap as GammaPressureMapV2 } from "@/components/GammaPressu
 import { GammaMatrix } from "@/components/GammaMatrix";
 import { StructurePanel } from "@/components/StructurePanel";
 import { ESVIXPanel } from "@/components/ESVIXPanel";
+import { SpxStatusPanel, type SpxStatus } from "@/components/SpxStatusPanel";
 
 type Levels = {
   visible: { strike: number }[];
@@ -44,9 +45,22 @@ type Props = {
   livePrice: number | null;
   spxConfirm: SpxConfirm;
   marketOpen: boolean;
+  spxStatus?: SpxStatus;
+  onSpxCsvParsed?: (data: OptionsData, meta: { fileName: string; rowCount: number; uploadedAt: string }) => void;
+  onClearSpxCsv?: () => void;
+  onRefetchCboe?: () => void;
 };
 
-export function V2Dashboard({ data, livePrice, spxConfirm, marketOpen }: Props) {
+export function V2Dashboard({
+  data,
+  livePrice,
+  spxConfirm,
+  marketOpen,
+  spxStatus,
+  onSpxCsvParsed,
+  onClearSpxCsv,
+  onRefetchCboe,
+}: Props) {
   const spyGex: GexStructure | null = useMemo(
     () => (data.ticker === "SPY" || data.ticker === "XSP" ? computeGEX(data, livePrice) : null),
     [data, livePrice],
@@ -111,6 +125,27 @@ export function V2Dashboard({ data, livePrice, spxConfirm, marketOpen }: Props) 
         spot={livePrice ?? data.price}
         topConfluence={top}
       />
+
+      {spxStatus && onSpxCsvParsed && (
+        <SpxStatusPanel
+          status={spxStatus}
+          spySource={data.oiSource === "yahoo" ? "Yahoo Finance" : data.oiSource === "cboe" ? "CBOE Delayed" : data.oiSource === "csv" ? "CSV Upload" : "Yahoo (proxy OI)"}
+          greeks={
+            spyGex
+              ? spyGex.quality.realPct > 0.8
+                ? "Real"
+                : spyGex.quality.realPct + spyGex.quality.calculatedPct > 0.5
+                  ? "Calculated"
+                  : "Missing"
+              : "Missing"
+          }
+          greeksRealPct={spyGex?.quality.realPct}
+          onCsvParsed={onSpxCsvParsed}
+          onClearCsv={onClearSpxCsv}
+          hasCsvOverride={spxStatus.source === "CSV Upload"}
+          onRefetchCboe={onRefetchCboe}
+        />
+      )}
 
       <ConfluenceZones zones={confluence} />
 
