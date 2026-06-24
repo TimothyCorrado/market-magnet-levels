@@ -126,6 +126,27 @@ export function V2Dashboard({
         topConfluence={top}
       />
 
+      {spxStatus && onSpxCsvParsed && (
+        <SpxStatusPanel
+          status={spxStatus}
+          spySource={data.oiSource === "yahoo" ? "Yahoo Finance" : data.oiSource === "cboe" ? "CBOE Delayed" : data.oiSource === "csv" ? "CSV Upload" : "Yahoo (proxy OI)"}
+          greeks={
+            spyGex
+              ? spyGex.quality.realPct > 0.8
+                ? "Real"
+                : spyGex.quality.realPct + spyGex.quality.calculatedPct > 0.5
+                  ? "Calculated"
+                  : "Missing"
+              : "Missing"
+          }
+          greeksRealPct={spyGex?.quality.realPct}
+          onCsvParsed={onSpxCsvParsed}
+          onClearCsv={onClearSpxCsv}
+          hasCsvOverride={spxStatus.source === "CSV Upload"}
+          onRefetchCboe={onRefetchCboe}
+        />
+      )}
+
       <ConfluenceZones zones={confluence} />
 
       <GammaPressureMapV2
