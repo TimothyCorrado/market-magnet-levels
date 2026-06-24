@@ -21,12 +21,11 @@ type Props = {
     gammaWall: { strike: number; combinedGammaScore: number } | null;
   };
   snapshots: Array<{
-    ticker: string;
-    captured_at: string;
-    spot: number | null;
+    created_at: string;
+    current_price: number;
     put_wall: number | null;
     call_wall: number | null;
-    magnet: number | null;
+    oi_magnet: number | null;
     gamma_wall: number | null;
   }>;
 };
