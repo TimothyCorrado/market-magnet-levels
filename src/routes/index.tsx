@@ -2156,7 +2156,16 @@ function Dashboard() {
     [data, levels, snapsList, live.seriesVersion, regimeTick],
   );
 
-  const spxConfirm = useSpxConfirmation(data, levels, live.price, RANGE_PCT[range]);
+  // Manual SPX CSV upload override — when present, takes priority over CBOE/Yahoo.
+  const [manualSpx, setManualSpx] = useState<{
+    data: OptionsData;
+    meta: { fileName: string; rowCount: number; uploadedAt: string };
+  } | null>(null);
+
+  const spxConfirm = useSpxConfirmation(data, levels, live.price, RANGE_PCT[range], manualSpx?.data ?? null);
+  const spxStatus = useSpxStatus(manualSpx?.data ?? null, manualSpx?.meta ?? null, spxConfirm);
+
+
 
 
 
