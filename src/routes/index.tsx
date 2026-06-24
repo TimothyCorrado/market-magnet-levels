@@ -27,6 +27,11 @@ import { SystemHealthCard } from "@/components/SystemHealthCard";
 import { ProfitMaximizerPanel } from "@/components/ProfitMaximizerPanel";
 import { StrikeMap } from "@/components/StrikeMap";
 import { GammaPressureMap } from "@/components/GammaPressureMap";
+import { MarketStructureCard } from "@/components/MarketStructureCard";
+import { ExpirationComparison } from "@/components/ExpirationComparison";
+import { WallIntelligencePanel } from "@/components/WallIntelligencePanel";
+import { AlertsPanel } from "@/components/AlertsPanel";
+import { computeExpirationMetrics } from "@/lib/expiration-engine";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
 import { KNOWN_FEATURES } from "@/lib/known-features";
 
@@ -2263,6 +2268,26 @@ function Dashboard() {
 
         {data && levels && (
           <>
+            {(() => {
+              const expMetrics = computeExpirationMetrics(data);
+              return (
+                <>
+                  <MarketStructureCard metrics={expMetrics} />
+                  <AlertsPanel metrics={expMetrics} livePrice={live.price} />
+                  <ExpirationComparison data={data} />
+                  <WallIntelligencePanel
+                    data={data}
+                    levels={{
+                      putWall: levels.putWall,
+                      callWall: levels.callWall,
+                      magnet: levels.magnet,
+                      gammaWall: levels.gammaWall,
+                    }}
+                    snapshots={(snapshots.data ?? []) as SnapRow[]}
+                  />
+                </>
+              );
+            })()}
             <GammaPressureMap
               price={live.price ?? data.price}
               strikes={data.strikes}

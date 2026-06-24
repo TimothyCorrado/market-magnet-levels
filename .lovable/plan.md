@@ -1,100 +1,49 @@
-# Institutional Strike Map v3.6 — Build Plan
 
-The current `StrikeChart` is an SPY-OI bar chart with a few `Tag` chips. To become the app's main visual market-structure engine, it needs a new weighted scoring model, cluster/label rendering, directional-pull arrows, a quick-read header, and AI-Review diagnostics — all reading from the *same* level objects already used by TCC and Market Map.
+# ITMatrix-Level Market Walls Upgrade
 
-## 1. New module — `src/lib/strike-map.ts`
+This is a large, multi-system upgrade. Below is the staged plan. I'll implement in 3 phases so we can verify build stability between major surface changes. Existing Strike Map, Magnet, Walls, Expected Range, Historical Intelligence, Trade Planner all preserved — additive only.
 
-Single calculation; consumed by StrikeMap, MarketMap, AI Review.
+## Phase 1 — Calculation Core & Expiration Engine
 
-```text
-buildInstitutionalStrikeMap({
-  price, levels, spxConfirm, futures, wallAgreement,
-  history, ratio, spxPrice, spyPrice
-}) → {
-  bins: StrikeBin[],      // per-strike scores + contributors
-  clusters: Cluster[],    // grouped within band tolerance
-  topSupport: Cluster[3], // for quick-read header & highlights
-  topResistance: Cluster[3],
-  primarySupport, primaryResistance,
-  magnet, gammaWall,      // mirrored from levels for consistency
-  pullTarget, pullDirection, pullStrength,
-  diagnostics: { topTen, missingLabels[] }
-}
-```
+**Files:** `src/lib/options.functions.ts`, new `src/lib/expiration-engine.ts`, new `src/lib/wall-intelligence.ts`
 
-Per bin:
+- Extend the options fetcher to optionally return **multiple expirations** (today/next/weekly/monthly + raw list) instead of only one. Existing single-expiry callers keep working.
+- New `expiration-engine.ts`: given a chain + selected expiry (or "combined"), compute per-expiry: Put Wall, Call Wall, Magnet, Gamma Wall, Gamma Flip Zone, Expected Move, **Gamma Dominance Score (0-100)**.
+- Gamma Dominance heuristic: ratio of gamma-concentration mass (top 3 gamma strikes / total gamma OI) vs. magnet-OI mass, scaled 0-100. <30 Magnet / 30-60 Mixed / 60-100 Gamma.
+- **Critical rule enforced here**: all calculations consume the *full* chain for that expiry. Visible-window state lives only in the UI layer.
+- `wall-intelligence.ts`: per-wall Strength (0-10), Stability, Distance %, Respect Rate (from `day_validations` history), and Migration vs. last snapshot.
 
-| Field | Source | Default weight |
-|---|---|---|
-| spyWeight | SPY put/call OI + gamma rows | 0.25 |
-| spxWeight | SPX confirmation marks (converted to SPY scale via ratio) | 0.20 |
-| gammaWeight | `levels.gammaWall` membership | 0.15 |
-| magnetWeight | `levels.activeMagnet` / magnet | 0.10 |
-| futuresWeight | ES futures key level (from `confirmation-engine`) | 0.05 |
-| wallAgreementWeight | matching cluster in `WallAgreementResult` | 0.15 |
-| historicalHitWeight | gamma/magnet hit rates from history | 0.10 |
+## Phase 2 — Gamma Pressure Map v2 + Market Structure Card
 
-Role assignment per bin: `support` if strike < price, `resistance` if > price, `magnet` if within 0.15% — same rule already used in `wall-agreement.ts` for parity.
+**Files:** `src/lib/gamma-pressure.ts` (extend), `src/components/GammaPressureMap.tsx` (extend), new `src/components/MarketStructureCard.tsx`
 
-Total support / resistance scores normalised to 0–10. Pull score derives directly from `computeDirectionalPull` already built in v4 (re-exported, not recomputed).
+- Upgrade Pressure Map: horizontal heat ladder (green positive / red negative / neutral), labeled **Strongest +Gamma**, **Strongest −Gamma**, **Gamma Flip Zone**.
+- New `MarketStructureCard`: Dominance Score gauge + interpretation text, Strongest +/− Gamma, Flip Zone, current Magnet/Put/Call/Gamma Wall — all read from the new expiration engine.
+- New `DayTypeEngine` (inside `expiration-engine.ts`): classifies Magnet / Gamma / Trend / Range / Balanced / Wall Expansion / Wall Compression with confidence %, shown in the structure card.
 
-Cluster grouping reuses `bandTolerancePct` from `wall-agreement.ts` so SPY 750 + SPX 7500-equivalent fall into one badge.
+## Phase 3 — UI Shell, Strike Range, Comparison Table, Alerts
 
-## 2. Refactor — `src/components/StrikeMap.tsx` (extracted from `routes/index.tsx`)
+**Files:** `src/routes/index.tsx`, `src/components/StrikeMap.tsx`, new `src/components/ExpirationSelector.tsx`, new `src/components/ExpirationComparison.tsx`, new `src/components/WallIntelligencePanel.tsx`, new `src/components/AlertsPanel.tsx`
 
-Replaces the inline `StrikeChart`. Reads the strike-map object only.
+- **Expiration Selector** (Today / Next / Weekly / Monthly / Custom / Combined) at top — state hoisted in `index.tsx`, drives all downstream panels.
+- **Strike Map display modes**: Compact 20 / Standard 35 (default) / Wide 50 / Full Chain. Calculations untouched; only `visibleStrikes` slice changes. When a major level (Wall/Magnet) is outside the window: render "Major level outside current view: 725 Put Wall" banner.
+- **Expiration Comparison Table**: rows per expiry with DTE, Put/Call/Gamma Wall, Magnet, Dominance, Expected Move; sortable by DTE / Dominance / Expected Move.
+- **Key Level Prioritization**: rank Gamma > Call > Put > Magnet, detect overlap → "High Confluence Zone" badge.
+- **Wall Intelligence Panel**: per-wall strength/respect/distance + migration history (last N snapshots from `day_validations`).
+- **Alerts Panel**: client-side rules: price ≤0.1% from Gamma Wall / Magnet / migration jumps / Dominance >60 / Confluence reached. Toast + persistent list (in-memory; persistence optional later).
+- Final dashboard order: Market Structure → Gamma Pressure Map → Expiration Selector → Comparison Table → Key Levels → Strike Map → Historical Intelligence → Trade Planner.
 
-Layout:
+## Technical Notes
 
-```text
-┌─ Quick-Read Header ───────────────────────────────────────────┐
-│ Price 746.74 | Support 746.68 | Pull → 750 | Resistance 750  │
-│ Likely path: 746.68 → 750.00                                  │
-│ Setup lean: Call scalp toward magnet unless 746.68 breaks     │
-├─ Cluster Badges row ─────────────────────────────────────────┤
-│ 🔥 Resistance 750 10/10  🧲 Magnet 750 8.9/10  🟢 Sup 746.68 │
-├─ Bars ──────────────────────────────────────────────────────┤
-│ green-left = support score, red-right = resistance score    │
-│ price highlighted with full-width blue rule                  │
-│ pull arrow ⬆/⬇ floats next to current-price row              │
-│ label column stacks all matching labels; never suppressed    │
-└─ Legend ────────────────────────────────────────────────────┘
-```
+- No DB schema changes required for v1; alerts and migration history pull from existing `snapshots` / `day_validations`.
+- All new modules are pure TS; no server fns added. `options.functions.ts` extension stays backward compatible (new optional `expirations?: string[]` arg, defaults to current behavior).
+- `window.__marketStructure` / `__gammaPressureMap` / `__marketWallsTCC` continue to publish so AI Review consistency audit keeps passing — extended with `selectedExpiration`, `dominanceScore`, `dayType`.
+- Strike Map calculation isolation guaranteed by computing in `expiration-engine.ts` *before* the visible slice is taken.
 
-Tooltip (native `title=` for now to keep it light) lists every contributor + weight breakdown.
+## Scope I am NOT doing this pass (call out for follow-up)
 
-Weak strikes (combined score <2/10) dim to 30% opacity. Top-3 support/resistance get glow ring.
+- Persisting alert history to Supabase (kept in-memory for now).
+- Server-side cron-driven expiration backfills.
+- Custom expiration date picker UI beyond a simple dropdown of available expiries.
 
-## 3. Label rendering
-
-Every label always rendered, never suppressed:
-SPY Put/Call/Gamma/Magnet, SPX Put/Call/Gamma/Magnet (converted), ES futures, Price.
-
-If two labels share a row → stacked vertically inside the same label column. If 3+, collapse to cluster badge `Cluster ×N` that expands the contributor list on hover.
-
-## 4. Consistency layer
-
-`StrikeMap`, `MarketMap`, and `TradeCommandCenter` already pass the same `levels` object. The new module reads from that same `levels`, plus `spxConfirm`, `futuresConf`, `wallAgreement`, `history` — all already in scope where StrikeChart is rendered today.
-
-Publishes `window.__strikeMap = { primarySupport, primaryResistance, magnet, gammaWall, top10, missingLabels, generatedAtUtc }` for the AI-Review consistency check.
-
-## 5. AI Review additions (`src/routes/ai-review.tsx`)
-
-New section `## v3.6.0 — Institutional Strike Map Diagnostics`:
-
-- Top-10 strike table with all per-source weights + total score + cluster type + contributors
-- Missing-Label Audit (expected labels list, rendered yes/no)
-- Strike Map vs Market Map vs TCC consistency check (uses existing `__marketMap` + `__marketWallsTCC`)
-
-## 6. Files touched
-
-- **New**: `src/lib/strike-map.ts`, `src/components/StrikeMap.tsx`
-- **Edited**: `src/routes/index.tsx` (replace `StrikeChart` call sites with `<StrikeMap />`, delete old `StrikeChart` function), `src/routes/ai-review.tsx` (new diagnostics block), `src/lib/known-features.ts` (register v3.6.0)
-
-## 7. Out of scope (call out so we don't surprise you later)
-
-- No new data sources — uses what `useFuturesQuote`, `spxConfirm`, `wallAgreement`, `history`, `levels` already provide. If ES futures level isn't already in `confirmation-engine` output, we fall back to "Futures Weight = 0" and label it `—` rather than fabricate.
-- Tooltips stay native `title=` rather than a custom popover, to keep bundle small. Easy to upgrade later if you want a richer hover.
-- We won't change `Levels` typing or the magnet-integrity pipeline; the map only *reads* what TCC has already validated.
-
-Approve and I'll build it in one pass, ending with a screenshot of `/` so you can verify the new map.
+If you approve, I'll implement Phase 1 → 2 → 3 in sequence and verify each phase builds before moving on.
