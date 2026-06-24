@@ -7564,6 +7564,10 @@ function useSpxConfirmation(
 ): SpxConfirmation | null {
   const spotFn = useServerFn(fetchSpotPrice);
   const chainFn = useServerFn(fetchOptions);
+  // Lazy import keeps server-only client-bundle hygiene; the createServerFn
+  // wrapper itself is client-safe.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const cboeFn = useServerFn(require("@/lib/cboe.functions").fetchCboeSpxChain);
 
   const enabled = !!spyData && spyData.ticker === "SPY";
   const spxSpotQ = useQuery({
@@ -7573,21 +7577,33 @@ function useSpxConfirmation(
     staleTime: 25_000,
     enabled,
   });
+  // PRIMARY: CBOE Delayed Quotes (real OI, real greeks). FALLBACK: Yahoo.
   const spxChainQ = useQuery<OptionsData>({
-    queryKey: ["spx-chain"],
-    queryFn: () => chainFn({ data: { ticker: "^SPX" } }) as Promise<OptionsData>,
+    queryKey: ["spx-chain-cboe"],
+    queryFn: async () => {
+      try {
+        return (await cboeFn({ data: {} })) as OptionsData;
+      } catch {
+        return (await chainFn({ data: { ticker: "^SPX" } })) as OptionsData;
+      }
+    },
     staleTime: 5 * 60_000,
     enabled,
   });
 
   return useMemo<SpxConfirmation | null>(() => {
     if (!enabled || !spyData || !spyLevels) return null;
-    const spxPrice = spxSpotQ.data?.price ?? null;
     const spxChain = spxChainQ.data ?? null;
+    // Prefer the CBOE-provided spot when present; falls back to Yahoo spot fetch.
+    const spxPrice =
+      (spxChain?.price && isFinite(spxChain.price) && spxChain.price > 0
+        ? spxChain.price
+        : spxSpotQ.data?.price) ?? null;
     const spyPx = spyLivePrice ?? spyData.price;
     if (!spxPrice || !spxChain || !spyPx) return null;
     const ratio = spxPrice / spyPx;
     if (!isFinite(ratio) || ratio <= 0) return null;
+
 
     const spxLevels = computeLevels(spxChain, rangePct);
     const eq = (s: number | null | undefined) => (s == null ? null : s / ratio);
