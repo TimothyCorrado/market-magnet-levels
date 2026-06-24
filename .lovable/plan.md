@@ -1,49 +1,78 @@
+# Version 2 — Institutional Market Structure Dashboard
 
-# ITMatrix-Level Market Walls Upgrade
+Transform the app from a wall visualizer into a focused, SPX-first market structure dashboard. The Multi-Expiration Gamma Matrix stays as the primary analytical surface, but every level it surfaces is now derived from a real GEX engine, anchored to SPX, confirmed by SPY/ES/VIX.
 
-This is a large, multi-system upgrade. Below is the staged plan. I'll implement in 3 phases so we can verify build stability between major surface changes. Existing Strike Map, Magnet, Walls, Expected Range, Historical Intelligence, Trade Planner all preserved — additive only.
+## Scope decisions
 
-## Phase 1 — Calculation Core & Expiration Engine
+- **SPX data**: already supported via `^SPX` in `options.functions.ts` (Yahoo returns no OI for SPX — current code synthesizes a depth proxy from mid price). I will keep that proxy but surface it as a **data-quality flag** ("Calculated Gamma / Proxy OI") rather than silently using it.
+- **ES futures**: keep `useFuturesQuote("ES=F")` for price/relative position only.
+- **VIX**: add `useFuturesQuote("^VIX")` plus a 1-bar direction (rising/falling/neutral) from the existing quote shape.
+- **No DB changes.** No new server functions for v1 — everything builds on the existing options fetch and futures hooks.
 
-**Files:** `src/lib/options.functions.ts`, new `src/lib/expiration-engine.ts`, new `src/lib/wall-intelligence.ts`
+## New / replaced modules
 
-- Extend the options fetcher to optionally return **multiple expirations** (today/next/weekly/monthly + raw list) instead of only one. Existing single-expiry callers keep working.
-- New `expiration-engine.ts`: given a chain + selected expiry (or "combined"), compute per-expiry: Put Wall, Call Wall, Magnet, Gamma Wall, Gamma Flip Zone, Expected Move, **Gamma Dominance Score (0-100)**.
-- Gamma Dominance heuristic: ratio of gamma-concentration mass (top 3 gamma strikes / total gamma OI) vs. magnet-OI mass, scaled 0-100. <30 Magnet / 30-60 Mixed / 60-100 Gamma.
-- **Critical rule enforced here**: all calculations consume the *full* chain for that expiry. Visible-window state lives only in the UI layer.
-- `wall-intelligence.ts`: per-wall Strength (0-10), Stability, Distance %, Respect Rate (from `day_validations` history), and Migration vs. last snapshot.
+### `src/lib/gex-engine.ts` (new — single source of truth)
+- `calcGamma(S, K, T, iv, r)` Black-Scholes gamma fallback.
+- `computeGEX(chain, spot)` → per-strike `{ strike, callOI, putOI, callGamma, putGamma, callGEX, putGEX, netGEX, source: 'real' | 'calculated' | 'missing' }`. Formula exactly as specified: `Call GEX = γ_c × OI_c × 100 × S`, `Put GEX = −γ_p × OI_p × 100 × S`.
+- `computeStructure(rows, spot)` → `{ gammaWall, callWall, putWall, gammaFlip, topPosStrike, topNegStrike, totalGEX }`.
+- `computeMatrix(byExpiration, spot)` → per-expiration structure + per-strike net GEX grid.
+- Pure functions, operate on the **full chain** regardless of UI window.
 
-## Phase 2 — Gamma Pressure Map v2 + Market Structure Card
+### `src/lib/confluence-engine.ts` (new)
+- Input: SPX levels + SPY levels (converted SPY×10 ≈ SPX for distance check), tolerance 0.15%.
+- Output: ranked confluence zones with contributing labels (e.g. `SPX Gamma Wall + SPY Call Wall`).
 
-**Files:** `src/lib/gamma-pressure.ts` (extend), `src/components/GammaPressureMap.tsx` (extend), new `src/components/MarketStructureCard.tsx`
+### `src/lib/expiration-engine.ts` — keep file path, replace body
+- Re-export thin wrappers around `gex-engine` so existing imports keep working but produce the new metrics.
+- Drop: `dominanceScore`, `dayType`, `confidence` (no longer surfaced).
 
-- Upgrade Pressure Map: horizontal heat ladder (green positive / red negative / neutral), labeled **Strongest +Gamma**, **Strongest −Gamma**, **Gamma Flip Zone**.
-- New `MarketStructureCard`: Dominance Score gauge + interpretation text, Strongest +/− Gamma, Flip Zone, current Magnet/Put/Call/Gamma Wall — all read from the new expiration engine.
-- New `DayTypeEngine` (inside `expiration-engine.ts`): classifies Magnet / Gamma / Trend / Range / Balanced / Wall Expansion / Wall Compression with confidence %, shown in the structure card.
+### `src/lib/gamma-pressure.ts` + `src/components/GammaPressureMap.tsx` — replace
+- Rebuild from `computeGEX` rows. Bidirectional horizontal bars per strike: positive GEX = green support, negative GEX = red resistance. Mark `gammaFlip`, `topPos`, `topNeg`, and confluence strikes.
+- Hover card: strike, call OI, put OI, call γ, put γ, net GEX, top contributing expiration.
 
-## Phase 3 — UI Shell, Strike Range, Comparison Table, Alerts
+### `src/components/GammaMatrix.tsx` — extend
+- Reuse current grid layout. Cells now show **Net GEX** values formatted as `1.2K / 125K / 14.2M / 1.1B` (new `formatGEX` helper). Color buckets per spec: dark-green / green / gray / red / dark-red. Bottom row: Total GEX, Strongest Strike, Largest +GEX, Largest −GEX per expiration. Expiration tabs: 0DTE / Next / Weekly / Monthly / All.
 
-**Files:** `src/routes/index.tsx`, `src/components/StrikeMap.tsx`, new `src/components/ExpirationSelector.tsx`, new `src/components/ExpirationComparison.tsx`, new `src/components/WallIntelligencePanel.tsx`, new `src/components/AlertsPanel.tsx`
+### New panel components
+- `src/components/KeyLevelsPanel.tsx` — top-of-dashboard strip: SPX Gamma/Call/Put/Flip, SPY Gamma/Call/Put/Flip, Highest Confluence, Spot. Compact 2-row layout.
+- `src/components/ConfluenceZones.tsx` — list/grid of confluence levels with badges.
+- `src/components/SPXStructurePanel.tsx` — SPX wall, call wall, put wall, gamma flip, highest +GEX, highest −GEX.
+- `src/components/SPYConfirmationPanel.tsx` — same metrics for SPY.
+- `src/components/ESVIXPanel.tsx` — ES price + relative position (above/below SPX gamma wall converted, inside confluence); VIX value + direction badge.
+- `src/components/DataQualityBadge.tsx` — small chip: `Real Gamma` (green), `Calculated Gamma` (amber), `Missing Data` (red), driven by per-symbol source counts.
 
-- **Expiration Selector** (Today / Next / Weekly / Monthly / Custom / Combined) at top — state hoisted in `index.tsx`, drives all downstream panels.
-- **Strike Map display modes**: Compact 20 / Standard 35 (default) / Wide 50 / Full Chain. Calculations untouched; only `visibleStrikes` slice changes. When a major level (Wall/Magnet) is outside the window: render "Major level outside current view: 725 Put Wall" banner.
-- **Expiration Comparison Table**: rows per expiry with DTE, Put/Call/Gamma Wall, Magnet, Dominance, Expected Move; sortable by DTE / Dominance / Expected Move.
-- **Key Level Prioritization**: rank Gamma > Call > Put > Magnet, detect overlap → "High Confluence Zone" badge.
-- **Wall Intelligence Panel**: per-wall strength/respect/distance + migration history (last N snapshots from `day_validations`).
-- **Alerts Panel**: client-side rules: price ≤0.1% from Gamma Wall / Magnet / migration jumps / Dominance >60 / Confluence reached. Toast + persistent list (in-memory; persistence optional later).
-- Final dashboard order: Market Structure → Gamma Pressure Map → Expiration Selector → Comparison Table → Key Levels → Strike Map → Historical Intelligence → Trade Planner.
+## `src/routes/index.tsx` refactor
 
-## Technical Notes
+The current 8031-line file is the bottleneck. I will:
+1. Keep snapshot/auth/data-fetch logic intact.
+2. Add a second options fetch for `^SPX` (parallel to existing SPY/XSP fetch). Both feed the new engine.
+3. Replace the dashboard JSX with the new ordered layout:
+   ```text
+   1. KeyLevelsPanel
+   2. ConfluenceZones
+   3. GammaPressureMap (v2)
+   4. GammaMatrix (primary)
+   5. SPXStructurePanel
+   6. SPYConfirmationPanel
+   7. ESVIXPanel
+   ```
+4. **Remove from the rendered tree** (files stay on disk, untouched, but no longer imported here): `MarketStructureCard`, `AlertsPanel`, `ExpirationComparison`, `WallIntelligencePanel`, `StrikeMap` extras, `ProfitMaximizerPanel`, `SimpleExtras`, Day Type / Gravity / Trade Zone / Setup Grades / Confidence / Respect / Historical Win Rate / AI Recommendation blocks.
+5. The Strike Map itself: keep accessible but moved below the new panels (or behind a toggle) so the matrix is primary. Visible-window control (Compact 20 / Standard 35 / Wide 50 / Full) lives on the matrix and applies only to display — calculations always use full chain.
+6. `window.__marketStructure` / `window.__gammaPressureMap` continue to publish so `ai-review.tsx` keeps working.
 
-- No DB schema changes required for v1; alerts and migration history pull from existing `snapshots` / `day_validations`.
-- All new modules are pure TS; no server fns added. `options.functions.ts` extension stays backward compatible (new optional `expirations?: string[]` arg, defaults to current behavior).
-- `window.__marketStructure` / `__gammaPressureMap` / `__marketWallsTCC` continue to publish so AI Review consistency audit keeps passing — extended with `selectedExpiration`, `dominanceScore`, `dayType`.
-- Strike Map calculation isolation guaranteed by computing in `expiration-engine.ts` *before* the visible slice is taken.
+## Data quality handling
 
-## Scope I am NOT doing this pass (call out for follow-up)
+- Per symbol, classify each strike row's gamma source.
+- If `>80%` real → `Real Gamma`. If majority Black-Scholes → `Calculated Gamma`. If chain missing critical fields → `Missing Data` and panel renders a clear empty state instead of fabricated numbers.
 
-- Persisting alert history to Supabase (kept in-memory for now).
-- Server-side cron-driven expiration backfills.
-- Custom expiration date picker UI beyond a simple dropdown of available expiries.
+## Out of scope (this pass)
 
-If you approve, I'll implement Phase 1 → 2 → 3 in sequence and verify each phase builds before moving on.
+- Persisting v2 metrics to Supabase (matrix already publishes to window for AI Review).
+- Reworking AI Review / Day Validation copy (separate task).
+- Touching Trade Planner internals.
+- Custom expiration date picker beyond the 0DTE / Next / Weekly / Monthly / All set.
+
+## Risk / cleanup
+
+- The index.tsx refactor is the largest piece. I will edit in place rather than rewrite the file, keeping data-fetch hooks, snapshot writes, and `window.*` publishers intact. Removed sections become deletions only — no behavioural change to the underlying data pipeline.
+- If the SPX chain fetch fails, panels degrade gracefully with `Missing Data` badges; SPY remains usable on its own.
