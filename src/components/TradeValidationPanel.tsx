@@ -18,8 +18,8 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
   const es = useFuturesQuote("ES=F", marketOpen);
   const vix = useFuturesQuote("^VIX", marketOpen);
 
-  const esChange = es.data?.changePct ?? null;
-  const vixChange = vix.data?.changePct ?? null;
+  const esChange = es.data?.overnightPct ?? null;
+  const vixChange = vix.data?.overnightPct ?? null;
 
   const result = useMemo(
     () => validateTrade({ spot, spyGex, spxOnSpy, esChange, vixChange }),
