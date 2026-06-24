@@ -168,6 +168,12 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
       missingPct: missPct,
       overall,
       oiProxy: proxy,
+      feed:
+        (data.oiSource as string) === "cboe"
+          ? "CBOE Delayed"
+          : data.oiSource === "yahoo" || data.oiSource === "proxy-premium"
+            ? "Yahoo Finance"
+            : "Unknown",
     },
   };
 }
