@@ -21,9 +21,24 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
   const esChange = es.data?.overnightPct ?? null;
   const vixChange = vix.data?.overnightPct ?? null;
 
+  // Treat any non-RTH session as premarket for the engine's purposes; until
+  // we have an intraday RTH-close confirmation feed, breaks are never
+  // marked confirmed automatically.
+  const session: "premarket" | "regular" = marketOpen ? "regular" : "premarket";
+  const breakConfirmed = false;
+
   const result = useMemo(
-    () => validateTrade({ spot, spyGex, spxOnSpy, esChange, vixChange }),
-    [spot, spyGex, spxOnSpy, esChange, vixChange],
+    () =>
+      validateTrade({
+        spot,
+        spyGex,
+        spxOnSpy,
+        esChange,
+        vixChange,
+        session,
+        breakConfirmed,
+      }),
+    [spot, spyGex, spxOnSpy, esChange, vixChange, session, breakConfirmed],
   );
 
   const recColor =
@@ -35,20 +50,47 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
 
   return (
     <section className="rounded-lg border border-border bg-card p-3 space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold">Trade Validation Engine</h3>
           <p className="text-[10.5px] text-muted-foreground">
             5–14 DTE SPY options · structure-driven bias
           </p>
         </div>
-        <div className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${recColor}`}>
-          {result.recommendation}
-          {result.dataOk && result.recommendation !== "Neutral / No Edge" && (
-            <span className="ml-1.5 opacity-80">{result.confidence}%</span>
-          )}
+        <div className="flex flex-col items-end gap-1">
+          <div className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${recColor}`}>
+            {result.recommendation}
+            {result.dataOk && result.recommendation !== "Neutral / No Edge" && (
+              <span className="ml-1.5 opacity-80">{result.confidence}%</span>
+            )}
+          </div>
+          <div className="text-right text-[10px] font-mono leading-tight text-muted-foreground">
+            <div>
+              <span className="opacity-70">Session: </span>
+              <span
+                className={
+                  session === "premarket" ? "text-amber-300" : "text-emerald-300"
+                }
+              >
+                {session === "premarket" ? "Premarket" : "Regular Hours"}
+              </span>
+            </div>
+            <div>
+              <span className="opacity-70">Break: </span>
+              <span className={breakConfirmed ? "text-emerald-300" : "text-amber-300"}>
+                {breakConfirmed ? "Confirmed" : "Unconfirmed"}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
+
+      {session === "premarket" && (
+        <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1 text-[10.5px] text-amber-300">
+          Premarket Mode: Regular-hours confirmation required. Level-break penalties scaled 50%; flips
+          will not trigger Calls / Puts Favored without confirmation.
+        </div>
+      )}
 
       {!result.dataOk ? (
         <div className="rounded-md border border-dashed border-border bg-secondary/40 p-3 text-[11px] text-muted-foreground">
@@ -67,8 +109,19 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
           </div>
 
           {(() => {
-            const rr =
-              result.recommendation === "Puts Favored" ? result.bearRR : result.bullRR;
+            const useBear = result.recommendation === "Puts Favored";
+            const rr = useBear ? result.bearRR : result.bullRR;
+            const targetMissing = useBear
+              ? result.bearTargetMissing
+              : result.bullTargetMissing;
+            const rrError = useBear ? result.bearRRError : result.bullRRError;
+            const targetText = targetMissing
+              ? useBear
+                ? "No valid downside target found"
+                : "No valid upside target found"
+              : result.targetLevel != null
+                ? result.targetLevel.toFixed(2)
+                : "—";
             return (
               <div className="grid gap-2 text-[11px] sm:grid-cols-4">
                 <KV
@@ -88,8 +141,8 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
                 />
                 <KV
                   label="Target"
-                  value={result.targetLevel != null ? result.targetLevel.toFixed(2) : "—"}
-                  tone="bull"
+                  value={targetText}
+                  tone={targetMissing ? "bear" : "bull"}
                 />
                 <div className="rounded-md border border-border bg-secondary/40 p-2">
                   <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
@@ -111,12 +164,15 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
                       </div>
                     </div>
                   ) : (
-                    <div className="mt-0.5 font-mono text-sm">—</div>
+                    <div className="mt-0.5 text-[11px] text-amber-300">
+                      {rrError ?? "—"}
+                    </div>
                   )}
                 </div>
               </div>
             );
           })()}
+
 
           <p className="text-[10.5px] text-muted-foreground">
             Weights: SPX structural levels (high) · SPY / ES / Net GEX (medium) · VIX direction (low).
