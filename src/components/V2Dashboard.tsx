@@ -187,3 +187,74 @@ export function V2Dashboard({
     </div>
   );
 }
+
+type TabsProps = {
+  spyData: OptionsData;
+  livePrice: number | null;
+  spxConfirm: SpxConfirm;
+  spxStatus?: SpxStatus;
+  spxOnSpy: GexStructure | null;
+  spyGex: GexStructure | null;
+};
+
+function GammaMatrixTabs({ spyData, livePrice, spxConfirm, spxStatus, spxOnSpy, spyGex }: TabsProps) {
+  const [tab, setTab] = useState<"spy" | "spx" | "compare">("spy");
+  const overlay = spxOnSpy
+    ? {
+        gammaWall: spxOnSpy.gammaWall,
+        callWall: spxOnSpy.callWall,
+        putWall: spxOnSpy.putWall,
+        gammaFlip: spxOnSpy.gammaFlip,
+      }
+    : null;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span className="text-muted-foreground">View:</span>
+        {([
+          { k: "spy", label: "SPY Gamma Matrix" },
+          { k: "spx", label: "SPX Institutional Matrix" },
+          { k: "compare", label: "Compare Side-by-Side" },
+        ] as const).map((t) => (
+          <button
+            key={t.k}
+            onClick={() => setTab(t.k)}
+            className={`rounded-md border px-2 py-0.5 transition ${
+              tab === t.k
+                ? "border-primary bg-primary/15 text-primary"
+                : "border-border bg-secondary text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "spy" && (
+        <GammaMatrix data={spyData} livePrice={livePrice} spxOverlay={overlay} />
+      )}
+      {tab === "spx" && (
+        <SpxGammaMatrix
+          spxChain={spxConfirm?.spxChain ?? null}
+          spxPrice={spxConfirm?.spxPrice ?? null}
+          ratio={spxConfirm?.ratio ?? null}
+          spxStatus={spxStatus}
+          spyStructure={spyGex}
+        />
+      )}
+      {tab === "compare" && (
+        <div className="grid gap-3 xl:grid-cols-2">
+          <GammaMatrix data={spyData} livePrice={livePrice} spxOverlay={overlay} />
+          <SpxGammaMatrix
+            spxChain={spxConfirm?.spxChain ?? null}
+            spxPrice={spxConfirm?.spxPrice ?? null}
+            ratio={spxConfirm?.ratio ?? null}
+            spxStatus={spxStatus}
+            spyStructure={spyGex}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
