@@ -120,7 +120,20 @@ export function V2Dashboard({ data, livePrice, spxConfirm, marketOpen }: Props) 
         window={35}
       />
 
-      <GammaMatrix data={data} livePrice={livePrice} />
+      <GammaMatrix
+        data={data}
+        livePrice={livePrice}
+        spxOverlay={
+          spxOnSpy
+            ? {
+                gammaWall: spxOnSpy.gammaWall,
+                callWall: spxOnSpy.callWall,
+                putWall: spxOnSpy.putWall,
+                gammaFlip: spxOnSpy.gammaFlip,
+              }
+            : null
+        }
+      />
 
       <div className="grid gap-3 lg:grid-cols-2">
         <StructurePanel
