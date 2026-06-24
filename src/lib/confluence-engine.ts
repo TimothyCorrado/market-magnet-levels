@@ -10,11 +10,23 @@ export type LabeledLevel = {
 export type ConfluenceZone = {
   level: number;            // SPY-scale level (avg of contributors)
   contributors: LabeledLevel[];
-  spread: number;           // max - min strike inside the zone
+  spread: number;           // max - min strike inside the zone (SPY points)
   spreadPct: number;        // spread / level
   strength: "HIGH" | "MED" | "LOW";
   hasBothSymbols: boolean;
 };
+
+/**
+ * Point-based strength (SPY scale):
+ *   spread ≤ 0.50 pt AND both symbols present → HIGH
+ *   spread ≤ 1.00 pt AND both symbols present → MED
+ *   otherwise → LOW (single-side cluster)
+ */
+function classifyStrength(spread: number, hasBoth: boolean): ConfluenceZone["strength"] {
+  if (hasBoth && spread <= 0.5) return "HIGH";
+  if (hasBoth && spread <= 1.0) return "MED";
+  return "LOW";
+}
 
 /**
  * Cluster nearby levels (within tolerancePct) into zones.
