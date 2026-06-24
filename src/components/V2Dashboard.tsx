@@ -23,6 +23,7 @@ import { SpxGammaMatrix } from "@/components/SpxGammaMatrix";
 import { StructurePanel } from "@/components/StructurePanel";
 import { ESVIXPanel } from "@/components/ESVIXPanel";
 import { SpxStatusPanel, type SpxStatus } from "@/components/SpxStatusPanel";
+import { TradeValidationPanel } from "@/components/TradeValidationPanel";
 
 type Levels = {
   visible: { strike: number }[];
@@ -147,6 +148,13 @@ export function V2Dashboard({
           onRefetchCboe={onRefetchCboe}
         />
       )}
+
+      <TradeValidationPanel
+        spot={livePrice ?? data.price}
+        spyGex={spyGex}
+        spxOnSpy={spxOnSpy}
+        marketOpen={marketOpen}
+      />
 
       <ConfluenceZones zones={confluence} />
 
