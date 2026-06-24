@@ -173,20 +173,30 @@ function ReasonList({
         <div className="text-[11px] text-muted-foreground">No supporting factors.</div>
       ) : (
         <ul className="space-y-1 text-[11px]">
-          {items.map((f, i) => (
-            <li key={i} className="flex items-start gap-1.5">
-              <span className={tone === "bull" ? "text-emerald-400" : "text-rose-400"}>✓</span>
-              <div className="flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span>{f.label}</span>
-                  <span className="font-mono text-muted-foreground">+{f.weight}</span>
+          {items.map((f, i) => {
+            const isPenalty = f.penalty || f.weight < 0;
+            const mark = isPenalty
+              ? "text-amber-400"
+              : tone === "bull"
+                ? "text-emerald-400"
+                : "text-rose-400";
+            const weightColor = isPenalty ? "text-amber-400" : "text-muted-foreground";
+            const sign = f.weight >= 0 ? "+" : "";
+            return (
+              <li key={i} className="flex items-start gap-1.5">
+                <span className={mark}>{isPenalty ? "!" : "✓"}</span>
+                <div className="flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={isPenalty ? "text-amber-300" : undefined}>{f.label}</span>
+                    <span className={`font-mono ${weightColor}`}>{sign}{f.weight}</span>
+                  </div>
+                  {f.detail && (
+                    <div className="text-[10.5px] text-muted-foreground">{f.detail}</div>
+                  )}
                 </div>
-                {f.detail && (
-                  <div className="text-[10.5px] text-muted-foreground">{f.detail}</div>
-                )}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
