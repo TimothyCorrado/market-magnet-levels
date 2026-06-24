@@ -2066,6 +2066,7 @@ function Dashboard() {
   const fetchFn = useServerFn(fetchOptions);
   const saveFn = useServerFn(saveSnapshot);
   const listFn = useServerFn(listSnapshots);
+  const queryClient = useQueryClient();
 
   const query = useQuery({
     queryKey: ["opts", ticker, expiration],
