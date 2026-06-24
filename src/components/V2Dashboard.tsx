@@ -156,19 +156,13 @@ export function V2Dashboard({
         window={35}
       />
 
-      <GammaMatrix
-        data={data}
+      <GammaMatrixTabs
+        spyData={data}
         livePrice={livePrice}
-        spxOverlay={
-          spxOnSpy
-            ? {
-                gammaWall: spxOnSpy.gammaWall,
-                callWall: spxOnSpy.callWall,
-                putWall: spxOnSpy.putWall,
-                gammaFlip: spxOnSpy.gammaFlip,
-              }
-            : null
-        }
+        spxConfirm={spxConfirm}
+        spxStatus={spxStatus}
+        spxOnSpy={spxOnSpy}
+        spyGex={spyGex}
       />
 
       <div className="grid gap-3 lg:grid-cols-2">
