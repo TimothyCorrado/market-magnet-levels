@@ -82,8 +82,8 @@ export type OptionsData = {
   topSupports: { strike: number; oi: number }[];
   topResistances: { strike: number; oi: number }[];
   gammaAvailable: boolean;
-  /** "yahoo" = real OI reported by Yahoo; "proxy-premium" = Yahoo returned no OI for the entire chain (typical for ^SPX index options) so OI fields were synthesized as round(mid*1000) — a depth proxy — so OI-based ranking still produces meaningful walls. */
-  oiSource: "yahoo" | "proxy-premium";
+  /** "yahoo" = real OI from Yahoo; "cboe" = real OI/greeks from CBOE Delayed Quotes; "proxy-premium" = OI synthesized from mid price when the upstream feed returned none. */
+  oiSource: "yahoo" | "cboe" | "proxy-premium";
   oiStats: OIStats;
   rawSample: RawOptionSample[];
   cached?: boolean;
