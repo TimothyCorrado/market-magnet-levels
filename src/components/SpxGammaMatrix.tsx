@@ -357,7 +357,7 @@ export function SpxGammaMatrix({
                 const isSel = selected === r.strike;
                 const conf = confluenceFor(r.strike);
                 return (
-                  <>
+                  <Fragment key={r.strike}>
                     <tr
                       key={r.strike}
                       onClick={() => setSelected(isSel ? null : r.strike)}
