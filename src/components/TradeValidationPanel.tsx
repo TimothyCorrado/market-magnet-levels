@@ -99,8 +99,20 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
       ) : (
         <>
           <div className="grid gap-2 sm:grid-cols-2">
-            <ScoreBar label="Bullish Bias" value={result.bull} tone="bull" />
-            <ScoreBar label="Bearish Bias" value={result.bear} tone="bear" />
+            <ScoreBar
+              label="Bullish Bias"
+              value={result.bull}
+              raw={result.bullRaw}
+              penalties={result.bullPenalties}
+              tone="bull"
+            />
+            <ScoreBar
+              label="Bearish Bias"
+              value={result.bear}
+              raw={result.bearRaw}
+              penalties={result.bearPenalties}
+              tone="bear"
+            />
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2">
@@ -122,6 +134,11 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
               : result.targetLevel != null
                 ? result.targetLevel.toFixed(2)
                 : "—";
+            const fmtDist = (level: number | null) => {
+              if (level == null || spot == null) return null;
+              const d = level - spot;
+              return `${d >= 0 ? "+" : ""}${d.toFixed(2)}`;
+            };
             return (
               <div className="grid gap-2 text-[11px] sm:grid-cols-4">
                 <KV
@@ -131,6 +148,7 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
                       ? `${result.mostImportantLevel.price.toFixed(2)} · ${result.mostImportantLevel.label}`
                       : "—"
                   }
+                  distance={fmtDist(result.mostImportantLevel?.price ?? null)}
                 />
                 <KV
                   label="Invalidation"
@@ -138,11 +156,13 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
                     result.invalidationLevel != null ? result.invalidationLevel.toFixed(2) : "—"
                   }
                   tone="bear"
+                  distance={fmtDist(result.invalidationLevel)}
                 />
                 <KV
                   label="Target"
                   value={targetText}
                   tone={targetMissing ? "bear" : "bull"}
+                  distance={targetMissing ? null : fmtDist(result.targetLevel)}
                 />
                 <div className="rounded-md border border-border bg-secondary/40 p-2">
                   <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
