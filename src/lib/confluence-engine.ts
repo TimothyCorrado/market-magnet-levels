@@ -10,11 +10,23 @@ export type LabeledLevel = {
 export type ConfluenceZone = {
   level: number;            // SPY-scale level (avg of contributors)
   contributors: LabeledLevel[];
-  spread: number;           // max - min strike inside the zone
+  spread: number;           // max - min strike inside the zone (SPY points)
   spreadPct: number;        // spread / level
   strength: "HIGH" | "MED" | "LOW";
   hasBothSymbols: boolean;
 };
+
+/**
+ * Point-based strength (SPY scale):
+ *   spread ≤ 0.50 pt AND both symbols present → HIGH
+ *   spread ≤ 1.00 pt AND both symbols present → MED
+ *   otherwise → LOW (single-side cluster)
+ */
+function classifyStrength(spread: number, hasBoth: boolean): ConfluenceZone["strength"] {
+  if (hasBoth && spread <= 0.5) return "HIGH";
+  if (hasBoth && spread <= 1.0) return "MED";
+  return "LOW";
+}
 
 /**
  * Cluster nearby levels (within tolerancePct) into zones.
@@ -22,7 +34,7 @@ export type ConfluenceZone = {
  */
 export function buildConfluence(
   levels: LabeledLevel[],
-  tolerancePct = 0.0015,
+  toleranceSpyPts = 1.0,
 ): ConfluenceZone[] {
   const clean = levels
     .filter((l) => isFinite(l.strike) && l.strike > 0)
@@ -42,16 +54,12 @@ export function buildConfluence(
     const spreadPct = spread / avg;
     const symbols = new Set(bucket.map((b) => b.symbol));
     const hasBoth = symbols.has("SPX") && symbols.has("SPY");
-    let strength: ConfluenceZone["strength"] = "LOW";
-    if (hasBoth && bucket.length >= 3) strength = "HIGH";
-    else if (hasBoth) strength = "MED";
-    else if (bucket.length >= 3) strength = "MED";
     zones.push({
       level: +avg.toFixed(2),
       contributors: bucket.slice(),
       spread: +spread.toFixed(2),
       spreadPct,
-      strength,
+      strength: classifyStrength(spread, hasBoth),
       hasBothSymbols: hasBoth,
     });
     bucket = [];
@@ -63,7 +71,7 @@ export function buildConfluence(
       continue;
     }
     const ref = bucket[bucket.length - 1];
-    if (Math.abs(l.strike - ref.strike) / l.strike <= tolerancePct) {
+    if (Math.abs(l.strike - ref.strike) <= toleranceSpyPts) {
       bucket.push(l);
     } else {
       flush();
@@ -77,7 +85,8 @@ export function buildConfluence(
     .filter((z) => z.contributors.length >= 2)
     .sort((a, b) => {
       const order = { HIGH: 0, MED: 1, LOW: 2 } as const;
-      return order[a.strength] - order[b.strength];
+      if (order[a.strength] !== order[b.strength]) return order[a.strength] - order[b.strength];
+      return a.spread - b.spread;
     });
 }
 

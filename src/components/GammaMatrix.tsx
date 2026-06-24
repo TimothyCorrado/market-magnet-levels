@@ -12,6 +12,13 @@ import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, type OptionsData } from "@/lib/options.functions";
 import { computeGEX, formatGEX, gexCellColor, type GexRow } from "@/lib/gex-engine";
 
+type SpxOverlay = {
+  gammaWall: number | null;
+  callWall: number | null;
+  putWall: number | null;
+  gammaFlip: number | null;
+} | null;
+
 type Props = {
   data: OptionsData;
   livePrice: number | null;
@@ -19,6 +26,8 @@ type Props = {
   maxExpirations?: number;
   /** Default strikes above / below spot. */
   windowSize?: number;
+  /** SPX structure projected onto SPY scale — renders as overlay tags on matching strikes. */
+  spxOverlay?: SpxOverlay;
 };
 
 type SortKey = "strike" | "totalGamma" | "nearestExp";
@@ -46,6 +55,7 @@ export function GammaMatrix({
   livePrice,
   maxExpirations = 5,
   windowSize = 35,
+  spxOverlay = null,
 }: Props) {
   const fetchFn = useServerFn(fetchOptions);
   const [sortBy, setSortBy] = useState<SortKey>("strike");
@@ -159,6 +169,20 @@ export function GammaMatrix({
     });
   }, [rows, expirations]);
 
+  // SPX→SPY overlay: tag strikes within 0.50 SPY pts of an SPX-converted level.
+  const [showOverlay, setShowOverlay] = useState(true);
+  const overlayTagsFor = (strike: number): { label: string; tone: string }[] => {
+    if (!spxOverlay || !showOverlay) return [];
+    const tags: { label: string; tone: string }[] = [];
+    const near = (lvl: number | null) => lvl != null && Math.abs(strike - lvl) <= 0.5;
+    if (near(spxOverlay.gammaWall)) tags.push({ label: "SPX·GW", tone: "border-violet-400/60 bg-violet-500/20 text-violet-100" });
+    if (near(spxOverlay.callWall))  tags.push({ label: "SPX·CW", tone: "border-rose-400/60 bg-rose-500/20 text-rose-100" });
+    if (near(spxOverlay.putWall))   tags.push({ label: "SPX·PW", tone: "border-emerald-400/60 bg-emerald-500/20 text-emerald-100" });
+    if (near(spxOverlay.gammaFlip)) tags.push({ label: "SPX·Flip", tone: "border-sky-400/60 bg-sky-500/20 text-sky-100" });
+    return tags;
+  };
+
+
   useEffect(() => {
     (window as any).__gammaMatrix = {
       ticker: data.ticker,
@@ -221,6 +245,23 @@ export function GammaMatrix({
           >
             Full
           </button>
+          {spxOverlay && (
+            <>
+              <span className="text-muted-foreground">·</span>
+              <button
+                onClick={() => setShowOverlay((v) => !v)}
+                className={`rounded-md border px-2 py-0.5 transition ${
+                  showOverlay
+                    ? "border-violet-400/60 bg-violet-500/15 text-violet-200"
+                    : "border-border bg-secondary text-muted-foreground hover:text-foreground"
+                }`}
+                title="Show SPX-converted Gamma/Call/Put walls + Flip as overlay tags"
+              >
+                SPX→SPY Overlay
+              </button>
+            </>
+          )}
+
         </div>
       </div>
 
@@ -245,6 +286,7 @@ export function GammaMatrix({
             <tbody>
               {sorted.map((r) => {
                 const isSpot = price > 0 && Math.abs(r.strike - price) <= 0.51;
+                const tags = overlayTagsFor(r.strike);
                 return (
                   <tr key={r.strike} className={isSpot ? "ring-1 ring-primary/40" : ""}>
                     <td
@@ -252,8 +294,19 @@ export function GammaMatrix({
                         isSpot ? "text-primary font-bold" : "text-foreground"
                       }`}
                     >
-                      {r.strike}
-                      {isSpot && <span className="ml-1 text-[9px] uppercase">spot</span>}
+                      <span className="inline-flex items-center gap-1">
+                        {tags.map((t) => (
+                          <span
+                            key={t.label}
+                            className={`rounded border px-1 text-[8px] font-semibold uppercase tracking-wider ${t.tone}`}
+                            title="SPX-converted level near this SPY strike"
+                          >
+                            {t.label}
+                          </span>
+                        ))}
+                        <span>{r.strike}</span>
+                        {isSpot && <span className="text-[9px] uppercase">spot</span>}
+                      </span>
                     </td>
                     {expirations.map((e) => {
                       const c = r.byExp[e];
