@@ -2268,6 +2268,26 @@ function Dashboard() {
 
         {data && levels && (
           <>
+            {(() => {
+              const expMetrics = computeExpirationMetrics(data);
+              return (
+                <>
+                  <MarketStructureCard metrics={expMetrics} />
+                  <AlertsPanel metrics={expMetrics} livePrice={live.price} />
+                  <ExpirationComparison data={data} />
+                  <WallIntelligencePanel
+                    data={data}
+                    levels={{
+                      putWall: levels.putWall,
+                      callWall: levels.callWall,
+                      magnet: levels.magnet,
+                      gammaWall: levels.gammaWall,
+                    }}
+                    snapshots={(snapshots.data ?? []) as SnapRow[]}
+                  />
+                </>
+              );
+            })()}
             <GammaPressureMap
               price={live.price ?? data.price}
               strikes={data.strikes}
