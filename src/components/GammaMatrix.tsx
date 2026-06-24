@@ -245,6 +245,23 @@ export function GammaMatrix({
           >
             Full
           </button>
+          {spxOverlay && (
+            <>
+              <span className="text-muted-foreground">·</span>
+              <button
+                onClick={() => setShowOverlay((v) => !v)}
+                className={`rounded-md border px-2 py-0.5 transition ${
+                  showOverlay
+                    ? "border-violet-400/60 bg-violet-500/15 text-violet-200"
+                    : "border-border bg-secondary text-muted-foreground hover:text-foreground"
+                }`}
+                title="Show SPX-converted Gamma/Call/Put walls + Flip as overlay tags"
+              >
+                SPX→SPY Overlay
+              </button>
+            </>
+          )}
+
         </div>
       </div>
 
