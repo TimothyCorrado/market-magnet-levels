@@ -23,6 +23,7 @@ import { SpxGammaMatrix } from "@/components/SpxGammaMatrix";
 import { StructurePanel } from "@/components/StructurePanel";
 import { ESVIXPanel } from "@/components/ESVIXPanel";
 import { SpxStatusPanel, type SpxStatus } from "@/components/SpxStatusPanel";
+import { TradeValidationPanel } from "@/components/TradeValidationPanel";
 
 type Levels = {
   visible: { strike: number }[];
