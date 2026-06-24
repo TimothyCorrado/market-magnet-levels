@@ -286,6 +286,7 @@ export function GammaMatrix({
             <tbody>
               {sorted.map((r) => {
                 const isSpot = price > 0 && Math.abs(r.strike - price) <= 0.51;
+                const tags = overlayTagsFor(r.strike);
                 return (
                   <tr key={r.strike} className={isSpot ? "ring-1 ring-primary/40" : ""}>
                     <td
@@ -293,8 +294,19 @@ export function GammaMatrix({
                         isSpot ? "text-primary font-bold" : "text-foreground"
                       }`}
                     >
-                      {r.strike}
-                      {isSpot && <span className="ml-1 text-[9px] uppercase">spot</span>}
+                      <span className="inline-flex items-center gap-1">
+                        {tags.map((t) => (
+                          <span
+                            key={t.label}
+                            className={`rounded border px-1 text-[8px] font-semibold uppercase tracking-wider ${t.tone}`}
+                            title="SPX-converted level near this SPY strike"
+                          >
+                            {t.label}
+                          </span>
+                        ))}
+                        <span>{r.strike}</span>
+                        {isSpot && <span className="text-[9px] uppercase">spot</span>}
+                      </span>
                     </td>
                     {expirations.map((e) => {
                       const c = r.byExp[e];
