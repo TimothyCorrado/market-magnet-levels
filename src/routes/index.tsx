@@ -27,7 +27,14 @@ import { SystemHealthCard } from "@/components/SystemHealthCard";
 import { ProfitMaximizerPanel } from "@/components/ProfitMaximizerPanel";
 import { StrikeMap } from "@/components/StrikeMap";
 import { GammaPressureMap } from "@/components/GammaPressureMap";
+import { GammaPressureMap as GammaPressureMapV2 } from "@/components/GammaPressureMapV2";
 import { GammaMatrix } from "@/components/GammaMatrix";
+import { KeyLevelsPanel } from "@/components/KeyLevelsPanel";
+import { ConfluenceZones as ConfluenceZonesPanel } from "@/components/ConfluenceZones";
+import { StructurePanel } from "@/components/StructurePanel";
+import { ESVIXPanel } from "@/components/ESVIXPanel";
+import { computeGEX, type GexStructure } from "@/lib/gex-engine";
+import { buildConfluence, type LabeledLevel } from "@/lib/confluence-engine";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
 import { KNOWN_FEATURES } from "@/lib/known-features";
 
