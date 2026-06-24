@@ -208,16 +208,17 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
 function ScoreBar({
   label,
   value,
+  raw,
+  penalties,
   tone,
 }: {
   label: string;
   value: number;
+  raw: number;
+  penalties: number;
   tone: "bull" | "bear";
 }) {
-  const fill =
-    tone === "bull"
-      ? "bg-emerald-500"
-      : "bg-rose-500";
+  const fill = tone === "bull" ? "bg-emerald-500" : "bg-rose-500";
   return (
     <div className="rounded-md border border-border bg-secondary/40 p-2">
       <div className="flex items-center justify-between text-[11px]">
@@ -225,7 +226,14 @@ function ScoreBar({
         <span className="font-mono font-semibold">{value}</span>
       </div>
       <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-background">
-        <div className={`h-full ${fill}`} style={{ width: `${value}%` }} />
+        <div className={`h-full ${fill}`} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+      </div>
+      <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+        <span>Raw: {raw}</span>
+        <span className={penalties < 0 ? "text-amber-300" : ""}>
+          Penalties: {penalties}
+        </span>
+        <span className="text-foreground">Final: {value}</span>
       </div>
     </div>
   );
