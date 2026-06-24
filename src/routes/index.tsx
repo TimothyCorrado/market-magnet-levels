@@ -7564,10 +7564,8 @@ function useSpxConfirmation(
 ): SpxConfirmation | null {
   const spotFn = useServerFn(fetchSpotPrice);
   const chainFn = useServerFn(fetchOptions);
-  // Lazy import keeps server-only client-bundle hygiene; the createServerFn
-  // wrapper itself is client-safe.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const cboeFn = useServerFn(require("@/lib/cboe.functions").fetchCboeSpxChain);
+  const cboeFn = useServerFn(fetchCboeSpxChain);
+
 
   const enabled = !!spyData && spyData.ticker === "SPY";
   const spxSpotQ = useQuery({
