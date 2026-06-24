@@ -291,17 +291,26 @@ function KV({
   label,
   value,
   tone,
+  distance,
 }: {
   label: string;
   value: string;
   tone?: "bull" | "bear";
+  distance?: string | null;
 }) {
   const valueColor =
     tone === "bull" ? "text-emerald-300" : tone === "bear" ? "text-rose-300" : "text-foreground";
+  const distColor = distance && distance.startsWith("+") ? "text-emerald-300" : "text-rose-300";
   return (
     <div className="rounded-md border border-border bg-secondary/40 p-2">
       <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className={`mt-0.5 font-mono text-sm font-semibold ${valueColor}`}>{value}</div>
+      {distance && (
+        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+          Distance: <span className={distColor}>{distance}</span>
+        </div>
+      )}
     </div>
   );
 }
+
