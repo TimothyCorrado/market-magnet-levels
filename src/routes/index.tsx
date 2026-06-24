@@ -26,6 +26,7 @@ import {
 import { SystemHealthCard } from "@/components/SystemHealthCard";
 import { ProfitMaximizerPanel } from "@/components/ProfitMaximizerPanel";
 import { StrikeMap } from "@/components/StrikeMap";
+import { GammaPressureMap } from "@/components/GammaPressureMap";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
 import { KNOWN_FEATURES } from "@/lib/known-features";
 
