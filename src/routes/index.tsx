@@ -2271,46 +2271,48 @@ function Dashboard() {
 
         {data && levels && (
           <>
-            <GammaMatrix data={data} livePrice={live.price} />
-
-            <GammaPressureMap
-              price={live.price ?? data.price}
-              strikes={data.strikes}
-              visibleStrikes={levels.visible.map((r) => r.strike)}
-              callWall={levels.callWall?.strike ?? null}
-              putWall={levels.putWall?.strike ?? null}
-              magnet={levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null}
-              gammaWall={levels.gammaWall?.strike ?? null}
-              spx={{
-                callWall: spxConfirm?.spyEq.callWall ?? null,
-                putWall: spxConfirm?.spyEq.putWall ?? null,
-                magnet: spxConfirm?.spyEq.magnet ?? null,
-                gammaWall: spxConfirm?.spyEq.gammaWall ?? null,
-              }}
-            />
-            <MarketMap
+            <V2Dashboard
               data={data}
               levels={levels}
               livePrice={live.price}
               spxConfirm={spxConfirm}
+              marketOpen={data.session?.state !== "CLOSED"}
             />
 
-            <TradeCommandCenter
-              data={data}
-              levels={levels}
-              livePrice={live.price}
-              regime={liveRegime}
-              spxConfirm={spxConfirm}
-              liveGrades={liveGrades}
-              strikeRange={range}
-            />
-            <DataQualityWarning />
-            <MarketSummaryCard />
-            <WhyThisPlanCard />
-            <SystemHealthCard knownFeatures={KNOWN_FEATURES} />
+            {/* Mounted but hidden: keeps window.__marketStructure / __marketWallsTCC
+                published so AI Review and snapshot health continue to work. */}
+            <div className="hidden" aria-hidden>
+              <GammaPressureMap
+                price={live.price ?? data.price}
+                strikes={data.strikes}
+                visibleStrikes={levels.visible.map((r) => r.strike)}
+                callWall={levels.callWall?.strike ?? null}
+                putWall={levels.putWall?.strike ?? null}
+                magnet={levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null}
+                gammaWall={levels.gammaWall?.strike ?? null}
+                spx={{
+                  callWall: spxConfirm?.spyEq.callWall ?? null,
+                  putWall: spxConfirm?.spyEq.putWall ?? null,
+                  magnet: spxConfirm?.spyEq.magnet ?? null,
+                  gammaWall: spxConfirm?.spyEq.gammaWall ?? null,
+                }}
+              />
+              <MarketMap data={data} levels={levels} livePrice={live.price} spxConfirm={spxConfirm} />
+              <TradeCommandCenter
+                data={data}
+                levels={levels}
+                livePrice={live.price}
+                regime={liveRegime}
+                spxConfirm={spxConfirm}
+                liveGrades={liveGrades}
+                strikeRange={range}
+              />
+            </div>
+
             <DataStatus data={data} />
             <SnapshotHealthCard ticker={data.ticker} />
             <DayValidationCapture ticker={data.ticker} />
+
 
 
             {viewMode === "simple" && (
