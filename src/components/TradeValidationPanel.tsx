@@ -66,31 +66,62 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
             <ReasonList title="Reasons Supporting Puts" tone="bear" items={result.bearReasons} />
           </div>
 
-          <div className="grid gap-2 text-[11px] sm:grid-cols-3">
-            <KV
-              label="Most Important Level"
-              value={
-                result.mostImportantLevel
-                  ? `${result.mostImportantLevel.price.toFixed(2)} · ${result.mostImportantLevel.label}`
-                  : "—"
-              }
-            />
-            <KV
-              label="Invalidation"
-              value={result.invalidationLevel != null ? result.invalidationLevel.toFixed(2) : "—"}
-              tone="bear"
-            />
-            <KV
-              label="Target"
-              value={result.targetLevel != null ? result.targetLevel.toFixed(2) : "—"}
-              tone="bull"
-            />
-          </div>
+          {(() => {
+            const rr =
+              result.recommendation === "Puts Favored" ? result.bearRR : result.bullRR;
+            return (
+              <div className="grid gap-2 text-[11px] sm:grid-cols-4">
+                <KV
+                  label="Most Important Level"
+                  value={
+                    result.mostImportantLevel
+                      ? `${result.mostImportantLevel.price.toFixed(2)} · ${result.mostImportantLevel.label}`
+                      : "—"
+                  }
+                />
+                <KV
+                  label="Invalidation"
+                  value={
+                    result.invalidationLevel != null ? result.invalidationLevel.toFixed(2) : "—"
+                  }
+                  tone="bear"
+                />
+                <KV
+                  label="Target"
+                  value={result.targetLevel != null ? result.targetLevel.toFixed(2) : "—"}
+                  tone="bull"
+                />
+                <div className="rounded-md border border-border bg-secondary/40 p-2">
+                  <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
+                    Risk / Reward
+                  </div>
+                  {rr ? (
+                    <div className="mt-0.5 space-y-0.5 font-mono text-[11px]">
+                      <div>
+                        <span className="text-muted-foreground">Reward: </span>
+                        <span className="text-emerald-300">+{rr.reward.toFixed(2)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Risk: </span>
+                        <span className="text-rose-300">-{rr.risk.toFixed(2)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">R:R: </span>
+                        <span className="font-semibold">{rr.rr.toFixed(2)}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 font-mono text-sm">—</div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           <p className="text-[10.5px] text-muted-foreground">
             Weights: SPX structural levels (high) · SPY / ES / Net GEX (medium) · VIX direction (low).
-            Recommendation requires score ≥ 40 and a ≥ 15-point edge over the opposite side; otherwise
-            shows Neutral / No Edge.
+            Recommendation requires score ≥ 40 and a ≥ 15-point edge over the opposite side, and
+            survives risk/reward penalties; otherwise shows Neutral / No Edge.
           </p>
         </>
       )}
@@ -142,20 +173,30 @@ function ReasonList({
         <div className="text-[11px] text-muted-foreground">No supporting factors.</div>
       ) : (
         <ul className="space-y-1 text-[11px]">
-          {items.map((f, i) => (
-            <li key={i} className="flex items-start gap-1.5">
-              <span className={tone === "bull" ? "text-emerald-400" : "text-rose-400"}>✓</span>
-              <div className="flex-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span>{f.label}</span>
-                  <span className="font-mono text-muted-foreground">+{f.weight}</span>
+          {items.map((f, i) => {
+            const isPenalty = f.penalty || f.weight < 0;
+            const mark = isPenalty
+              ? "text-amber-400"
+              : tone === "bull"
+                ? "text-emerald-400"
+                : "text-rose-400";
+            const weightColor = isPenalty ? "text-amber-400" : "text-muted-foreground";
+            const sign = f.weight >= 0 ? "+" : "";
+            return (
+              <li key={i} className="flex items-start gap-1.5">
+                <span className={mark}>{isPenalty ? "!" : "✓"}</span>
+                <div className="flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={isPenalty ? "text-amber-300" : undefined}>{f.label}</span>
+                    <span className={`font-mono ${weightColor}`}>{sign}{f.weight}</span>
+                  </div>
+                  {f.detail && (
+                    <div className="text-[10.5px] text-muted-foreground">{f.detail}</div>
+                  )}
                 </div>
-                {f.detail && (
-                  <div className="text-[10.5px] text-muted-foreground">{f.detail}</div>
-                )}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
