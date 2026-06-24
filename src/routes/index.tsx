@@ -7562,6 +7562,7 @@ function useSpxConfirmation(
   spyLevels: Levels | null,
   spyLivePrice: number | null,
   rangePct: number,
+  manualChain?: OptionsData | null,
 ): SpxConfirmation | null {
   const spotFn = useServerFn(fetchSpotPrice);
   const chainFn = useServerFn(fetchOptions);
@@ -7574,9 +7575,10 @@ function useSpxConfirmation(
     queryFn: () => spotFn({ data: { ticker: "^SPX" } }) as Promise<{ price: number }>,
     refetchInterval: 30_000,
     staleTime: 25_000,
-    enabled,
+    enabled: enabled && !manualChain,
   });
   // PRIMARY: CBOE Delayed Quotes (real OI, real greeks). FALLBACK: Yahoo.
+  // Skipped entirely when the user supplied an SPX CSV — that takes priority.
   const spxChainQ = useQuery<OptionsData>({
     queryKey: ["spx-chain-cboe"],
     queryFn: async () => {
@@ -7587,13 +7589,14 @@ function useSpxConfirmation(
       }
     },
     staleTime: 5 * 60_000,
-    enabled,
+    enabled: enabled && !manualChain,
   });
 
   return useMemo<SpxConfirmation | null>(() => {
     if (!enabled || !spyData || !spyLevels) return null;
-    const spxChain = spxChainQ.data ?? null;
-    // Prefer the CBOE-provided spot when present; falls back to Yahoo spot fetch.
+    const spxChain = manualChain ?? spxChainQ.data ?? null;
+    // Prefer the chain-provided spot when present (CBOE & CSV both include it);
+    // fall back to the Yahoo spot fetch only for legacy chains.
     const spxPrice =
       (spxChain?.price && isFinite(spxChain.price) && spxChain.price > 0
         ? spxChain.price
@@ -7642,8 +7645,48 @@ function useSpxConfirmation(
       .map(({ strike, label }) => ({ strike, label }));
 
     return { ratio, spxPrice, spxChain, spxLevels, rangePct, spyEq, topMarks, confirm };
-  }, [enabled, spyData, spyLevels, spyLivePrice, rangePct, spxSpotQ.data, spxChainQ.data]);
+  }, [enabled, spyData, spyLevels, spyLivePrice, rangePct, spxSpotQ.data, spxChainQ.data, manualChain]);
 }
+
+/**
+ * Status snapshot for the SPX layer — what feed produced the active chain,
+ * when, plus the backend query's loading/error state for the panel UI.
+ */
+export function useSpxStatus(
+  manualChain: OptionsData | null,
+  manualMeta: { fileName: string; rowCount: number; uploadedAt: string } | null,
+  spxConfirm: SpxConfirmation | null,
+): import("@/components/SpxStatusPanel").SpxStatus {
+  const cboeQ = useQuery<OptionsData>({ queryKey: ["spx-chain-cboe"], enabled: false });
+  if (manualChain) {
+    return {
+      source: "CSV Upload",
+      timestamp: manualMeta?.uploadedAt ?? manualChain.cachedAt ?? null,
+      loading: false,
+      error: null,
+      spxRowCount: manualMeta?.rowCount ?? manualChain.strikes.length,
+    };
+  }
+  if (spxConfirm?.spxChain) {
+    const ch = spxConfirm.spxChain;
+    const isCboe = (ch.oiSource as string) === "cboe";
+    return {
+      source: isCboe ? "CBOE" : "Unavailable",
+      timestamp: ch.cachedAt ?? null,
+      loading: cboeQ.isFetching,
+      error: null,
+      spxRowCount: ch.strikes.length,
+    };
+  }
+  return {
+    source: "Unavailable",
+    timestamp: null,
+    loading: cboeQ.isFetching,
+    error: cboeQ.error ? (cboeQ.error as Error).message : null,
+    spxRowCount: null,
+  };
+}
+
 
 function SPXConfirmationCard({
   spyData,
