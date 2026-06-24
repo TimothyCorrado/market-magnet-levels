@@ -21,6 +21,7 @@ import { GammaPressureMap as GammaPressureMapV2 } from "@/components/GammaPressu
 import { GammaMatrix } from "@/components/GammaMatrix";
 import { StructurePanel } from "@/components/StructurePanel";
 import { ESVIXPanel } from "@/components/ESVIXPanel";
+import { SpxStatusPanel, type SpxStatus } from "@/components/SpxStatusPanel";
 
 type Levels = {
   visible: { strike: number }[];
@@ -44,6 +45,10 @@ type Props = {
   livePrice: number | null;
   spxConfirm: SpxConfirm;
   marketOpen: boolean;
+  spxStatus?: SpxStatus;
+  onSpxCsvParsed?: (data: OptionsData, meta: { fileName: string; rowCount: number; uploadedAt: string }) => void;
+  onClearSpxCsv?: () => void;
+  onRefetchCboe?: () => void;
 };
 
 export function V2Dashboard({ data, livePrice, spxConfirm, marketOpen }: Props) {
