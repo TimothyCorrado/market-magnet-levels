@@ -498,7 +498,7 @@ export function SpxGammaMatrix({
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 );
               })}
             </tbody>
