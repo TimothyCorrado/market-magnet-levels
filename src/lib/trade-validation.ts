@@ -592,10 +592,55 @@ export function validateTrade({
       return Math.abs(b.weight) - Math.abs(a.weight);
     });
 
+  // Directional bias is raw-score driven (which side has the structural
+  // edge before R/R penalties), while trade quality reflects whether the
+  // leading side has a clean, tradeable setup.
+  let directionalBias: ValidationResult["directionalBias"] = "Mixed";
+  const rawDiff = bullRaw - bearRaw;
+  if (Math.max(bullRaw, bearRaw) < 25 || Math.abs(rawDiff) < 10) directionalBias = "Mixed";
+  else if (rawDiff > 0) directionalBias = "Bullish";
+  else directionalBias = "Bearish";
+
+  const leadingPenalty = directionalBias === "Bullish" ? bullPenalties : bearPenalties;
+  const leadingRR = directionalBias === "Bullish" ? bullRR : bearRR;
+  const leadingMissing =
+    directionalBias === "Bullish" ? bullTargetMissing : bearTargetMissing;
+
+  let tradeQuality: ValidationResult["tradeQuality"] = "No Edge";
+  let tradeQualityNote = "";
+  if (directionalBias === "Mixed") {
+    if (Math.max(bullScore, bearScore) < 40) {
+      tradeQuality = "No Edge";
+      tradeQualityNote = "Both sides weak";
+    } else {
+      tradeQuality = "Wait for Better Entry";
+      tradeQualityNote = "Conflicting structure";
+    }
+  } else if (leadingMissing || !leadingRR) {
+    tradeQuality = "Poor";
+    tradeQualityNote = leadingMissing ? "No valid target" : "Invalid R/R";
+  } else if (leadingPenalty <= -20 || leadingRR.rr < 1.5) {
+    tradeQuality = "Wait for Better Entry";
+    tradeQualityNote = `Poor R/R — R:R ${leadingRR.rr.toFixed(2)}`;
+  } else if (leadingPenalty <= -8 || leadingRR.rr < 2) {
+    tradeQuality = "Wait for Better Entry";
+    tradeQualityNote = `Marginal R/R ${leadingRR.rr.toFixed(2)}`;
+  } else {
+    tradeQuality = "Good";
+    tradeQualityNote = `R:R ${leadingRR.rr.toFixed(2)}`;
+  }
+
   return {
     bull: bullScore,
     bear: bearScore,
+    bullRaw,
+    bearRaw,
+    bullPenalties,
+    bearPenalties,
     recommendation,
+    directionalBias,
+    tradeQuality,
+    tradeQualityNote,
     confidence: Math.max(bullScore, bearScore),
     bullReasons: sortReasons(bull),
     bearReasons: sortReasons(bear),
@@ -613,4 +658,5 @@ export function validateTrade({
     dataOk: true,
   };
 }
+
 
