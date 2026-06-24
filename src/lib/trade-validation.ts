@@ -36,6 +36,12 @@ export type ValidationResult = {
   targetLevel: number | null;
   bullRR: RiskReward;
   bearRR: RiskReward;
+  bullRRError: string | null;
+  bearRRError: string | null;
+  bullTargetMissing: boolean;
+  bearTargetMissing: boolean;
+  session: "premarket" | "regular";
+  breakConfirmed: boolean;
   dataOk: boolean;
 };
 
@@ -47,6 +53,8 @@ type Inputs = {
   vixChange?: number | null;
   vwap?: number | null;
   ema9?: number | null;
+  session?: "premarket" | "regular";
+  breakConfirmed?: boolean;
 };
 
 // Confluence tolerance in SPY points for an SPX→SPY level to be treated
@@ -61,9 +69,17 @@ export function validateTrade({
   vixChange,
   vwap,
   ema9,
+  session = "regular",
+  breakConfirmed = false,
 }: Inputs): ValidationResult {
   const bull: ValidationFactor[] = [];
   const bear: ValidationFactor[] = [];
+  const isPremarket = session === "premarket";
+  // In premarket, scale "break-of-level" weights (i.e. price already on the
+  // bearish side of a flip/wall, or above a wall) by 50%.
+  const breakScale = isPremarket ? 0.5 : 1;
+  const breakSuffix = isPremarket ? " (Warning — premarket)" : "";
+
 
   const dataOk = !!spot && (!!spyGex || !!spxOnSpy);
   if (!dataOk) {
