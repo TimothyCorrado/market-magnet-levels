@@ -169,6 +169,20 @@ export function GammaMatrix({
     });
   }, [rows, expirations]);
 
+  // SPX→SPY overlay: tag strikes within 0.50 SPY pts of an SPX-converted level.
+  const [showOverlay, setShowOverlay] = useState(true);
+  const overlayTagsFor = (strike: number): { label: string; tone: string }[] => {
+    if (!spxOverlay || !showOverlay) return [];
+    const tags: { label: string; tone: string }[] = [];
+    const near = (lvl: number | null) => lvl != null && Math.abs(strike - lvl) <= 0.5;
+    if (near(spxOverlay.gammaWall)) tags.push({ label: "SPX·GW", tone: "border-violet-400/60 bg-violet-500/20 text-violet-100" });
+    if (near(spxOverlay.callWall))  tags.push({ label: "SPX·CW", tone: "border-rose-400/60 bg-rose-500/20 text-rose-100" });
+    if (near(spxOverlay.putWall))   tags.push({ label: "SPX·PW", tone: "border-emerald-400/60 bg-emerald-500/20 text-emerald-100" });
+    if (near(spxOverlay.gammaFlip)) tags.push({ label: "SPX·Flip", tone: "border-sky-400/60 bg-sky-500/20 text-sky-100" });
+    return tags;
+  };
+
+
   useEffect(() => {
     (window as any).__gammaMatrix = {
       ticker: data.ticker,
