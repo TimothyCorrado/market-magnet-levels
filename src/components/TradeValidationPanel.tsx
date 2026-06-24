@@ -1,0 +1,182 @@
+// Trade Validation Panel — surfaces the TradeValidationEngine output for
+// 5–14 DTE SPY options. Shows bullish/bearish scores, recommendation,
+// supporting reasons, most important level, invalidation and target.
+
+import { useMemo } from "react";
+import type { GexStructure } from "@/lib/gex-engine";
+import { validateTrade, type ValidationFactor } from "@/lib/trade-validation";
+import { useFuturesQuote } from "@/lib/useFuturesQuote";
+
+type Props = {
+  spot: number | null;
+  spyGex: GexStructure | null;
+  spxOnSpy: GexStructure | null;
+  marketOpen: boolean;
+};
+
+export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Props) {
+  const es = useFuturesQuote("ES=F", marketOpen);
+  const vix = useFuturesQuote("^VIX", marketOpen);
+
+  const esChange = es.data?.changePct ?? null;
+  const vixChange = vix.data?.changePct ?? null;
+
+  const result = useMemo(
+    () => validateTrade({ spot, spyGex, spxOnSpy, esChange, vixChange }),
+    [spot, spyGex, spxOnSpy, esChange, vixChange],
+  );
+
+  const recColor =
+    result.recommendation === "Calls Favored"
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : result.recommendation === "Puts Favored"
+        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        : "border-border bg-secondary text-muted-foreground";
+
+  return (
+    <section className="rounded-lg border border-border bg-card p-3 space-y-3">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-sm font-semibold">Trade Validation Engine</h3>
+          <p className="text-[10.5px] text-muted-foreground">
+            5–14 DTE SPY options · structure-driven bias
+          </p>
+        </div>
+        <div className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${recColor}`}>
+          {result.recommendation}
+          {result.dataOk && result.recommendation !== "Neutral / No Edge" && (
+            <span className="ml-1.5 opacity-80">{result.confidence}%</span>
+          )}
+        </div>
+      </div>
+
+      {!result.dataOk ? (
+        <div className="rounded-md border border-dashed border-border bg-secondary/40 p-3 text-[11px] text-muted-foreground">
+          Data unavailable — need spot price and at least one of SPY / SPX structure to score a trade.
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <ScoreBar label="Bullish Bias" value={result.bull} tone="bull" />
+            <ScoreBar label="Bearish Bias" value={result.bear} tone="bear" />
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <ReasonList title="Reasons Supporting Calls" tone="bull" items={result.bullReasons} />
+            <ReasonList title="Reasons Supporting Puts" tone="bear" items={result.bearReasons} />
+          </div>
+
+          <div className="grid gap-2 text-[11px] sm:grid-cols-3">
+            <KV
+              label="Most Important Level"
+              value={
+                result.mostImportantLevel
+                  ? `${result.mostImportantLevel.price.toFixed(2)} · ${result.mostImportantLevel.label}`
+                  : "—"
+              }
+            />
+            <KV
+              label="Invalidation"
+              value={result.invalidationLevel != null ? result.invalidationLevel.toFixed(2) : "—"}
+              tone="bear"
+            />
+            <KV
+              label="Target"
+              value={result.targetLevel != null ? result.targetLevel.toFixed(2) : "—"}
+              tone="bull"
+            />
+          </div>
+
+          <p className="text-[10.5px] text-muted-foreground">
+            Weights: SPX structural levels (high) · SPY / ES / Net GEX (medium) · VIX direction (low).
+            Recommendation requires score ≥ 40 and a ≥ 15-point edge over the opposite side; otherwise
+            shows Neutral / No Edge.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function ScoreBar({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone: "bull" | "bear";
+}) {
+  const fill =
+    tone === "bull"
+      ? "bg-emerald-500"
+      : "bg-rose-500";
+  return (
+    <div className="rounded-md border border-border bg-secondary/40 p-2">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="font-mono font-semibold">{value}</span>
+      </div>
+      <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-background">
+        <div className={`h-full ${fill}`} style={{ width: `${value}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function ReasonList({
+  title,
+  tone,
+  items,
+}: {
+  title: string;
+  tone: "bull" | "bear";
+  items: ValidationFactor[];
+}) {
+  const head =
+    tone === "bull" ? "text-emerald-300" : "text-rose-300";
+  return (
+    <div className="rounded-md border border-border bg-secondary/40 p-2">
+      <div className={`mb-1 text-[11px] font-semibold ${head}`}>{title}</div>
+      {items.length === 0 ? (
+        <div className="text-[11px] text-muted-foreground">No supporting factors.</div>
+      ) : (
+        <ul className="space-y-1 text-[11px]">
+          {items.map((f, i) => (
+            <li key={i} className="flex items-start gap-1.5">
+              <span className={tone === "bull" ? "text-emerald-400" : "text-rose-400"}>✓</span>
+              <div className="flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span>{f.label}</span>
+                  <span className="font-mono text-muted-foreground">+{f.weight}</span>
+                </div>
+                {f.detail && (
+                  <div className="text-[10.5px] text-muted-foreground">{f.detail}</div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function KV({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone?: "bull" | "bear";
+}) {
+  const valueColor =
+    tone === "bull" ? "text-emerald-300" : tone === "bear" ? "text-rose-300" : "text-foreground";
+  return (
+    <div className="rounded-md border border-border bg-secondary/40 p-2">
+      <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className={`mt-0.5 font-mono text-sm font-semibold ${valueColor}`}>{value}</div>
+    </div>
+  );
+}
