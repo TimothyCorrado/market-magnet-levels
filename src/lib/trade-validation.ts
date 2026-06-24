@@ -25,9 +25,16 @@ export type RiskReward = {
 } | null;
 
 export type ValidationResult = {
-  bull: number; // 0-100
-  bear: number; // 0-100
+  bull: number; // 0-100 final
+  bear: number; // 0-100 final
+  bullRaw: number;
+  bearRaw: number;
+  bullPenalties: number; // negative or 0
+  bearPenalties: number; // negative or 0
   recommendation: "Calls Favored" | "Puts Favored" | "Neutral / No Edge";
+  directionalBias: "Bullish" | "Bearish" | "Mixed";
+  tradeQuality: "Good" | "Poor" | "Wait for Better Entry" | "No Edge";
+  tradeQualityNote: string;
   confidence: number;
   bullReasons: ValidationFactor[];
   bearReasons: ValidationFactor[];
@@ -44,6 +51,7 @@ export type ValidationResult = {
   breakConfirmed: boolean;
   dataOk: boolean;
 };
+
 
 type Inputs = {
   spot: number | null;
