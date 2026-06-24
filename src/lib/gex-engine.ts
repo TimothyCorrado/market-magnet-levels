@@ -39,7 +39,8 @@ export type GexStructure = {
     calculatedPct: number;
     missingPct: number;
     overall: "Real Gamma" | "Calculated Gamma" | "Missing Data";
-    oiProxy: boolean;             // SPX-style proxy OI in use
+    oiProxy: boolean;             // mid-price OI proxy in use (Yahoo SPX fallback)
+    feed: "CBOE Delayed" | "Yahoo Finance" | "Unknown";
   };
 };
 
