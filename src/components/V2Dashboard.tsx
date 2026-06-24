@@ -51,7 +51,16 @@ type Props = {
   onRefetchCboe?: () => void;
 };
 
-export function V2Dashboard({ data, livePrice, spxConfirm, marketOpen }: Props) {
+export function V2Dashboard({
+  data,
+  livePrice,
+  spxConfirm,
+  marketOpen,
+  spxStatus,
+  onSpxCsvParsed,
+  onClearSpxCsv,
+  onRefetchCboe,
+}: Props) {
   const spyGex: GexStructure | null = useMemo(
     () => (data.ticker === "SPY" || data.ticker === "XSP" ? computeGEX(data, livePrice) : null),
     [data, livePrice],
