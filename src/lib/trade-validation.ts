@@ -368,138 +368,180 @@ export function validateTrade({
       bear.push({ label: "Price below 9 EMA", side: "bear", weight: 5, detail: ema9.toFixed(2) });
   }
 
+  // ---------- PREMARKET BREAK-PENALTY SCALING ----------
+  // Identify "level break" factors (price on the wrong side of a flip, or
+  // a wall broken / acting against the holder). In premarket these are
+  // halved and re-labelled as warnings instead of confirmed signals.
+  const breakLabelHints = [
+    "Below SPX Gamma Flip",
+    "Above SPX Gamma Flip",
+    "Below SPY Gamma Flip",
+    "Above SPY Gamma Flip",
+    "SPX Call Wall acting as resistance",
+    "SPY Call Wall acting as resistance",
+    "SPX Put Wall below price as downside target",
+    "SPY Put Wall as downside target",
+    "SPX Gamma Wall above price",
+    "SPX Gamma Wall below price",
+  ];
+  if (isPremarket) {
+    const scale = (arr: ValidationFactor[]) => {
+      for (const f of arr) {
+        if (f.penalty) continue;
+        if (breakLabelHints.some((h) => f.label.startsWith(h))) {
+          f.weight = Math.round(f.weight * breakScale);
+          f.label = `${f.label}${breakSuffix}`;
+        }
+      }
+    };
+    scale(bull);
+    scale(bear);
+  }
+
   // ---------- RISK / REWARD ----------
-  // Pick the nearest level above/below current price from each pool.
-  const upsideLevels = [
+  // Bullish targets: STRICTLY above current price.
+  const bullTargetPool = [
     spxOnSpy?.gammaWall,
     spxOnSpy?.callWall,
     spyGex?.callWall,
     spyGex?.gammaWall,
   ].filter((x): x is number => typeof x === "number" && x > s);
-  const downsideLevels = [
+  // Bearish targets: STRICTLY below current price.
+  const bearTargetPool = [
     spxOnSpy?.putWall,
     spxOnSpy?.gammaWall,
     spyGex?.putWall,
     spyGex?.gammaWall,
   ].filter((x): x is number => typeof x === "number" && x < s);
-  const upsideSupports = [
+  // Bullish invalidation: nearest support BELOW spot.
+  const bullInvalPool = [
     spxOnSpy?.gammaFlip,
     spyGex?.gammaFlip,
     spxOnSpy?.putWall,
     spyGex?.putWall,
   ].filter((x): x is number => typeof x === "number" && x < s);
-  const downsideResist = [
+  // Bearish invalidation: nearest resistance ABOVE spot.
+  const bearInvalPool = [
     spxOnSpy?.gammaFlip,
     spyGex?.gammaFlip,
     spxOnSpy?.callWall,
     spyGex?.callWall,
   ].filter((x): x is number => typeof x === "number" && x > s);
 
-  const bullTarget = upsideLevels.length ? Math.min(...upsideLevels) : null;
-  const bullInval = upsideSupports.length ? Math.max(...upsideSupports) : null;
-  const bearTarget = downsideLevels.length ? Math.max(...downsideLevels) : null;
-  const bearInval = downsideResist.length ? Math.min(...downsideResist) : null;
+  const bullTarget = bullTargetPool.length ? Math.min(...bullTargetPool) : null;
+  const bullInval = bullInvalPool.length ? Math.max(...bullInvalPool) : null;
+  const bearTarget = bearTargetPool.length ? Math.max(...bearTargetPool) : null;
+  const bearInval = bearInvalPool.length ? Math.min(...bearInvalPool) : null;
+
+  const bullTargetMissing = bullTarget == null;
+  const bearTargetMissing = bearTarget == null;
 
   let bullRR: RiskReward = null;
+  let bullRRError: string | null = null;
   if (bullTarget != null && bullInval != null) {
     const reward = bullTarget - s;
     const risk = s - bullInval;
-    if (risk > 0 && reward > 0) {
+    if (reward > 0 && risk > 0) {
       bullRR = { target: bullTarget, invalidation: bullInval, reward, risk, rr: reward / risk };
+    } else {
+      bullRRError = "Invalid risk/reward calculation";
     }
   }
   let bearRR: RiskReward = null;
+  let bearRRError: string | null = null;
   if (bearTarget != null && bearInval != null) {
     const reward = s - bearTarget;
     const risk = bearInval - s;
-    if (risk > 0 && reward > 0) {
+    if (reward > 0 && risk > 0) {
       bearRR = { target: bearTarget, invalidation: bearInval, reward, risk, rr: reward / risk };
+    } else {
+      bearRRError = "Invalid risk/reward calculation";
     }
   }
 
   // ---------- PENALTIES ----------
+  if (bullTargetMissing) {
+    bull.push({
+      label: "Penalty: No valid upside target found",
+      side: "bull",
+      weight: -20,
+      detail: "No structural level above current price",
+      penalty: true,
+    });
+  }
+  if (bearTargetMissing) {
+    bear.push({
+      label: "Penalty: No valid downside target found",
+      side: "bear",
+      weight: -20,
+      detail: "No structural level below current price",
+      penalty: true,
+    });
+  }
+  if (bullRRError) {
+    bull.push({
+      label: "Penalty: Invalid risk/reward calculation",
+      side: "bull",
+      weight: -20,
+      detail: bullRRError,
+      penalty: true,
+    });
+  }
+  if (bearRRError) {
+    bear.push({
+      label: "Penalty: Invalid risk/reward calculation",
+      side: "bear",
+      weight: -20,
+      detail: bearRRError,
+      penalty: true,
+    });
+  }
   if (bullRR) {
-    if (bullRR.reward < 1.0) {
-      bull.push({
-        label: "Penalty: Upside target too close",
-        side: "bull",
-        weight: -20,
-        detail: `Reward only ${bullRR.reward.toFixed(2)} pt`,
-        penalty: true,
-      });
-    } else if (bullRR.reward <= 2.0) {
-      bull.push({
-        label: "Penalty: Limited upside room",
-        side: "bull",
-        weight: -10,
-        detail: `Reward ${bullRR.reward.toFixed(2)} pt`,
-        penalty: true,
-      });
-    }
-    if (bullRR.rr < 1.5) {
-      bull.push({
-        label: "Penalty: Poor bullish risk/reward",
-        side: "bull",
-        weight: -15,
-        detail: `R:R ${bullRR.rr.toFixed(2)}`,
-        penalty: true,
-      });
-    } else if (bullRR.rr <= 2.0) {
-      bull.push({
-        label: "Penalty: Marginal bullish risk/reward",
-        side: "bull",
-        weight: -8,
-        detail: `R:R ${bullRR.rr.toFixed(2)}`,
-        penalty: true,
-      });
-    }
+    if (bullRR.reward < 1.0)
+      bull.push({ label: "Penalty: Upside target too close", side: "bull", weight: -20, detail: `Reward only ${bullRR.reward.toFixed(2)} pt`, penalty: true });
+    else if (bullRR.reward <= 2.0)
+      bull.push({ label: "Penalty: Limited upside room", side: "bull", weight: -10, detail: `Reward ${bullRR.reward.toFixed(2)} pt`, penalty: true });
+    if (bullRR.rr < 1.5)
+      bull.push({ label: "Penalty: Poor bullish risk/reward", side: "bull", weight: -15, detail: `R:R ${bullRR.rr.toFixed(2)}`, penalty: true });
+    else if (bullRR.rr <= 2.0)
+      bull.push({ label: "Penalty: Marginal bullish risk/reward", side: "bull", weight: -8, detail: `R:R ${bullRR.rr.toFixed(2)}`, penalty: true });
   }
   if (bearRR) {
-    if (bearRR.reward < 1.0) {
-      bear.push({
-        label: "Penalty: Downside target too close",
-        side: "bear",
-        weight: -20,
-        detail: `Reward only ${bearRR.reward.toFixed(2)} pt`,
-        penalty: true,
-      });
-    } else if (bearRR.reward <= 2.0) {
-      bear.push({
-        label: "Penalty: Limited downside room",
-        side: "bear",
-        weight: -10,
-        detail: `Reward ${bearRR.reward.toFixed(2)} pt`,
-        penalty: true,
-      });
-    }
-    if (bearRR.rr < 1.5) {
-      bear.push({
-        label: "Penalty: Poor bearish risk/reward",
-        side: "bear",
-        weight: -15,
-        detail: `R:R ${bearRR.rr.toFixed(2)}`,
-        penalty: true,
-      });
-    } else if (bearRR.rr <= 2.0) {
-      bear.push({
-        label: "Penalty: Marginal bearish risk/reward",
-        side: "bear",
-        weight: -8,
-        detail: `R:R ${bearRR.rr.toFixed(2)}`,
-        penalty: true,
-      });
-    }
+    if (bearRR.reward < 1.0)
+      bear.push({ label: "Penalty: Downside target too close", side: "bear", weight: -20, detail: `Reward only ${bearRR.reward.toFixed(2)} pt`, penalty: true });
+    else if (bearRR.reward <= 2.0)
+      bear.push({ label: "Penalty: Limited downside room", side: "bear", weight: -10, detail: `Reward ${bearRR.reward.toFixed(2)} pt`, penalty: true });
+    if (bearRR.rr < 1.5)
+      bear.push({ label: "Penalty: Poor bearish risk/reward", side: "bear", weight: -15, detail: `R:R ${bearRR.rr.toFixed(2)}`, penalty: true });
+    else if (bearRR.rr <= 2.0)
+      bear.push({ label: "Penalty: Marginal bearish risk/reward", side: "bear", weight: -8, detail: `R:R ${bearRR.rr.toFixed(2)}`, penalty: true });
   }
 
-  const sumBull = Math.max(0, bull.reduce((a, f) => a + f.weight, 0));
-  const sumBear = Math.max(0, bear.reduce((a, f) => a + f.weight, 0));
+  const sumBull = bull.reduce((a, f) => a + f.weight, 0);
+  const sumBear = bear.reduce((a, f) => a + f.weight, 0);
   const bullScore = Math.max(0, Math.min(100, sumBull));
   const bearScore = Math.max(0, Math.min(100, sumBear));
 
   let recommendation: ValidationResult["recommendation"] = "Neutral / No Edge";
   const diff = bullScore - bearScore;
-  if (diff >= 15 && bullScore >= 40) recommendation = "Calls Favored";
-  else if (diff <= -15 && bearScore >= 40) recommendation = "Puts Favored";
+  // Block recommendation when target is missing or RR is invalid for that
+  // side — those setups cannot be traded responsibly.
+  const bullEligible = !bullTargetMissing && bullRR != null;
+  const bearEligible = !bearTargetMissing && bearRR != null;
+  if (diff >= 15 && bullScore >= 40 && bullEligible) recommendation = "Calls Favored";
+  else if (diff <= -15 && bearScore >= 40 && bearEligible) recommendation = "Puts Favored";
+
+  // Premarket guard: do not flip to a directional recommendation purely on
+  // thin-volume premarket levels unless break has been confirmed in RTH or
+  // the bias is overwhelming.
+  if (
+    isPremarket &&
+    !breakConfirmed &&
+    recommendation !== "Neutral / No Edge" &&
+    !(Math.max(bullScore, bearScore) >= 60 && Math.abs(diff) >= 25)
+  ) {
+    recommendation = "Neutral / No Edge";
+  }
 
   let mostImportant: ValidationResult["mostImportantLevel"] = null;
   if (spxOnSpy?.gammaWall != null)
@@ -518,7 +560,6 @@ export function validateTrade({
     invalidation = bearRR.invalidation;
     target = bearRR.target;
   } else {
-    // Show the dominant side's RR even when Neutral
     if (bullScore >= bearScore && bullRR) {
       invalidation = bullRR.invalidation;
       target = bullRR.target;
@@ -528,10 +569,9 @@ export function validateTrade({
     }
   }
 
-  // Sort: positives first by weight desc, penalties last
   const sortReasons = (arr: ValidationFactor[]) =>
     arr.sort((a, b) => {
-      if (a.penalty !== b.penalty) return a.penalty ? 1 : -1;
+      if (!!a.penalty !== !!b.penalty) return a.penalty ? 1 : -1;
       return Math.abs(b.weight) - Math.abs(a.weight);
     });
 
@@ -547,6 +587,13 @@ export function validateTrade({
     targetLevel: target,
     bullRR,
     bearRR,
+    bullRRError,
+    bearRRError,
+    bullTargetMissing,
+    bearTargetMissing,
+    session,
+    breakConfirmed,
     dataOk: true,
   };
 }
+
