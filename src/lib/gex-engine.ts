@@ -39,7 +39,8 @@ export type GexStructure = {
     calculatedPct: number;
     missingPct: number;
     overall: "Real Gamma" | "Calculated Gamma" | "Missing Data";
-    oiProxy: boolean;             // SPX-style proxy OI in use
+    oiProxy: boolean;             // mid-price OI proxy in use (Yahoo SPX fallback)
+    feed: "CBOE Delayed" | "Yahoo Finance" | "Unknown";
   };
 };
 
@@ -167,6 +168,12 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
       missingPct: missPct,
       overall,
       oiProxy: proxy,
+      feed:
+        (data.oiSource as string) === "cboe"
+          ? "CBOE Delayed"
+          : data.oiSource === "yahoo" || data.oiSource === "proxy-premium"
+            ? "Yahoo Finance"
+            : "Unknown",
     },
   };
 }

@@ -6,6 +6,7 @@ type Props = {
   title: string;
   symbol: string;
   structure: GexStructure | null;
+  loading?: boolean;
   /** Optional fn to convert SPX strike → SPY scale for display labels. */
   convert?: (n: number | null) => number | null;
 };
@@ -41,7 +42,7 @@ function Row({
   );
 }
 
-export function StructurePanel({ title, symbol, structure, convert }: Props) {
+export function StructurePanel({ title, symbol, structure, loading, convert }: Props) {
   const c = (n: number | null) => (convert && n != null ? convert(n) : n);
   if (!structure) {
     return (
@@ -49,7 +50,9 @@ export function StructurePanel({ title, symbol, structure, convert }: Props) {
         <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {title}
         </h2>
-        <p className="mt-1 text-[11px] text-muted-foreground">Loading {symbol} chain…</p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          {loading ? `Loading ${symbol} chain…` : `${symbol} data unavailable — no synthetic walls generated.`}
+        </p>
       </section>
     );
   }
