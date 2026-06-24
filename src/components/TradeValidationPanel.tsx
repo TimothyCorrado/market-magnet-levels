@@ -64,6 +64,41 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
               <span className="ml-1.5 opacity-80">{result.confidence}%</span>
             )}
           </div>
+          {result.dataOk && (
+            <div className="text-right text-[10px] font-mono leading-tight">
+              <div>
+                <span className="text-muted-foreground opacity-70">Directional Bias: </span>
+                <span
+                  className={
+                    result.directionalBias === "Bullish"
+                      ? "text-emerald-300"
+                      : result.directionalBias === "Bearish"
+                        ? "text-rose-300"
+                        : "text-muted-foreground"
+                  }
+                >
+                  {result.directionalBias}
+                </span>
+              </div>
+              <div>
+                <span className="text-muted-foreground opacity-70">Trade Quality: </span>
+                <span
+                  className={
+                    result.tradeQuality === "Good"
+                      ? "text-emerald-300"
+                      : result.tradeQuality === "Poor"
+                        ? "text-rose-300"
+                        : "text-amber-300"
+                  }
+                >
+                  {result.tradeQuality}
+                </span>
+                {result.tradeQualityNote && (
+                  <span className="text-muted-foreground"> · {result.tradeQualityNote}</span>
+                )}
+              </div>
+            </div>
+          )}
           <div className="text-right text-[10px] font-mono leading-tight text-muted-foreground">
             <div>
               <span className="opacity-70">Session: </span>
