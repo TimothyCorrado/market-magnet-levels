@@ -532,10 +532,12 @@ export function validateTrade({
       bear.push({ label: "Penalty: Marginal bearish risk/reward", side: "bear", weight: -8, detail: `R:R ${bearRR.rr.toFixed(2)}`, penalty: true });
   }
 
-  const sumBull = bull.reduce((a, f) => a + f.weight, 0);
-  const sumBear = bear.reduce((a, f) => a + f.weight, 0);
-  const bullScore = Math.max(0, Math.min(100, sumBull));
-  const bearScore = Math.max(0, Math.min(100, sumBear));
+  const bullRaw = bull.filter((f) => !f.penalty).reduce((a, f) => a + f.weight, 0);
+  const bearRaw = bear.filter((f) => !f.penalty).reduce((a, f) => a + f.weight, 0);
+  const bullPenalties = bull.filter((f) => f.penalty).reduce((a, f) => a + f.weight, 0); // ≤ 0
+  const bearPenalties = bear.filter((f) => f.penalty).reduce((a, f) => a + f.weight, 0);
+  const bullScore = Math.max(0, Math.min(100, bullRaw + bullPenalties));
+  const bearScore = Math.max(0, Math.min(100, bearRaw + bearPenalties));
 
   let recommendation: ValidationResult["recommendation"] = "Neutral / No Edge";
   const diff = bullScore - bearScore;
