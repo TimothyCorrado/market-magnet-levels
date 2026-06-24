@@ -46,26 +46,26 @@ function computeStrength(oi: number, totalOI: number): number {
 
 function computeRespectRate(
   snapshots: Props["snapshots"],
-  ticker: string,
+  _ticker: string,
   kind: Wall["key"],
 ): number | null {
-  const rows = snapshots.filter((s) => s.ticker === ticker).slice(-20);
+  const rows = snapshots.slice(-20);
   if (rows.length < 4) return null;
   let hits = 0;
   let trials = 0;
   for (const r of rows) {
-    if (r.spot == null) continue;
+    if (r.current_price == null) continue;
     const wall =
       kind === "putWall"
         ? r.put_wall
         : kind === "callWall"
           ? r.call_wall
           : kind === "magnet"
-            ? r.magnet
+            ? r.oi_magnet
             : r.gamma_wall;
     if (wall == null) continue;
     trials += 1;
-    const dist = Math.abs(r.spot - wall) / r.spot;
+    const dist = Math.abs(r.current_price - wall) / r.current_price;
     if (dist <= 0.003) hits += 1;
   }
   return trials ? Math.round((hits / trials) * 100) : null;
