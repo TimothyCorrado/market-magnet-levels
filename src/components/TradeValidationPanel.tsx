@@ -66,31 +66,62 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
             <ReasonList title="Reasons Supporting Puts" tone="bear" items={result.bearReasons} />
           </div>
 
-          <div className="grid gap-2 text-[11px] sm:grid-cols-3">
-            <KV
-              label="Most Important Level"
-              value={
-                result.mostImportantLevel
-                  ? `${result.mostImportantLevel.price.toFixed(2)} · ${result.mostImportantLevel.label}`
-                  : "—"
-              }
-            />
-            <KV
-              label="Invalidation"
-              value={result.invalidationLevel != null ? result.invalidationLevel.toFixed(2) : "—"}
-              tone="bear"
-            />
-            <KV
-              label="Target"
-              value={result.targetLevel != null ? result.targetLevel.toFixed(2) : "—"}
-              tone="bull"
-            />
-          </div>
+          {(() => {
+            const rr =
+              result.recommendation === "Puts Favored" ? result.bearRR : result.bullRR;
+            return (
+              <div className="grid gap-2 text-[11px] sm:grid-cols-4">
+                <KV
+                  label="Most Important Level"
+                  value={
+                    result.mostImportantLevel
+                      ? `${result.mostImportantLevel.price.toFixed(2)} · ${result.mostImportantLevel.label}`
+                      : "—"
+                  }
+                />
+                <KV
+                  label="Invalidation"
+                  value={
+                    result.invalidationLevel != null ? result.invalidationLevel.toFixed(2) : "—"
+                  }
+                  tone="bear"
+                />
+                <KV
+                  label="Target"
+                  value={result.targetLevel != null ? result.targetLevel.toFixed(2) : "—"}
+                  tone="bull"
+                />
+                <div className="rounded-md border border-border bg-secondary/40 p-2">
+                  <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
+                    Risk / Reward
+                  </div>
+                  {rr ? (
+                    <div className="mt-0.5 space-y-0.5 font-mono text-[11px]">
+                      <div>
+                        <span className="text-muted-foreground">Reward: </span>
+                        <span className="text-emerald-300">+{rr.reward.toFixed(2)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">Risk: </span>
+                        <span className="text-rose-300">-{rr.risk.toFixed(2)}</span>
+                      </div>
+                      <div>
+                        <span className="text-muted-foreground">R:R: </span>
+                        <span className="font-semibold">{rr.rr.toFixed(2)}</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 font-mono text-sm">—</div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           <p className="text-[10.5px] text-muted-foreground">
             Weights: SPX structural levels (high) · SPY / ES / Net GEX (medium) · VIX direction (low).
-            Recommendation requires score ≥ 40 and a ≥ 15-point edge over the opposite side; otherwise
-            shows Neutral / No Edge.
+            Recommendation requires score ≥ 40 and a ≥ 15-point edge over the opposite side, and
+            survives risk/reward penalties; otherwise shows Neutral / No Edge.
           </p>
         </>
       )}
