@@ -11,7 +11,7 @@
 // All metrics are derived from the GEX engine. The full chain is always used
 // for calculations; only display windows are configurable.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { OptionsData } from "@/lib/options.functions";
 import { computeGEX, type GexStructure } from "@/lib/gex-engine";
 import { buildConfluence, type LabeledLevel } from "@/lib/confluence-engine";
@@ -19,6 +19,7 @@ import { KeyLevelsPanel } from "@/components/KeyLevelsPanel";
 import { ConfluenceZones } from "@/components/ConfluenceZones";
 import { GammaPressureMap as GammaPressureMapV2 } from "@/components/GammaPressureMapV2";
 import { GammaMatrix } from "@/components/GammaMatrix";
+import { SpxGammaMatrix } from "@/components/SpxGammaMatrix";
 import { StructurePanel } from "@/components/StructurePanel";
 import { ESVIXPanel } from "@/components/ESVIXPanel";
 import { SpxStatusPanel, type SpxStatus } from "@/components/SpxStatusPanel";
