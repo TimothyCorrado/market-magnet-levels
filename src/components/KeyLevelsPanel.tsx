@@ -45,7 +45,7 @@ export function KeyLevelsPanel({ spxSpyEq, spy, spot, topConfluence }: Props) {
       <div className="space-y-2">
         <div>
           <div className="mb-1 text-[10px] uppercase tracking-wider text-muted-foreground/80">
-            SPX (institutional)
+            SPX → SPY (institutional, converted)
           </div>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
             <Chip
