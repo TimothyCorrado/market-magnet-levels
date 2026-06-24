@@ -95,6 +95,12 @@ export function validateTrade({
       targetLevel: null,
       bullRR: null,
       bearRR: null,
+      bullRRError: null,
+      bearRRError: null,
+      bullTargetMissing: false,
+      bearTargetMissing: false,
+      session,
+      breakConfirmed,
       dataOk: false,
     };
   }
