@@ -55,6 +55,7 @@ export function GammaMatrix({
   livePrice,
   maxExpirations = 5,
   windowSize = 35,
+  spxOverlay = null,
 }: Props) {
   const fetchFn = useServerFn(fetchOptions);
   const [sortBy, setSortBy] = useState<SortKey>("strike");
