@@ -2281,7 +2281,18 @@ function Dashboard() {
               livePrice={live.price}
               spxConfirm={spxConfirm}
               marketOpen={data.session?.state !== "CLOSED"}
+              spxStatus={spxStatus}
+              onSpxCsvParsed={(d, meta) => {
+                setManualSpx({ data: d, meta });
+                toast.success(`SPX CSV loaded — ${meta.rowCount.toLocaleString()} rows`);
+              }}
+              onClearSpxCsv={manualSpx ? () => setManualSpx(null) : undefined}
+              onRefetchCboe={() => {
+                queryClient.invalidateQueries({ queryKey: ["spx-chain-cboe"] });
+                queryClient.invalidateQueries({ queryKey: ["spx-spot"] });
+              }}
             />
+
 
             {/* Mounted but hidden: keeps window.__marketStructure / __marketWallsTCC
                 published so AI Review and snapshot health continue to work. */}
