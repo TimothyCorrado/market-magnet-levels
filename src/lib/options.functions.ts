@@ -82,8 +82,8 @@ export type OptionsData = {
   topSupports: { strike: number; oi: number }[];
   topResistances: { strike: number; oi: number }[];
   gammaAvailable: boolean;
-  /** "yahoo" = real OI from Yahoo; "cboe" = real OI/greeks from CBOE Delayed Quotes; "proxy-premium" = OI synthesized from mid price when the upstream feed returned none. */
-  oiSource: "yahoo" | "cboe" | "proxy-premium";
+  /** "yahoo" = real OI from Yahoo; "cboe" = real OI/greeks from CBOE Delayed Quotes; "csv" = user-uploaded SPX chain CSV; "proxy-premium" = OI synthesized from mid price when the upstream feed returned none. */
+  oiSource: "yahoo" | "cboe" | "csv" | "proxy-premium";
   oiStats: OIStats;
   rawSample: RawOptionSample[];
   cached?: boolean;
