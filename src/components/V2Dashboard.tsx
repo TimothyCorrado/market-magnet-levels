@@ -149,6 +149,13 @@ export function V2Dashboard({
         />
       )}
 
+      <TradeValidationPanel
+        spot={livePrice ?? data.price}
+        spyGex={spyGex}
+        spxOnSpy={spxOnSpy}
+        marketOpen={marketOpen}
+      />
+
       <ConfluenceZones zones={confluence} />
 
       <GammaPressureMapV2
