@@ -26,6 +26,7 @@ import {
 import { SystemHealthCard } from "@/components/SystemHealthCard";
 import { ProfitMaximizerPanel } from "@/components/ProfitMaximizerPanel";
 import { StrikeMap } from "@/components/StrikeMap";
+import { GammaPressureMap } from "@/components/GammaPressureMap";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
 import { KNOWN_FEATURES } from "@/lib/known-features";
 
@@ -2262,12 +2263,28 @@ function Dashboard() {
 
         {data && levels && (
           <>
+            <GammaPressureMap
+              price={live.price ?? data.price}
+              strikes={data.strikes}
+              visibleStrikes={levels.visible.map((r) => r.strike)}
+              callWall={levels.callWall?.strike ?? null}
+              putWall={levels.putWall?.strike ?? null}
+              magnet={levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null}
+              gammaWall={levels.gammaWall?.strike ?? null}
+              spx={{
+                callWall: spxConfirm?.spyEq.callWall ?? null,
+                putWall: spxConfirm?.spyEq.putWall ?? null,
+                magnet: spxConfirm?.spyEq.magnet ?? null,
+                gammaWall: spxConfirm?.spyEq.gammaWall ?? null,
+              }}
+            />
             <MarketMap
               data={data}
               levels={levels}
               livePrice={live.price}
               spxConfirm={spxConfirm}
             />
+
             <TradeCommandCenter
               data={data}
               levels={levels}

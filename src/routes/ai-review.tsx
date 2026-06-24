@@ -1572,6 +1572,40 @@ ${(() => {
 ---
 
 
+### Gamma Pressure Map v1 — Diagnostics
+
+${(() => {
+  const gp: any = typeof window !== "undefined" ? (window as any).__gammaPressureMap : null;
+  if (!gp) return "- _(Gamma Pressure Map not yet rendered)_";
+  const fmtRow = (r: any) =>
+    `  - **${r.strike}** — ${r.score.toFixed(1)}/10 · ${(r.contributors || []).slice(0, 4).join(" · ") || "—"}`;
+  const supports = (gp.diag?.top5Support ?? []).map(fmtRow).join("\n") || "  - —";
+  const resistances = (gp.diag?.top5Resistance ?? []).map(fmtRow).join("\n") || "  - —";
+  const netStrongest =
+    gp.strongestSupport && gp.strongestResistance
+      ? `${gp.strongestSupport.strike} (sup ${gp.strongestSupport.support.toFixed(1)}) vs ${gp.strongestResistance.strike} (res ${gp.strongestResistance.resistance.toFixed(1)})`
+      : "—";
+  return `**Trade Zone**: ${gp.tradeZone} — ${gp.tradeZoneReason}
+**Pressure Bias**: ${gp.pressureBias} (confidence ${gp.biasConfidence})
+**Net (strongest)**: ${netStrongest}
+**Strongest Support**: ${gp.strongestSupport?.strike ?? "—"}
+**Strongest Resistance**: ${gp.strongestResistance?.strike ?? "—"}
+**Stability**: gravity ${gp.stability.gravityCenter} · support ${gp.stability.supportDrift} · resistance ${gp.stability.resistanceDrift}
+**Early Warning**: ${gp.earlyWarning} — ${gp.earlyWarningReason}
+
+**Top 5 Support Pressure**
+${supports}
+
+**Top 5 Resistance Pressure**
+${resistances}`;
+})()}
+
+
+---
+
+
+
+
 
 
 ## v3.4.0 — Market Map Consistency Check
