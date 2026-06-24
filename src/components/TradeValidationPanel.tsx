@@ -64,6 +64,41 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
               <span className="ml-1.5 opacity-80">{result.confidence}%</span>
             )}
           </div>
+          {result.dataOk && (
+            <div className="text-right text-[10px] font-mono leading-tight">
+              <div>
+                <span className="text-muted-foreground opacity-70">Directional Bias: </span>
+                <span
+                  className={
+                    result.directionalBias === "Bullish"
+                      ? "text-emerald-300"
+                      : result.directionalBias === "Bearish"
+                        ? "text-rose-300"
+                        : "text-muted-foreground"
+                  }
+                >
+                  {result.directionalBias}
+                </span>
+              </div>
+              <div>
+                <span className="text-muted-foreground opacity-70">Trade Quality: </span>
+                <span
+                  className={
+                    result.tradeQuality === "Good"
+                      ? "text-emerald-300"
+                      : result.tradeQuality === "Poor"
+                        ? "text-rose-300"
+                        : "text-amber-300"
+                  }
+                >
+                  {result.tradeQuality}
+                </span>
+                {result.tradeQualityNote && (
+                  <span className="text-muted-foreground"> · {result.tradeQualityNote}</span>
+                )}
+              </div>
+            </div>
+          )}
           <div className="text-right text-[10px] font-mono leading-tight text-muted-foreground">
             <div>
               <span className="opacity-70">Session: </span>
@@ -99,8 +134,20 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
       ) : (
         <>
           <div className="grid gap-2 sm:grid-cols-2">
-            <ScoreBar label="Bullish Bias" value={result.bull} tone="bull" />
-            <ScoreBar label="Bearish Bias" value={result.bear} tone="bear" />
+            <ScoreBar
+              label="Bullish Bias"
+              value={result.bull}
+              raw={result.bullRaw}
+              penalties={result.bullPenalties}
+              tone="bull"
+            />
+            <ScoreBar
+              label="Bearish Bias"
+              value={result.bear}
+              raw={result.bearRaw}
+              penalties={result.bearPenalties}
+              tone="bear"
+            />
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2">
@@ -122,6 +169,11 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
               : result.targetLevel != null
                 ? result.targetLevel.toFixed(2)
                 : "—";
+            const fmtDist = (level: number | null) => {
+              if (level == null || spot == null) return null;
+              const d = level - spot;
+              return `${d >= 0 ? "+" : ""}${d.toFixed(2)}`;
+            };
             return (
               <div className="grid gap-2 text-[11px] sm:grid-cols-4">
                 <KV
@@ -131,6 +183,7 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
                       ? `${result.mostImportantLevel.price.toFixed(2)} · ${result.mostImportantLevel.label}`
                       : "—"
                   }
+                  distance={fmtDist(result.mostImportantLevel?.price ?? null)}
                 />
                 <KV
                   label="Invalidation"
@@ -138,11 +191,13 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
                     result.invalidationLevel != null ? result.invalidationLevel.toFixed(2) : "—"
                   }
                   tone="bear"
+                  distance={fmtDist(result.invalidationLevel)}
                 />
                 <KV
                   label="Target"
                   value={targetText}
                   tone={targetMissing ? "bear" : "bull"}
+                  distance={targetMissing ? null : fmtDist(result.targetLevel)}
                 />
                 <div className="rounded-md border border-border bg-secondary/40 p-2">
                   <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
@@ -188,16 +243,17 @@ export function TradeValidationPanel({ spot, spyGex, spxOnSpy, marketOpen }: Pro
 function ScoreBar({
   label,
   value,
+  raw,
+  penalties,
   tone,
 }: {
   label: string;
   value: number;
+  raw: number;
+  penalties: number;
   tone: "bull" | "bear";
 }) {
-  const fill =
-    tone === "bull"
-      ? "bg-emerald-500"
-      : "bg-rose-500";
+  const fill = tone === "bull" ? "bg-emerald-500" : "bg-rose-500";
   return (
     <div className="rounded-md border border-border bg-secondary/40 p-2">
       <div className="flex items-center justify-between text-[11px]">
@@ -205,7 +261,14 @@ function ScoreBar({
         <span className="font-mono font-semibold">{value}</span>
       </div>
       <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-background">
-        <div className={`h-full ${fill}`} style={{ width: `${value}%` }} />
+        <div className={`h-full ${fill}`} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} />
+      </div>
+      <div className="mt-1 flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+        <span>Raw: {raw}</span>
+        <span className={penalties < 0 ? "text-amber-300" : ""}>
+          Penalties: {penalties}
+        </span>
+        <span className="text-foreground">Final: {value}</span>
       </div>
     </div>
   );
@@ -263,17 +326,26 @@ function KV({
   label,
   value,
   tone,
+  distance,
 }: {
   label: string;
   value: string;
   tone?: "bull" | "bear";
+  distance?: string | null;
 }) {
   const valueColor =
     tone === "bull" ? "text-emerald-300" : tone === "bear" ? "text-rose-300" : "text-foreground";
+  const distColor = distance && distance.startsWith("+") ? "text-emerald-300" : "text-rose-300";
   return (
     <div className="rounded-md border border-border bg-secondary/40 p-2">
       <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className={`mt-0.5 font-mono text-sm font-semibold ${valueColor}`}>{value}</div>
+      {distance && (
+        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
+          Distance: <span className={distColor}>{distance}</span>
+        </div>
+      )}
     </div>
   );
 }
+
