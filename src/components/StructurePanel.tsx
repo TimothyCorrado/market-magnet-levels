@@ -6,6 +6,7 @@ type Props = {
   title: string;
   symbol: string;
   structure: GexStructure | null;
+  loading?: boolean;
   /** Optional fn to convert SPX strike → SPY scale for display labels. */
   convert?: (n: number | null) => number | null;
 };
