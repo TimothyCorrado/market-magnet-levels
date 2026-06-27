@@ -357,8 +357,8 @@ export function InstitutionalDashboard({
 
         {!hasPrior ? (
           <div className="rounded-md border border-dashed border-border bg-secondary/40 p-3 text-[11px] text-muted-foreground">
-            No previous snapshot available yet. Positioning changes will appear after the next
-            trading day.
+            No previous trading-day snapshot available yet. The delta will appear once a prior
+            trading-day snapshot has been captured.
           </div>
         ) : filtered.length === 0 ? (
           <div className="text-[11px] text-muted-foreground">No changes match the current filters.</div>
@@ -370,13 +370,15 @@ export function InstitutionalDashboard({
                   <th className="px-1.5 py-1">Sym</th>
                   <th className="px-1.5 py-1">Strike</th>
                   <th className="px-1.5 py-1">Exp</th>
-                  <th className="px-1.5 py-1 text-right">Call OI Y</th>
-                  <th className="px-1.5 py-1 text-right">Call OI T</th>
-                  <th className="px-1.5 py-1 text-right">Δ Call</th>
-                  <th className="px-1.5 py-1 text-right">Put OI Y</th>
-                  <th className="px-1.5 py-1 text-right">Put OI T</th>
-                  <th className="px-1.5 py-1 text-right">Δ Put</th>
-                  <th className="px-1.5 py-1 text-right">Net GEX</th>
+                  <th className="px-1.5 py-1 text-right">Call OI Prev</th>
+                  <th className="px-1.5 py-1 text-right">Call OI Curr</th>
+                  <th className="px-1.5 py-1 text-right">Δ Call OI</th>
+                  <th className="px-1.5 py-1 text-right">Put OI Prev</th>
+                  <th className="px-1.5 py-1 text-right">Put OI Curr</th>
+                  <th className="px-1.5 py-1 text-right">Δ Put OI</th>
+                  <th className="px-1.5 py-1 text-right">Prev Net GEX</th>
+                  <th className="px-1.5 py-1 text-right">Curr Net GEX</th>
+                  <th className="px-1.5 py-1 text-right">Δ Net GEX</th>
                   <th className="px-1.5 py-1">Interpretation</th>
                 </tr>
               </thead>
