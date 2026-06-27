@@ -143,6 +143,20 @@ export function InstitutionalDashboard({
   }, [spyGex, spxOnSpy]);
 
   // ------- Auto-snapshot today's chains -------
+  // 'daily_close' is written when the regular session is finished (POST or
+  // CLOSED) on a US weekday. Otherwise we save as 'intraday'.
+  const sessionState = data.session?.state;
+  const snapType: "intraday" | "daily_close" = (() => {
+    if (sessionState !== "POST" && sessionState !== "CLOSED") return "intraday";
+    // Avoid stamping a "daily close" on a weekend in US/Eastern.
+    const et = new Date(
+      new Date().toLocaleString("en-US", { timeZone: "America/New_York" }),
+    );
+    const dow = et.getDay(); // 0=Sun, 6=Sat
+    if (dow === 0 || dow === 6) return "intraday";
+    return "daily_close";
+  })();
+
   const saveFn = useServerFn(saveChainSnapshot);
   const saveMut = useMutation({
     mutationFn: (input: {
@@ -150,6 +164,7 @@ export function InstitutionalDashboard({
       expiration: string;
       spot: number | null;
       strikes: SnapStrike[];
+      snap_type: "intraday" | "daily_close";
     }) => saveFn({ data: input }),
   });
 
@@ -160,9 +175,10 @@ export function InstitutionalDashboard({
       expiration: data.expiration,
       spot,
       strikes: snapStrikesFromGex(spyGex, data),
+      snap_type: snapType,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.ticker, data.expiration, data.cachedAt]);
+  }, [data.ticker, data.expiration, data.cachedAt, snapType]);
 
   useEffect(() => {
     if (!spxGex || !spxConfirm?.spxChain?.strikes?.length) return;
@@ -171,9 +187,10 @@ export function InstitutionalDashboard({
       expiration: spxConfirm.spxChain.expiration,
       spot: spxConfirm.spxPrice,
       strikes: snapStrikesFromGex(spxGex, spxConfirm.spxChain),
+      snap_type: snapType,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spxConfirm?.spxChain?.expiration, spxConfirm?.spxChain?.cachedAt]);
+  }, [spxConfirm?.spxChain?.expiration, spxConfirm?.spxChain?.cachedAt, snapType]);
 
   // ------- Diff query -------
   const diffFn = useServerFn(getPositioningDiff);
@@ -200,8 +217,20 @@ export function InstitutionalDashboard({
 
   const summary = useMemo(() => summarisePositioning(allChanges), [allChanges]);
 
+  const wallMigrations = useMemo<WallMigration[]>(() => {
+    const out: WallMigration[] = [];
+    if (spyDiff.data) out.push(buildWallMigration("SPY", spyDiff.data.today, spyDiff.data.prior));
+    if (spxDiff.data) out.push(buildWallMigration("SPX", spxDiff.data.today, spxDiff.data.prior));
+    return out;
+  }, [spyDiff.data, spxDiff.data]);
+
   const hasPrior =
     (spyDiff.data?.hasPrior ?? false) || (spxDiff.data?.hasPrior ?? false);
+  const priorIsDailyClose =
+    (spyDiff.data?.priorIsDailyClose ?? false) ||
+    (spxDiff.data?.priorIsDailyClose ?? false);
+  const latestDate = spyDiff.data?.latestDate ?? spxDiff.data?.latestDate ?? null;
+  const priorDate = spyDiff.data?.priorDate ?? spxDiff.data?.priorDate ?? null;
 
   // Filters
   const [expFilter, setExpFilter] = useState<ExpFilter>("all");
