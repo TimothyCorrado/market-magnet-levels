@@ -6,7 +6,12 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import type { OptionsData } from "@/lib/options.functions";
-import { computeGEX, type GexStructure, type GexRow } from "@/lib/gex-engine";
+import {
+  computeGEX,
+  type GexStructure,
+  type GexRow,
+  type GammaFlipDebug,
+} from "@/lib/gex-engine";
 import { TradeValidationPanel } from "@/components/TradeValidationPanel";
 import {
   saveChainSnapshot,
