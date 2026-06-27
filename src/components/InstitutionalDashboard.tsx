@@ -137,7 +137,14 @@ export function InstitutionalDashboard({
 
   // ------- Auto-snapshot today's chains -------
   const saveFn = useServerFn(saveChainSnapshot);
-  const saveMut = useMutation({ mutationFn: saveFn });
+  const saveMut = useMutation({
+    mutationFn: (input: {
+      symbol: string;
+      expiration: string;
+      spot: number | null;
+      strikes: SnapStrike[];
+    }) => saveFn({ data: input }),
+  });
 
   useEffect(() => {
     if (!spyGex || !data.strikes?.length) return;
