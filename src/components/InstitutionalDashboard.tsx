@@ -569,3 +569,133 @@ function KV({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+function GammaFlipDrillDown({
+  symbol,
+  debug,
+  spot,
+  ratio,
+}: {
+  symbol: string;
+  debug: GammaFlipDebug | null;
+  spot: number | null;
+  ratio?: number | null;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!debug) return null;
+
+  // For SPX, also show the SPY-equivalent strike when a ratio is provided.
+  const toSpyEq = (s: number) => (ratio ? +(s / ratio).toFixed(2) : null);
+
+  return (
+    <div className="rounded-md border border-border bg-secondary/30">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-full items-center justify-between px-2 py-1.5 text-[11px] font-semibold hover:bg-secondary/50"
+      >
+        <span>
+          {symbol} Gamma Flip · Calculation Drill-Down
+          <span className="ml-2 font-normal text-muted-foreground">
+            {debug.chosen
+              ? `chosen ${debug.chosen.strike}${
+                  ratio && debug.chosen ? ` (SPY-eq ${toSpyEq(debug.chosen.strike)})` : ""
+                }`
+              : "No Gamma Flip Found"}
+          </span>
+        </span>
+        <span className="text-muted-foreground">{open ? "−" : "+"}</span>
+      </button>
+      {open && (
+        <div className="space-y-2 border-t border-border px-2 py-2 text-[11px]">
+          <div className="text-muted-foreground">{debug.reason}</div>
+
+          <div className="font-mono text-[10.5px]">
+            <div className="mb-1 text-[10px] uppercase tracking-wide text-muted-foreground">
+              Sign Changes Detected ({debug.crossings.length})
+            </div>
+            {debug.crossings.length === 0 ? (
+              <div className="text-muted-foreground">None — cumulative net GEX stays one-sided.</div>
+            ) : (
+              <table className="w-full">
+                <thead className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="text-left">Crossing Strike</th>
+                    <th className="text-left">Direction</th>
+                    <th className="text-right">Prev Strike</th>
+                    <th className="text-right">Prev Cum GEX</th>
+                    <th className="text-right">Cum GEX</th>
+                    <th className="text-right">|Strike − Spot|</th>
+                    <th className="text-left">Chosen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {debug.crossings.map((c, i) => {
+                    const dist = spot != null ? Math.abs(c.strike - spot) : null;
+                    const isChosen = debug.chosen && debug.chosen.strike === c.strike;
+                    return (
+                      <tr key={i} className="border-t border-border/40">
+                        <td>{c.strike}</td>
+                        <td className={c.direction === "neg→pos" ? "text-emerald-300" : "text-rose-300"}>
+                          {c.direction}
+                        </td>
+                        <td className="text-right text-muted-foreground">{c.prevStrike}</td>
+                        <td className="text-right text-muted-foreground">
+                          {c.prevCum.toExponential(2)}
+                        </td>
+                        <td className="text-right text-muted-foreground">
+                          {c.cum.toExponential(2)}
+                        </td>
+                        <td className="text-right">{dist != null ? dist.toFixed(2) : "—"}</td>
+                        <td>{isChosen ? <span className="text-primary">✓</span> : ""}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <details className="text-[10.5px]">
+            <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
+              Show full cumulative net-GEX trace ({debug.cumulative.length} strikes)
+            </summary>
+            <div className="mt-1 max-h-64 overflow-y-auto rounded border border-border bg-background/50 p-1 font-mono">
+              <table className="w-full">
+                <thead className="sticky top-0 bg-background text-[10px] uppercase tracking-wide text-muted-foreground">
+                  <tr>
+                    <th className="text-left">Strike</th>
+                    <th className="text-right">Net GEX</th>
+                    <th className="text-right">Cumulative</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {debug.cumulative.map((r) => (
+                    <tr key={r.strike} className="border-t border-border/30">
+                      <td>{r.strike}</td>
+                      <td
+                        className={`text-right ${r.netGEX > 0 ? "text-emerald-300/80" : r.netGEX < 0 ? "text-rose-300/80" : "text-muted-foreground"}`}
+                      >
+                        {r.netGEX.toExponential(2)}
+                      </td>
+                      <td
+                        className={`text-right ${r.cum > 0 ? "text-emerald-300" : r.cum < 0 ? "text-rose-300" : "text-muted-foreground"}`}
+                      >
+                        {r.cum.toExponential(2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+
+          <div className="text-[10px] text-muted-foreground">
+            Formula: walk strikes low→high, accumulate net GEX = Σ (γ_call·OI_call − γ_put·OI_put)·100·S.
+            Record every sign change; chosen flip = crossing whose linearly-interpolated zero strike is
+            closest to current spot. If no sign change exists, returns "No Gamma Flip Found".
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
