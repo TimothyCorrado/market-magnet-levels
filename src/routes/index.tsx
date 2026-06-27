@@ -24,7 +24,7 @@ import {
   DataQualityWarning,
   ViewModeToggle,
 } from "@/components/SimpleExtras";
-import { SystemHealthCard } from "@/components/SystemHealthCard";
+import { DeveloperMode } from "@/components/DeveloperMode";
 import { ProfitMaximizerPanel } from "@/components/ProfitMaximizerPanel";
 import { StrikeMap } from "@/components/StrikeMap";
 import { GammaPressureMap } from "@/components/GammaPressureMap";
@@ -2185,8 +2185,6 @@ function Dashboard() {
           </div>
           <nav className="flex items-center gap-1 text-[11px]">
             <Link to="/" className="rounded px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" activeOptions={{ exact: true }} activeProps={{ className: "rounded px-2 py-0.5 bg-muted text-foreground" }}>Dashboard</Link>
-            <Link to="/snapshot-audit" className="rounded px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-0.5 bg-muted text-foreground" }}>Audit</Link>
-            <Link to="/diagnostics" className="rounded px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-0.5 bg-muted text-foreground" }}>Diagnostics</Link>
           </nav>
         </div>
         <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-1 border-t border-border px-4 py-2 font-mono text-[11px] sm:grid-cols-4 lg:grid-cols-5">
@@ -2256,7 +2254,10 @@ function Dashboard() {
       </main>
 
       <footer className="border-t border-border py-6 text-center text-xs text-muted-foreground">
-        Data: Yahoo Finance. Gamma is an estimate from implied volatility — not true dealer GEX.
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4">
+          <span>Data: Yahoo Finance. Gamma is an estimate from implied volatility — not true dealer GEX.</span>
+          <DeveloperMode />
+        </div>
       </footer>
 
       <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
