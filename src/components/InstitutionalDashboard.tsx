@@ -446,19 +446,48 @@ export function InstitutionalDashboard({
           </p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          <LevelList title="SPX Institutional" tone="primary">
-            <LevelRow label="SPX Gamma Wall" value={spxGex?.gammaWall ?? null} spot={spxGex?.spot ?? null} />
-            <LevelRow label="SPX Call Wall" value={spxGex?.callWall ?? null} spot={spxGex?.spot ?? null} />
-            <LevelRow label="SPX Put Wall" value={spxGex?.putWall ?? null} spot={spxGex?.spot ?? null} />
-            <LevelRow label="SPX Gamma Flip" value={spxGex?.gammaFlip ?? null} spot={spxGex?.spot ?? null} />
+          <LevelList title="SPX Institutional (OI-based)" tone="primary">
+            <LevelRow label="SPX Call Wall" value={spxGex?.oi.callWall ?? null} spot={spxGex?.spot ?? null} method="OI" />
+            <LevelRow label="SPX Put Wall" value={spxGex?.oi.putWall ?? null} spot={spxGex?.spot ?? null} method="OI" />
+            <LevelRow label="SPX Magnet" value={spxGex?.oi.magnet ?? null} spot={spxGex?.spot ?? null} method="OI" />
+            <LevelRow label="SPX Gamma Wall" value={spxGex?.gammaWall ?? null} spot={spxGex?.spot ?? null} method="GEX" />
+            <LevelRow label="SPX Gamma Flip" value={spxGex?.gammaFlip ?? null} spot={spxGex?.spot ?? null} method="GEX" />
           </LevelList>
-          <LevelList title="SPY Confirmation">
-            <LevelRow label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} />
-            <LevelRow label="SPY Call Wall" value={spyGex?.callWall ?? null} spot={spot} />
-            <LevelRow label="SPY Put Wall" value={spyGex?.putWall ?? null} spot={spot} />
-            <LevelRow label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} />
+          <LevelList title="SPY Confirmation (OI-based)">
+            <LevelRow label="SPY Call Wall" value={spyGex?.oi.callWall ?? null} spot={spot} method="OI" />
+            <LevelRow label="SPY Put Wall" value={spyGex?.oi.putWall ?? null} spot={spot} method="OI" />
+            <LevelRow label="SPY Magnet" value={spyGex?.oi.magnet ?? null} spot={spot} method="OI" />
+            <LevelRow label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} method="GEX" />
+            <LevelRow label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} method="GEX" />
           </LevelList>
         </div>
+        {/* Audit line — which expiration & strikes were actually used */}
+        {spxConfirm?.spxChain && (() => {
+          const ch = spxConfirm.spxChain;
+          const strikes = ch.strikes ?? [];
+          const min = strikes.length ? Math.min(...strikes.map((s) => s.strike)) : null;
+          const max = strikes.length ? Math.max(...strikes.map((s) => s.strike)) : null;
+          const expCount = ch.expirations?.length ?? 0;
+          const usingOne = expCount <= 1 || strikes.every((s) => true);
+          return (
+            <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1 text-[10px] font-mono text-muted-foreground leading-tight">
+              <div>
+                <span className="text-foreground">SPX audit:</span> exp used{" "}
+                <span className="text-foreground">{ch.expiration}</span> · rows{" "}
+                <span className="text-foreground">{strikes.length}</span> · range{" "}
+                <span className="text-foreground">
+                  {min != null && max != null ? `${min}–${max}` : "—"}
+                </span>
+                {expCount > 1 && (
+                  <span className="text-magnet"> · chain has {expCount} exps (only selected used)</span>
+                )}
+              </div>
+              <div>
+                Call Wall = highest Call OI · Put Wall = highest Put OI · Magnet = highest Total OI
+              </div>
+            </div>
+          );
+        })()}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-secondary/30 px-2 py-1 text-[11px]">
           <span className="text-muted-foreground">
             <span className="font-semibold text-foreground">Top Confluence:</span>{" "}
