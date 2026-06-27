@@ -501,29 +501,67 @@ export function InstitutionalDashboard({
       </section>
 
 
-      {/* ============== FOOTER: Data Status (compact + debug toggle) ============== */}
-      <DataStatusFooter
-        spxSource={spxStatus?.source ?? (spxConfirm ? "CBOE" : "Unavailable")}
-        spySource={
-          data.oiSource === "yahoo"
-            ? "Yahoo Finance"
-            : data.oiSource === "cboe"
-              ? "CBOE Delayed"
-              : data.oiSource === "csv"
-                ? "CSV Upload"
-                : "Yahoo (proxy OI)"
-        }
+      {/* ============== FOOTER: Compact Data Verification Strip ============== */}
+      <VerificationStrip
+        marketOpen={marketOpen}
+        spx={{
+          source: spxStatus?.source ?? (spxConfirm ? "CBOE" : "Unavailable"),
+          timestamp: spxStatus?.timestamp ?? spxConfirm?.spxChain?.cachedAt ?? null,
+          strikes: spxConfirm?.spxChain?.strikes?.length ?? 0,
+          expirations: spxConfirm?.spxChain?.expirations?.length ?? 0,
+          totalOI:
+            (spxConfirm?.spxChain?.oiStats?.totalCallOI ?? 0) +
+            (spxConfirm?.spxChain?.oiStats?.totalPutOI ?? 0),
+          endpoint:
+            "https://cdn.cboe.com/api/global/delayed_quotes/options/_SPX.json",
+          error: spxStatus?.error ?? null,
+        }}
+        spy={{
+          source:
+            data.oiSource === "yahoo"
+              ? "Yahoo Finance"
+              : data.oiSource === "cboe"
+                ? "CBOE Delayed"
+                : data.oiSource === "csv"
+                  ? "CSV Upload"
+                  : "Yahoo (proxy OI)",
+          timestamp: data.cachedAt ?? null,
+          strikes: data.strikes?.length ?? 0,
+          expirations: data.expirations?.length ?? 0,
+          totalOI:
+            (data.oiStats?.totalCallOI ?? 0) + (data.oiStats?.totalPutOI ?? 0),
+          endpoint: `query1.finance.yahoo.com/v7/finance/options/${data.ticker}`,
+          error: null,
+        }}
         greeks={
           spyGex
             ? spyGex.quality.realPct > 0.8
-              ? "Real"
+              ? { kind: "Real", pct: spyGex.quality.realPct }
               : spyGex.quality.realPct + spyGex.quality.calculatedPct > 0.5
-                ? "Calculated"
-                : "Missing"
-            : "—"
+                ? {
+                    kind: "Calculated",
+                    pct: spyGex.quality.realPct + spyGex.quality.calculatedPct,
+                  }
+                : { kind: "Missing", pct: 0 }
+            : { kind: "Missing", pct: 0 }
         }
-        coverage={`${data.strikes?.length ?? 0} strikes · ${data.expiration}`}
-        lastUpdate={data.cachedAt ? relTime(data.cachedAt) : "fresh"}
+        snapshot={{
+          status: saveMut.isError
+            ? "Failed"
+            : saveMut.isSuccess
+              ? "Saved"
+              : saveMut.isPending
+                ? "Pending"
+                : hasPrior
+                  ? "Saved"
+                  : "Pending",
+          at: (saveMut.data as { snap_date?: string } | undefined)?.snap_date ?? null,
+          snapType,
+          latestDate,
+          priorDate,
+          priorIsDailyClose,
+          error: saveMut.error instanceof Error ? saveMut.error.message : null,
+        }}
         debug={{
           marketOpen,
           snapType,
@@ -661,54 +699,247 @@ function LevelGroup({
   );
 }
 
-function DataStatusFooter({
-  spxSource,
-  spySource,
-  greeks,
-  coverage,
-  lastUpdate,
-  debug,
+type SourceInfo = {
+  source: string;
+  timestamp: string | null;
+  strikes: number;
+  expirations: number;
+  totalOI: number;
+  endpoint: string;
+  error: string | null;
+};
+
+type VerifyState = "ok" | "warn" | "fail";
+
+function verifySource(s: SourceInfo, marketOpen: boolean): { state: VerifyState; notes: string[] } {
+  const notes: string[] = [];
+  if (s.source === "Unavailable" || s.error) {
+    notes.push(s.error ?? "Source unavailable");
+    return { state: "fail", notes };
+  }
+  if (!s.strikes) {
+    notes.push("No strikes loaded");
+    return { state: "fail", notes };
+  }
+  if (!s.totalOI) {
+    notes.push("No open interest loaded");
+    return { state: "fail", notes };
+  }
+  if (!s.expirations) {
+    notes.push("No expirations loaded");
+    return { state: "fail", notes };
+  }
+  if (!s.timestamp) {
+    notes.push("Missing timestamp");
+    return { state: "warn", notes };
+  }
+  const ageMs = Date.now() - new Date(s.timestamp).getTime();
+  if (marketOpen && ageMs > 20 * 60_000) {
+    notes.push(`Data ${Math.round(ageMs / 60_000)}m old during market hours`);
+    return { state: "warn", notes };
+  }
+  if (s.strikes < 20) {
+    notes.push(`Chain coverage low (${s.strikes} strikes)`);
+    return { state: "warn", notes };
+  }
+  return { state: "ok", notes };
+}
+
+function fmtCT(iso: string | null): string {
+  if (!iso) return "—";
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Chicago",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(new Date(iso)) + " CT";
+  } catch {
+    return "—";
+  }
+}
+
+function StateIcon({ s }: { s: VerifyState }) {
+  if (s === "ok") return <span className="text-emerald-400">✓</span>;
+  if (s === "warn") return <span className="text-amber-400">⚠</span>;
+  return <span className="text-rose-400">✕</span>;
+}
+
+function VerifyItem({
+  label,
+  value,
+  state,
+  details,
 }: {
-  spxSource: string;
-  spySource: string;
-  greeks: string;
-  coverage: string;
-  lastUpdate: string;
-  debug: Record<string, unknown>;
+  label: string;
+  value: string;
+  state: VerifyState;
+  details: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const tone =
+    state === "ok"
+      ? "hover:bg-emerald-500/5"
+      : state === "warn"
+        ? "hover:bg-amber-500/5"
+        : "hover:bg-rose-500/5";
   return (
-    <footer className="rounded-md border border-border bg-card/60 px-3 py-2 text-[10.5px]">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-muted-foreground">
-        <span>
-          SPX Source: <span className="text-foreground">{spxSource}</span>
-        </span>
-        <span>
-          SPY Source: <span className="text-foreground">{spySource}</span>
-        </span>
-        <span>
-          Greeks: <span className="text-foreground">{greeks}</span>
-        </span>
-        <span>
-          Chain: <span className="text-foreground">{coverage}</span>
-        </span>
-        <span>
-          Last Update: <span className="text-foreground">{lastUpdate}</span>
-        </span>
+    <div className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        className={`flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10.5px] transition ${tone}`}
+      >
+        <span className="text-muted-foreground">{label}:</span>
+        <span className="text-foreground">{value}</span>
+        <StateIcon s={state} />
+      </button>
+      {open && (
+        <div className="absolute bottom-full left-0 z-50 mb-1 w-72 rounded-md border border-border bg-popover p-2 text-[10.5px] shadow-lg">
+          {details}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VerificationStrip({
+  marketOpen,
+  spx,
+  spy,
+  greeks,
+  snapshot,
+  debug,
+}: {
+  marketOpen: boolean;
+  spx: SourceInfo;
+  spy: SourceInfo;
+  greeks: { kind: "Real" | "Calculated" | "Missing"; pct: number };
+  snapshot: {
+    status: "Saved" | "Pending" | "Failed";
+    at: string | null;
+    snapType: string;
+    latestDate: string | null;
+    priorDate: string | null;
+    priorIsDailyClose: boolean;
+    error: string | null;
+  };
+  debug: Record<string, unknown>;
+}) {
+  const [debugOpen, setDebugOpen] = useState(false);
+  const spxV = verifySource(spx, marketOpen);
+  const spyV = verifySource(spy, marketOpen);
+  const greeksV: VerifyState =
+    greeks.kind === "Real" ? "ok" : greeks.kind === "Calculated" ? (greeks.pct > 0.5 ? "ok" : "warn") : "fail";
+  const snapV: VerifyState =
+    snapshot.status === "Saved" ? "ok" : snapshot.status === "Pending" ? "warn" : "fail";
+
+  const chainTotal = spx.strikes + spy.strikes;
+  const chainV: VerifyState = chainTotal > 0 ? (chainTotal < 40 ? "warn" : "ok") : "fail";
+
+  return (
+    <footer className="rounded-md border border-border bg-card/60 px-2.5 py-1.5 text-[10.5px]">
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+        <VerifyItem
+          label="SPX"
+          value={`${spx.source} ${fmtCT(spx.timestamp)}`}
+          state={spxV.state}
+          details={
+            <div className="space-y-0.5 font-mono">
+              <div className="font-semibold text-foreground">SPX — {spx.source}</div>
+              <div className="text-muted-foreground break-all">{spx.endpoint}</div>
+              <div>Strikes: <span className="text-foreground">{spx.strikes.toLocaleString()}</span></div>
+              <div>Expirations: <span className="text-foreground">{spx.expirations}</span></div>
+              <div>Total OI: <span className="text-foreground">{spx.totalOI.toLocaleString()}</span></div>
+              <div>Last fetch: <span className="text-foreground">{fmtCT(spx.timestamp)}</span></div>
+              {spxV.notes.map((n, i) => (
+                <div key={i} className="text-amber-300">⚠ {n}</div>
+              ))}
+            </div>
+          }
+        />
+        <Sep />
+        <VerifyItem
+          label="SPY"
+          value={`${spy.source} ${fmtCT(spy.timestamp)}`}
+          state={spyV.state}
+          details={
+            <div className="space-y-0.5 font-mono">
+              <div className="font-semibold text-foreground">SPY — {spy.source}</div>
+              <div className="text-muted-foreground break-all">{spy.endpoint}</div>
+              <div>Strikes: <span className="text-foreground">{spy.strikes.toLocaleString()}</span></div>
+              <div>Expirations: <span className="text-foreground">{spy.expirations}</span></div>
+              <div>Total OI: <span className="text-foreground">{spy.totalOI.toLocaleString()}</span></div>
+              <div>Last fetch: <span className="text-foreground">{fmtCT(spy.timestamp)}</span></div>
+              {spyV.notes.map((n, i) => (
+                <div key={i} className="text-amber-300">⚠ {n}</div>
+              ))}
+            </div>
+          }
+        />
+        <Sep />
+        <VerifyItem
+          label="Greeks"
+          value={greeks.kind}
+          state={greeksV}
+          details={
+            <div className="space-y-0.5 font-mono">
+              <div className="font-semibold text-foreground">Greeks: {greeks.kind}</div>
+              <div>Coverage: <span className="text-foreground">{Math.round(greeks.pct * 100)}%</span></div>
+              <div className="text-muted-foreground">
+                Real = exchange-supplied γ. Calculated = Black-Scholes from IV. Missing = no usable γ.
+              </div>
+            </div>
+          }
+        />
+        <Sep />
+        <VerifyItem
+          label="Chain"
+          value={`${chainTotal} strikes`}
+          state={chainV}
+          details={
+            <div className="space-y-0.5 font-mono">
+              <div className="font-semibold text-foreground">Chain coverage</div>
+              <div>SPX: <span className="text-foreground">{spx.strikes} strikes · {spx.expirations} exps</span></div>
+              <div>SPY: <span className="text-foreground">{spy.strikes} strikes · {spy.expirations} exps</span></div>
+            </div>
+          }
+        />
+        <Sep />
+        <VerifyItem
+          label="Snapshot"
+          value={`${snapshot.status}${snapshot.at ? ` ${fmtCT(snapshot.at)}` : ""}`}
+          state={snapV}
+          details={
+            <div className="space-y-0.5 font-mono">
+              <div className="font-semibold text-foreground">Snapshot {snapshot.status}</div>
+              <div>Type: <span className="text-foreground">{snapshot.snapType}</span></div>
+              <div>Latest: <span className="text-foreground">{snapshot.latestDate ?? "—"}</span></div>
+              <div>Prior: <span className="text-foreground">{snapshot.priorDate ?? "—"}</span></div>
+              <div>Prior is daily close: <span className="text-foreground">{String(snapshot.priorIsDailyClose)}</span></div>
+              {snapshot.error && <div className="text-rose-300">✕ {snapshot.error}</div>}
+            </div>
+          }
+        />
         <button
-          onClick={() => setOpen((o) => !o)}
-          className="ml-auto rounded border border-border bg-secondary px-2 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground"
+          onClick={() => setDebugOpen((o) => !o)}
+          className="ml-auto rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground"
         >
-          {open ? "Hide" : "Debug / Audit"}
+          {debugOpen ? "Hide" : "Debug"}
         </button>
       </div>
-      {open && (
+      {debugOpen && (
         <pre className="mt-2 max-h-80 overflow-auto rounded border border-border bg-background/70 p-2 text-[10px] leading-tight text-muted-foreground">
 {JSON.stringify(debug, null, 2)}
         </pre>
       )}
     </footer>
   );
+}
+
+function Sep() {
+  return <span className="text-border">|</span>;
 }
 
 function GammaFlipDrillDown({
