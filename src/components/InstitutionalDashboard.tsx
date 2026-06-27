@@ -498,7 +498,8 @@ export function InstitutionalDashboard({
         marketOpen={marketOpen}
         spx={{
           source: spxStatus?.source ?? (spxConfirm ? "CBOE" : "Unavailable"),
-          timestamp: spxStatus?.timestamp ?? spxConfirm?.spxChain?.cachedAt ?? null,
+          providerTimestamp: spxStatus?.timestamp ?? spxConfirm?.spxChain?.providerTimestamp ?? null,
+          localFetchTimestamp: spxConfirm?.spxChain?.localFetchTimestamp ?? spxConfirm?.spxChain?.cachedAt ?? null,
           strikes: spxConfirm?.spxChain?.strikes?.length ?? 0,
           expirations: spxConfirm?.spxChain?.expirations?.length ?? 0,
           totalOI:
