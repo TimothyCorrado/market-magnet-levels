@@ -215,7 +215,7 @@ export function InstitutionalDashboard({
     return [...a, ...b].sort((x, y) => y.absChange - x.absChange);
   }, [spyDiff.data, spxDiff.data]);
 
-  const summary = useMemo(() => summarisePositioning(allChanges), [allChanges]);
+  const summary = useMemo(() => summarisePositioning(allChanges, wallMigrations), [allChanges, wallMigrations]);
 
   const wallMigrations = useMemo<WallMigration[]>(() => {
     const out: WallMigration[] = [];
@@ -245,11 +245,13 @@ export function InstitutionalDashboard({
   }, [allChanges, expFilter, symFilter]);
 
   const biasTone =
-    summary.bias === "Bullish"
+    summary.bias === "Upside Positioning Added"
       ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-      : summary.bias === "Bearish"
+      : summary.bias === "Downside Protection Added"
         ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-        : "border-border bg-secondary text-muted-foreground";
+        : summary.bias === "Positioning Reduced"
+          ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+          : "border-border bg-secondary text-muted-foreground";
 
   return (
     <div className="space-y-3">
@@ -385,11 +387,14 @@ export function InstitutionalDashboard({
               <tbody>
                 {filtered.slice(0, 50).map((c, i) => {
                   const tone =
-                    c.interpretation === "Institutional Bullish Positioning"
+                    c.interpretation === "Upside positioning added" ||
+                    c.interpretation === "Gamma support increased"
                       ? "text-emerald-300"
-                      : c.interpretation === "Institutional Defensive Positioning"
+                      : c.interpretation === "Downside protection added" ||
+                          c.interpretation === "Gamma resistance increased"
                         ? "text-rose-300"
-                        : c.interpretation.includes("Unwind")
+                        : c.interpretation === "Upside exposure reduced" ||
+                            c.interpretation === "Downside protection removed"
                           ? "text-amber-300"
                           : "text-muted-foreground";
                   const highlight =
