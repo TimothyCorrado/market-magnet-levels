@@ -30,6 +30,7 @@ import { StrikeMap } from "@/components/StrikeMap";
 import { GammaPressureMap } from "@/components/GammaPressureMap";
 import { GammaMatrix } from "@/components/GammaMatrix";
 import { V2Dashboard } from "@/components/V2Dashboard";
+import { InstitutionalDashboard } from "@/components/InstitutionalDashboard";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
 import { KNOWN_FEATURES } from "@/lib/known-features";
 
@@ -2276,22 +2277,12 @@ function Dashboard() {
 
         {data && levels && (
           <>
-            <V2Dashboard
+            <InstitutionalDashboard
               data={data}
-              levels={levels}
               livePrice={live.price}
               spxConfirm={spxConfirm}
               marketOpen={data.session?.state !== "CLOSED"}
               spxStatus={spxStatus}
-              onSpxCsvParsed={(d, meta) => {
-                setManualSpx({ data: d, meta });
-                toast.success(`SPX CSV loaded — ${meta.rowCount.toLocaleString()} rows`);
-              }}
-              onClearSpxCsv={manualSpx ? () => setManualSpx(null) : undefined}
-              onRefetchCboe={() => {
-                queryClient.invalidateQueries({ queryKey: ["spx-chain-cboe"] });
-                queryClient.invalidateQueries({ queryKey: ["spx-spot"] });
-              }}
             />
 
 
