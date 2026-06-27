@@ -2174,60 +2174,61 @@ function Dashboard() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border bg-card/40 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">
-              Showz<span className="text-primary">Market</span>Wallz
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-baseline gap-3">
+            <h1 className="text-base font-semibold tracking-tight">
+              Institutional Positioning Dashboard
             </h1>
-            <p className="text-xs text-muted-foreground">
-              Options-based walls, magnets and estimated gamma — Yahoo Finance data
-            </p>
+            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+              SPX · SPY
+            </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <nav className="mr-2 hidden items-center gap-1 text-xs md:flex">
-              <Link to="/" className="rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" activeOptions={{ exact: true }} activeProps={{ className: "rounded px-2 py-1 bg-muted text-foreground" }}>Dashboard</Link>
-              <Link to="/snapshot-audit" className="rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-1 bg-muted text-foreground" }}>Snapshot Audit</Link>
-              <Link to="/diagnostics" className="rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-1 bg-muted text-foreground" }}>Diagnostics</Link>
-              <Link to="/dev" className="rounded px-2 py-1 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-1 bg-muted text-foreground" }}>Dev</Link>
-            </nav>
-            <input
-              value={input}
-              onChange={(e) => setInput(e.target.value.toUpperCase())}
-              onKeyDown={(e) => e.key === "Enter" && submitTicker()}
-              placeholder="Ticker"
-              className="w-32 rounded-md border border-input bg-input/40 px-3 py-1.5 text-sm font-mono tracking-wider outline-none focus:border-primary"
-            />
-            <button
-              onClick={submitTicker}
-              className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
-            >
-              Load
-            </button>
-          </div>
+          <nav className="flex items-center gap-1 text-[11px]">
+            <Link to="/" className="rounded px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" activeOptions={{ exact: true }} activeProps={{ className: "rounded px-2 py-0.5 bg-muted text-foreground" }}>Dashboard</Link>
+            <Link to="/snapshot-audit" className="rounded px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-0.5 bg-muted text-foreground" }}>Audit</Link>
+            <Link to="/diagnostics" className="rounded px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" activeProps={{ className: "rounded px-2 py-0.5 bg-muted text-foreground" }}>Diagnostics</Link>
+          </nav>
         </div>
-        <div className="mx-auto flex max-w-7xl flex-wrap gap-1.5 px-4 pb-3">
-          {QUICK_TICKERS.map((t) => (
-            <button
-              key={t}
-              onClick={() => {
-                setInput(t);
-                setTicker(t);
-                setExpiration(undefined);
-              }}
-              className={`rounded-md border px-2.5 py-1 text-xs font-mono transition ${
-                ticker === t
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border bg-secondary text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {t}
-            </button>
-          ))}
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-1 border-t border-border px-4 py-2 font-mono text-[11px] sm:grid-cols-4 lg:grid-cols-5">
+          <HeaderKV
+            label="SPY"
+            value={
+              (live.price ?? data?.price) != null
+                ? `$${(live.price ?? data!.price).toFixed(2)}`
+                : "—"
+            }
+          />
+          <HeaderKV
+            label="SPX"
+            value={spxConfirm?.spxPrice != null ? spxConfirm.spxPrice.toFixed(2) : "—"}
+          />
+          <HeaderKV
+            label="Market"
+            value={
+              data?.session?.state === "REGULAR"
+                ? "Open"
+                : data?.session?.state === "PRE"
+                  ? "Premarket"
+                  : data?.session?.state === "POST"
+                    ? "After Hours"
+                    : data?.session?.state === "CLOSED"
+                      ? "Closed"
+                      : "—"
+            }
+          />
+          <HeaderKV
+            label="Last Update"
+            value={data?.cachedAt ? new Date(data.cachedAt).toLocaleTimeString() : "—"}
+          />
+          <HeaderKV
+            label="Expiration"
+            value={data?.expiration ?? "—"}
+          />
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-4 px-4 py-6">
-        <ExpirationBar data={data} expiration={expiration} setExpiration={setExpiration} />
+      <main className="mx-auto max-w-7xl space-y-4 px-4 py-4">
+
 
 
         {query.isLoading && (
@@ -2282,6 +2283,15 @@ function Dashboard() {
           )}
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function HeaderKV({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col">
+      <span className="text-[9px] uppercase tracking-wider text-muted-foreground">{label}</span>
+      <span className="truncate font-semibold text-foreground">{value}</span>
     </div>
   );
 }

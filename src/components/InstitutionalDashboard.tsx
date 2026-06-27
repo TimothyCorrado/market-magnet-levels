@@ -47,8 +47,7 @@ type Props = {
   spxStatus?: SpxStatus;
 };
 
-type ExpFilter = "all" | "0dte" | "weekly" | "monthly";
-type SymFilter = "all" | "SPX" | "SPY";
+type ExpFilter = "nearest" | "weekly" | "monthly";
 
 function snapStrikesFromGex(gex: GexStructure, raw: OptionsData): SnapStrike[] {
   const byStrike = new Map<number, GexRow>();
@@ -232,17 +231,22 @@ export function InstitutionalDashboard({
   const latestDate = spyDiff.data?.latestDate ?? spxDiff.data?.latestDate ?? null;
   const priorDate = spyDiff.data?.priorDate ?? spxDiff.data?.priorDate ?? null;
 
-  // Filters
-  const [expFilter, setExpFilter] = useState<ExpFilter>("all");
-  const [symFilter, setSymFilter] = useState<SymFilter>("all");
+  // Filters — symbol is always Combined (SPX + SPY auto). Expiration buckets
+  // mirror the user's three trading horizons.
+  const [expFilter, setExpFilter] = useState<ExpFilter>("nearest");
 
   const filtered = useMemo(() => {
-    return allChanges.filter((c) => {
-      if (symFilter !== "all" && c.symbol !== symFilter) return false;
-      if (expFilter === "all") return true;
-      return classifyExpiration(c.expiration) === expFilter;
-    });
-  }, [allChanges, expFilter, symFilter]);
+    if (expFilter === "nearest") {
+      // "Nearest" = the smallest available DTE bucket per symbol.
+      const bySym = new Map<string, string>();
+      for (const c of allChanges) {
+        const cur = bySym.get(c.symbol);
+        if (!cur || c.expiration < cur) bySym.set(c.symbol, c.expiration);
+      }
+      return allChanges.filter((c) => bySym.get(c.symbol) === c.expiration);
+    }
+    return allChanges.filter((c) => classifyExpiration(c.expiration) === expFilter);
+  }, [allChanges, expFilter]);
 
   const biasTone =
     summary.bias === "Upside Positioning Added"
@@ -334,22 +338,11 @@ export function InstitutionalDashboard({
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
             <FilterGroup
-              label="Symbol"
-              value={symFilter}
-              onChange={(v) => setSymFilter(v as SymFilter)}
-              options={[
-                { v: "all", l: "Combined" },
-                { v: "SPX", l: "SPX Only" },
-                { v: "SPY", l: "SPY Only" },
-              ]}
-            />
-            <FilterGroup
               label="Expiration"
               value={expFilter}
               onChange={(v) => setExpFilter(v as ExpFilter)}
               options={[
-                { v: "all", l: "All" },
-                { v: "0dte", l: "0DTE" },
+                { v: "nearest", l: "Nearest" },
                 { v: "weekly", l: "Weekly" },
                 { v: "monthly", l: "Monthly" },
               ]}
@@ -468,22 +461,28 @@ export function InstitutionalDashboard({
         <p className="text-[10.5px] text-muted-foreground">
           Distances measured from current SPY spot ({spot != null ? spot.toFixed(2) : "—"})
         </p>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <LevelCard label="SPX Gamma Wall" value={spxOnSpy?.gammaWall ?? null} spot={spot} />
-          <LevelCard label="SPX Call Wall" value={spxOnSpy?.callWall ?? null} spot={spot} />
-          <LevelCard label="SPX Put Wall" value={spxOnSpy?.putWall ?? null} spot={spot} />
-          <LevelCard label="SPX Gamma Flip" value={spxOnSpy?.gammaFlip ?? null} spot={spot} />
-          <LevelCard label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} />
-          <LevelCard label="SPY Call Wall" value={spyGex?.callWall ?? null} spot={spot} />
-          <LevelCard label="SPY Put Wall" value={spyGex?.putWall ?? null} spot={spot} />
-          <LevelCard label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} />
-          <LevelCard
-            label="Top SPX/SPY Confluence"
-            value={confluence ? (confluence.spy + confluence.spx) / 2 : null}
-            spot={spot}
-            sub={confluence ? `${confluence.label} · Δ ${confluence.dist.toFixed(2)}` : null}
-            highlight
-          />
+        <div className="grid gap-3 lg:grid-cols-3">
+          <LevelGroup title="Institutional (SPX)" tone="primary">
+            <LevelCard label="Gamma Wall" value={spxOnSpy?.gammaWall ?? null} spot={spot} />
+            <LevelCard label="Call Wall" value={spxOnSpy?.callWall ?? null} spot={spot} />
+            <LevelCard label="Put Wall" value={spxOnSpy?.putWall ?? null} spot={spot} />
+            <LevelCard label="Gamma Flip" value={spxOnSpy?.gammaFlip ?? null} spot={spot} />
+          </LevelGroup>
+          <LevelGroup title="Retail Confirmation (SPY)">
+            <LevelCard label="Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} />
+            <LevelCard label="Call Wall" value={spyGex?.callWall ?? null} spot={spot} />
+            <LevelCard label="Put Wall" value={spyGex?.putWall ?? null} spot={spot} />
+            <LevelCard label="Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} />
+          </LevelGroup>
+          <LevelGroup title="Confluence">
+            <LevelCard
+              label="Top Confluence Level"
+              value={confluence ? (confluence.spy + confluence.spx) / 2 : null}
+              spot={spot}
+              sub={confluence ? `${confluence.label} · Δ ${confluence.dist.toFixed(2)}` : null}
+              highlight
+            />
+          </LevelGroup>
         </div>
 
         <GammaFlipDrillDown
@@ -502,48 +501,41 @@ export function InstitutionalDashboard({
       </section>
 
 
-      {/* ============== SECTION 4: Data Status ============== */}
-      <section className="rounded-lg border border-border bg-card p-3 space-y-1">
-        <h3 className="text-sm font-semibold">Data Status</h3>
-        <div className="grid gap-1 text-[11px] sm:grid-cols-2 lg:grid-cols-5">
-          <KV
-            label="SPX Source"
-            value={spxStatus?.source ?? (spxConfirm ? "CBOE" : "Unavailable")}
-          />
-          <KV
-            label="SPY Source"
-            value={
-              data.oiSource === "yahoo"
-                ? "Yahoo Finance"
-                : data.oiSource === "cboe"
-                  ? "CBOE Delayed"
-                  : data.oiSource === "csv"
-                    ? "CSV Upload"
-                    : "Yahoo (proxy OI)"
-            }
-          />
-          <KV
-            label="Greeks"
-            value={
-              spyGex
-                ? spyGex.quality.realPct > 0.8
-                  ? "Real"
-                  : spyGex.quality.realPct + spyGex.quality.calculatedPct > 0.5
-                    ? "Calculated"
-                    : "Missing"
-                : "—"
-            }
-          />
-          <KV
-            label="Last Update"
-            value={data.cachedAt ? relTime(data.cachedAt) : "fresh"}
-          />
-          <KV
-            label="Chain Coverage"
-            value={`${data.strikes?.length ?? 0} strikes · ${data.expiration}`}
-          />
-        </div>
-      </section>
+      {/* ============== FOOTER: Data Status (compact + debug toggle) ============== */}
+      <DataStatusFooter
+        spxSource={spxStatus?.source ?? (spxConfirm ? "CBOE" : "Unavailable")}
+        spySource={
+          data.oiSource === "yahoo"
+            ? "Yahoo Finance"
+            : data.oiSource === "cboe"
+              ? "CBOE Delayed"
+              : data.oiSource === "csv"
+                ? "CSV Upload"
+                : "Yahoo (proxy OI)"
+        }
+        greeks={
+          spyGex
+            ? spyGex.quality.realPct > 0.8
+              ? "Real"
+              : spyGex.quality.realPct + spyGex.quality.calculatedPct > 0.5
+                ? "Calculated"
+                : "Missing"
+            : "—"
+        }
+        coverage={`${data.strikes?.length ?? 0} strikes · ${data.expiration}`}
+        lastUpdate={data.cachedAt ? relTime(data.cachedAt) : "fresh"}
+        debug={{
+          marketOpen,
+          snapType,
+          latestDate,
+          priorDate,
+          priorIsDailyClose,
+          spxStrikes: spxGex?.rows?.length ?? 0,
+          spxPrice: spxConfirm?.spxPrice ?? null,
+          ratio,
+          spxStatus,
+        }}
+      />
     </div>
   );
 }
@@ -644,6 +636,78 @@ function KV({ label, value }: { label: string; value: string }) {
       <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
       <div className="mt-0.5 truncate font-mono text-[11px] font-semibold">{value}</div>
     </div>
+  );
+}
+
+function LevelGroup({
+  title,
+  tone,
+  children,
+}: {
+  title: string;
+  tone?: "primary";
+  children: React.ReactNode;
+}) {
+  const border = tone === "primary" ? "border-primary/40" : "border-border";
+  return (
+    <div className={`rounded-md border ${border} bg-secondary/20 p-2`}>
+      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {title}
+      </div>
+      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function DataStatusFooter({
+  spxSource,
+  spySource,
+  greeks,
+  coverage,
+  lastUpdate,
+  debug,
+}: {
+  spxSource: string;
+  spySource: string;
+  greeks: string;
+  coverage: string;
+  lastUpdate: string;
+  debug: Record<string, unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <footer className="rounded-md border border-border bg-card/60 px-3 py-2 text-[10.5px]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-muted-foreground">
+        <span>
+          SPX Source: <span className="text-foreground">{spxSource}</span>
+        </span>
+        <span>
+          SPY Source: <span className="text-foreground">{spySource}</span>
+        </span>
+        <span>
+          Greeks: <span className="text-foreground">{greeks}</span>
+        </span>
+        <span>
+          Chain: <span className="text-foreground">{coverage}</span>
+        </span>
+        <span>
+          Last Update: <span className="text-foreground">{lastUpdate}</span>
+        </span>
+        <button
+          onClick={() => setOpen((o) => !o)}
+          className="ml-auto rounded border border-border bg-secondary px-2 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground"
+        >
+          {open ? "Hide" : "Debug / Audit"}
+        </button>
+      </div>
+      {open && (
+        <pre className="mt-2 max-h-80 overflow-auto rounded border border-border bg-background/70 p-2 text-[10px] leading-tight text-muted-foreground">
+{JSON.stringify(debug, null, 2)}
+        </pre>
+      )}
+    </footer>
   );
 }
 
