@@ -47,8 +47,7 @@ type Props = {
   spxStatus?: SpxStatus;
 };
 
-type ExpFilter = "all" | "0dte" | "weekly" | "monthly";
-type SymFilter = "all" | "SPX" | "SPY";
+type ExpFilter = "nearest" | "weekly" | "monthly";
 
 function snapStrikesFromGex(gex: GexStructure, raw: OptionsData): SnapStrike[] {
   const byStrike = new Map<number, GexRow>();
@@ -232,17 +231,22 @@ export function InstitutionalDashboard({
   const latestDate = spyDiff.data?.latestDate ?? spxDiff.data?.latestDate ?? null;
   const priorDate = spyDiff.data?.priorDate ?? spxDiff.data?.priorDate ?? null;
 
-  // Filters
-  const [expFilter, setExpFilter] = useState<ExpFilter>("all");
-  const [symFilter, setSymFilter] = useState<SymFilter>("all");
+  // Filters — symbol is always Combined (SPX + SPY auto). Expiration buckets
+  // mirror the user's three trading horizons.
+  const [expFilter, setExpFilter] = useState<ExpFilter>("nearest");
 
   const filtered = useMemo(() => {
-    return allChanges.filter((c) => {
-      if (symFilter !== "all" && c.symbol !== symFilter) return false;
-      if (expFilter === "all") return true;
-      return classifyExpiration(c.expiration) === expFilter;
-    });
-  }, [allChanges, expFilter, symFilter]);
+    if (expFilter === "nearest") {
+      // "Nearest" = the smallest available DTE bucket per symbol.
+      const bySym = new Map<string, string>();
+      for (const c of allChanges) {
+        const cur = bySym.get(c.symbol);
+        if (!cur || c.expiration < cur) bySym.set(c.symbol, c.expiration);
+      }
+      return allChanges.filter((c) => bySym.get(c.symbol) === c.expiration);
+    }
+    return allChanges.filter((c) => classifyExpiration(c.expiration) === expFilter);
+  }, [allChanges, expFilter]);
 
   const biasTone =
     summary.bias === "Upside Positioning Added"
@@ -334,22 +338,11 @@ export function InstitutionalDashboard({
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
             <FilterGroup
-              label="Symbol"
-              value={symFilter}
-              onChange={(v) => setSymFilter(v as SymFilter)}
-              options={[
-                { v: "all", l: "Combined" },
-                { v: "SPX", l: "SPX Only" },
-                { v: "SPY", l: "SPY Only" },
-              ]}
-            />
-            <FilterGroup
               label="Expiration"
               value={expFilter}
               onChange={(v) => setExpFilter(v as ExpFilter)}
               options={[
-                { v: "all", l: "All" },
-                { v: "0dte", l: "0DTE" },
+                { v: "nearest", l: "Nearest" },
                 { v: "weekly", l: "Weekly" },
                 { v: "monthly", l: "Monthly" },
               ]}
