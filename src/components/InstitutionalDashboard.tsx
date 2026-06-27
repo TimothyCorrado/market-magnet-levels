@@ -12,7 +12,7 @@ import {
   type GexRow,
   type GammaFlipDebug,
 } from "@/lib/gex-engine";
-import { TradeValidationPanel } from "@/components/TradeValidationPanel";
+
 import {
   saveChainSnapshot,
   getPositioningDiff,
@@ -453,7 +453,7 @@ export function InstitutionalDashboard({
 
       {/* ============== SECTION 2: Key Market Levels ============== */}
       <section className="rounded-lg border border-border bg-card p-3 space-y-2">
-        <h3 className="text-sm font-semibold">Key Market Levels</h3>
+        <h3 className="text-sm font-semibold">Key Institutional Levels</h3>
         <p className="text-[10.5px] text-muted-foreground">
           Distances measured from current SPY spot ({spot != null ? spot.toFixed(2) : "—"})
         </p>
@@ -490,13 +490,6 @@ export function InstitutionalDashboard({
         )}
       </section>
 
-      {/* ============== SECTION 3: Trade Validation ============== */}
-      <TradeValidationPanel
-        spot={spot}
-        spyGex={spyGex}
-        spxOnSpy={spxOnSpy}
-        marketOpen={marketOpen}
-      />
 
       {/* ============== SECTION 4: Data Status ============== */}
       <section className="rounded-lg border border-border bg-card p-3 space-y-1">
