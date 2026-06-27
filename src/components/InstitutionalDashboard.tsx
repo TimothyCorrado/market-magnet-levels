@@ -12,7 +12,7 @@ import {
   type GexRow,
   type GammaFlipDebug,
 } from "@/lib/gex-engine";
-import { TradeValidationPanel } from "@/components/TradeValidationPanel";
+
 import {
   saveChainSnapshot,
   getPositioningDiff,
@@ -215,14 +215,14 @@ export function InstitutionalDashboard({
     return [...a, ...b].sort((x, y) => y.absChange - x.absChange);
   }, [spyDiff.data, spxDiff.data]);
 
-  const summary = useMemo(() => summarisePositioning(allChanges), [allChanges]);
-
   const wallMigrations = useMemo<WallMigration[]>(() => {
     const out: WallMigration[] = [];
     if (spyDiff.data) out.push(buildWallMigration("SPY", spyDiff.data.today, spyDiff.data.prior));
     if (spxDiff.data) out.push(buildWallMigration("SPX", spxDiff.data.today, spxDiff.data.prior));
     return out;
   }, [spyDiff.data, spxDiff.data]);
+
+  const summary = useMemo(() => summarisePositioning(allChanges, wallMigrations), [allChanges, wallMigrations]);
 
   const hasPrior =
     (spyDiff.data?.hasPrior ?? false) || (spxDiff.data?.hasPrior ?? false);
@@ -245,11 +245,13 @@ export function InstitutionalDashboard({
   }, [allChanges, expFilter, symFilter]);
 
   const biasTone =
-    summary.bias === "Bullish"
+    summary.bias === "Upside Positioning Added"
       ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-      : summary.bias === "Bearish"
+      : summary.bias === "Downside Protection Added"
         ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-        : "border-border bg-secondary text-muted-foreground";
+        : summary.bias === "Positioning Reduced"
+          ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+          : "border-border bg-secondary text-muted-foreground";
 
   return (
     <div className="space-y-3">
@@ -379,17 +381,21 @@ export function InstitutionalDashboard({
                   <th className="px-1.5 py-1 text-right">Prev Net GEX</th>
                   <th className="px-1.5 py-1 text-right">Curr Net GEX</th>
                   <th className="px-1.5 py-1 text-right">Δ Net GEX</th>
+                  <th className="px-1.5 py-1 text-right">Dist From Spot</th>
                   <th className="px-1.5 py-1">Interpretation</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.slice(0, 50).map((c, i) => {
                   const tone =
-                    c.interpretation === "Institutional Bullish Positioning"
+                    c.interpretation === "Upside positioning added" ||
+                    c.interpretation === "Gamma support increased"
                       ? "text-emerald-300"
-                      : c.interpretation === "Institutional Defensive Positioning"
+                      : c.interpretation === "Downside protection added" ||
+                          c.interpretation === "Gamma resistance increased"
                         ? "text-rose-300"
-                        : c.interpretation.includes("Unwind")
+                        : c.interpretation === "Upside exposure reduced" ||
+                            c.interpretation === "Downside protection removed"
                           ? "text-amber-300"
                           : "text-muted-foreground";
                   const highlight =
@@ -436,6 +442,11 @@ export function InstitutionalDashboard({
                         {c.deltaNetGEX >= 0 ? "+" : ""}
                         {c.deltaNetGEX.toExponential(1)}
                       </td>
+                      <td className="px-1.5 py-1 text-right text-muted-foreground">
+                        {c.distanceFromSpot != null
+                          ? `${c.distanceFromSpot >= 0 ? "+" : ""}${c.distanceFromSpot.toFixed(2)}`
+                          : "—"}
+                      </td>
                       <td className={`px-1.5 py-1 ${tone}`}>{c.interpretation}</td>
                     </tr>
                   );
@@ -453,7 +464,7 @@ export function InstitutionalDashboard({
 
       {/* ============== SECTION 2: Key Market Levels ============== */}
       <section className="rounded-lg border border-border bg-card p-3 space-y-2">
-        <h3 className="text-sm font-semibold">Key Market Levels</h3>
+        <h3 className="text-sm font-semibold">Key Institutional Levels</h3>
         <p className="text-[10.5px] text-muted-foreground">
           Distances measured from current SPY spot ({spot != null ? spot.toFixed(2) : "—"})
         </p>
@@ -490,13 +501,6 @@ export function InstitutionalDashboard({
         )}
       </section>
 
-      {/* ============== SECTION 3: Trade Validation ============== */}
-      <TradeValidationPanel
-        spot={spot}
-        spyGex={spyGex}
-        spxOnSpy={spxOnSpy}
-        marketOpen={marketOpen}
-      />
 
       {/* ============== SECTION 4: Data Status ============== */}
       <section className="rounded-lg border border-border bg-card p-3 space-y-1">

@@ -2203,14 +2203,6 @@ function Dashboard() {
             >
               Load
             </button>
-            <ViewModeToggle mode={viewMode} setMode={setViewMode} />
-            <Link
-              to="/ai-review"
-              className="rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary hover:bg-primary/20"
-              title="Open AI Review Package"
-            >
-              🤖 AI Review
-            </Link>
           </div>
         </div>
         <div className="mx-auto flex max-w-7xl flex-wrap gap-1.5 px-4 pb-3">
@@ -2237,32 +2229,6 @@ function Dashboard() {
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-6">
         <ExpirationBar data={data} expiration={expiration} setExpiration={setExpiration} />
 
-        {data && (
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-3">
-            <span className="text-xs uppercase tracking-wider text-muted-foreground">
-              Strike Range
-            </span>
-            {(["tight", "normal", "wide"] as RangeKey[]).map((r) => (
-              <Chip key={r} active={range === r} onClick={() => setRange(r)}>
-                {r === "tight" ? "Tight ±1%" : r === "normal" ? "Normal ±3%" : "Wide ±5%"}
-              </Chip>
-            ))}
-            <span className="basis-full text-[10px] text-muted-foreground sm:basis-auto">
-              Tight ±1% is recommended for intraday trading. Use Normal/Wide for swing trading or broader wall analysis.
-            </span>
-            <span className="ml-auto flex items-center gap-2 text-xs">
-              <label className="flex cursor-pointer items-center gap-1.5 text-muted-foreground">
-                <input
-                  type="checkbox"
-                  checked={debug}
-                  onChange={(e) => setDebug(e.target.checked)}
-                  className="accent-primary"
-                />
-                Show Raw Data
-              </label>
-            </span>
-          </div>
-        )}
 
         {query.isLoading && (
           <div className="rounded-lg border border-border bg-card p-8 text-center text-muted-foreground">
@@ -2284,139 +2250,6 @@ function Dashboard() {
               marketOpen={data.session?.state !== "CLOSED"}
               spxStatus={spxStatus}
             />
-
-
-            {/* Mounted but hidden: keeps window.__marketStructure / __marketWallsTCC
-                published so AI Review and snapshot health continue to work. */}
-            <div className="hidden" aria-hidden>
-              <GammaPressureMap
-                price={live.price ?? data.price}
-                strikes={data.strikes}
-                visibleStrikes={levels.visible.map((r) => r.strike)}
-                callWall={levels.callWall?.strike ?? null}
-                putWall={levels.putWall?.strike ?? null}
-                magnet={levels.activeMagnet?.strike ?? levels.magnet?.strike ?? null}
-                gammaWall={levels.gammaWall?.strike ?? null}
-                spx={{
-                  callWall: spxConfirm?.spyEq.callWall ?? null,
-                  putWall: spxConfirm?.spyEq.putWall ?? null,
-                  magnet: spxConfirm?.spyEq.magnet ?? null,
-                  gammaWall: spxConfirm?.spyEq.gammaWall ?? null,
-                }}
-              />
-              <MarketMap data={data} levels={levels} livePrice={live.price} spxConfirm={spxConfirm} />
-              <TradeCommandCenter
-                data={data}
-                levels={levels}
-                livePrice={live.price}
-                regime={liveRegime}
-                spxConfirm={spxConfirm}
-                liveGrades={liveGrades}
-                strikeRange={range}
-              />
-            </div>
-
-            <DataStatus data={data} />
-            <SnapshotHealthCard ticker={data.ticker} />
-            <DayValidationCapture ticker={data.ticker} />
-
-
-
-            {viewMode === "simple" && (
-              <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-card/40 p-4 text-center">
-                <p className="text-xs text-muted-foreground">
-                  Detailed sections (SPX Confirmation, Historical Setup Analytics, Probability Engine, Raw Tables, Diagnostics) are hidden in Simple Mode.
-                </p>
-                <p className="text-[11px] text-muted-foreground">
-                  All backend calculations are still included in the{" "}
-                  <Link to="/ai-review" className="text-primary underline">AI Review Package</Link>.
-                </p>
-                <button
-                  onClick={() => setViewMode("advanced")}
-                  className="rounded-md border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/20"
-                >
-                  Show Advanced Details
-                </button>
-              </div>
-            )}
-
-            {viewMode === "advanced" && (
-              <>
-                <KeyLevels
-                  data={data}
-                  levels={levels}
-                  onSave={() => save.mutate()}
-                  saving={save.isPending}
-                  onDetail={(kind, row) => setDetail({ kind, row })}
-                  snapshots={(snapshots.data ?? []) as SnapRow[]}
-                />
-                <OptionsStructureRange data={data} levels={levels} />
-                <ExpectedMove data={data} />
-                <RangeComparison data={data} levels={levels} />
-                <MarketStructure data={data} levels={levels} />
-                <WallMigration data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
-                <HistoricalWallChart data={data} snapshots={(snapshots.data ?? []) as SnapRow[]} />
-                <HistoricalIntelligence data={data} levels={levels} />
-                <WallMigrationClassification data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
-                <GammaMigrationIntelligence data={data} levels={levels} snapshots={(snapshots.data ?? []) as SnapRow[]} />
-                <DayTypeEngine
-                  data={data}
-                  levels={levels}
-                  snapshots={(snapshots.data ?? []) as SnapRow[]}
-                  migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                />
-                <GammaRegimeEngine
-                  data={data}
-                  levels={levels}
-                  snapshots={(snapshots.data ?? []) as SnapRow[]}
-                  live={live}
-                />
-                <InstitutionalConfluenceLevels
-                  data={data}
-                  confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                />
-                <ConfluenceHoldStatistics
-                  data={data}
-                  confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  snapshots={(snapshots.data ?? []) as SnapRow[]}
-                  live={live}
-                />
-                <TradePlanner
-                  data={data}
-                  levels={levels}
-                  migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  regime={liveRegime!}
-                  confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  holdStats={computeConfluenceHoldStats(
-                    data,
-                    computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[]),
-                    (snapshots.data ?? []) as SnapRow[],
-                    { price: live.price, series: live.series },
-                  )}
-                  gammaMigration={computeGammaMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  onGrades={handleGrades}
-                  spxConfirm={spxConfirm}
-                />
-                <SPXContractOptimizer
-                  spyData={data}
-                  spyLevels={levels}
-                  spyLivePrice={live.price}
-                  liveGrades={liveGrades}
-                  regime={liveRegime!}
-                />
-                <SPXConfirmationCard spyData={data} spyLevels={levels} spxConfirm={spxConfirm} />
-                {/* Setup Outcome Tracker removed — feature was not reliable enough and
-                    distracted from the institutional positioning workflow. */}
-                <Snapshots rows={snapshots.data ?? []} />
-                {debug && <RawDataTable rows={levels.pool} price={data.price} />}
-                <button
-                  onClick={() => setViewMode("simple")}
-                  className="mx-auto block rounded-md border border-border bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-                >
-                  Hide Advanced Details
-                </button>
-              </>
-            )}
           </>
         )}
       </main>

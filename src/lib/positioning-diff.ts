@@ -13,6 +13,16 @@ export type WallMigration = {
   gammaWallNow: number | null;
 };
 
+export type Interpretation =
+  | "Upside positioning added"
+  | "Downside protection added"
+  | "Upside exposure reduced"
+  | "Downside protection removed"
+  | "Gamma support increased"
+  | "Gamma resistance increased"
+  | "Positioning mixed"
+  | "Minor change";
+
 export type PositioningChange = {
   symbol: string;
   expiration: string;
@@ -27,18 +37,19 @@ export type PositioningChange = {
   netGEXToday: number;
   deltaNetGEX: number;
   spotToday: number | null;
-  interpretation:
-    | "Institutional Bullish Positioning"
-    | "Institutional Defensive Positioning"
-    | "Bullish Hedge Unwind"
-    | "Bearish Hedge Unwind"
-    | "Mixed / Roll Activity"
-    | "Minor Change";
-  absChange: number; // ranking metric
+  distanceFromSpot: number | null;
+  interpretation: Interpretation;
+  absChange: number;
 };
 
+export type InstitutionalBias =
+  | "Upside Positioning Added"
+  | "Downside Protection Added"
+  | "Positioning Reduced"
+  | "Mixed / Neutral";
+
 export type PositioningSummary = {
-  bias: "Bullish" | "Bearish" | "Neutral";
+  bias: InstitutionalBias;
   reasons: { label: string; detail: string }[];
 };
 
@@ -60,27 +71,34 @@ function indexStrikes(s: SnapStrike[]): Map<number, SnapStrike> {
 function classify(
   dCall: number,
   dPut: number,
-  netGexToday: number,
+  dNetGex: number,
   strike: number,
   spot: number | null,
-): PositioningChange["interpretation"] {
+): Interpretation {
   const ac = Math.abs(dCall);
   const ap = Math.abs(dPut);
   const dominant = Math.max(ac, ap);
-  if (dominant < 500) return "Minor Change";
+  if (dominant < 500) return "Minor change";
+  const above = spot != null ? strike >= spot : true;
 
-  // Above-price call adds = bullish positioning; below-price put adds = defensive.
+  // Strong call adds above price → upside positioning. Below price call adds
+  // typically reflect dealer hedging / gamma support.
   if (dCall > 0 && ac >= ap * 1.5) {
-    if (spot != null && strike >= spot) return "Institutional Bullish Positioning";
-    return netGexToday >= 0 ? "Institutional Bullish Positioning" : "Mixed / Roll Activity";
+    if (above) return "Upside positioning added";
+    return "Gamma support increased";
   }
+  // Strong put adds below price → defensive. Above price put adds → resistance.
   if (dPut > 0 && ap >= ac * 1.5) {
-    if (spot != null && strike <= spot) return "Institutional Defensive Positioning";
-    return netGexToday < 0 ? "Institutional Defensive Positioning" : "Mixed / Roll Activity";
+    if (!above) return "Downside protection added";
+    return "Gamma resistance increased";
   }
-  if (dCall < 0 && ac >= ap * 1.5) return "Bullish Hedge Unwind";
-  if (dPut < 0 && ap >= ac * 1.5) return "Bearish Hedge Unwind";
-  return "Mixed / Roll Activity";
+  if (dCall < 0 && ac >= ap * 1.5) return "Upside exposure reduced";
+  if (dPut < 0 && ap >= ac * 1.5) return "Downside protection removed";
+  // Both moved similarly — let GEX direction decide if it dominates.
+  if (Math.abs(dNetGex) > 0 && (ac + ap) > 1000) {
+    return dNetGex > 0 ? "Gamma support increased" : "Gamma resistance increased";
+  }
+  return "Positioning mixed";
 }
 
 export function buildPositioningChanges(
@@ -121,8 +139,9 @@ export function buildPositioningChanges(
       const dPut = putToday - putYest;
       const netToday = t?.ng ?? 0;
       const netYest = y?.ng ?? 0;
+      const dNet = netToday - netYest;
       const absChange = Math.abs(dCall) + Math.abs(dPut);
-      if (absChange < 250) continue; // discard noise
+      if (absChange < 250) continue;
 
       out.push({
         symbol: pair.symbol,
@@ -136,9 +155,10 @@ export function buildPositioningChanges(
         deltaPutOI: dPut,
         netGEXYesterday: netYest,
         netGEXToday: netToday,
-        deltaNetGEX: netToday - netYest,
+        deltaNetGEX: dNet,
         spotToday: pair.spotToday,
-        interpretation: classify(dCall, dPut, netToday, k, pair.spotToday),
+        distanceFromSpot: pair.spotToday != null ? k - pair.spotToday : null,
+        interpretation: classify(dCall, dPut, dNet, k, pair.spotToday),
         absChange,
       });
     }
@@ -150,18 +170,27 @@ export function buildPositioningChanges(
 
 export function summarisePositioning(
   changes: PositioningChange[],
+  wallMigrations: WallMigration[] = [],
 ): PositioningSummary {
   const reasons: { label: string; detail: string }[] = [];
   if (changes.length === 0) {
-    return { bias: "Neutral", reasons };
+    return { bias: "Mixed / Neutral", reasons };
   }
 
-  const biggestCall = changes
+  const fmtInt = (n: number) => Math.round(n).toLocaleString();
+
+  const biggestCallAdd = changes
     .filter((c) => c.deltaCallOI > 0)
     .sort((a, b) => b.deltaCallOI - a.deltaCallOI)[0];
-  const biggestPut = changes
+  const biggestPutAdd = changes
     .filter((c) => c.deltaPutOI > 0)
     .sort((a, b) => b.deltaPutOI - a.deltaPutOI)[0];
+  const biggestCallCut = changes
+    .filter((c) => c.deltaCallOI < 0)
+    .sort((a, b) => a.deltaCallOI - b.deltaCallOI)[0];
+  const biggestPutCut = changes
+    .filter((c) => c.deltaPutOI < 0)
+    .sort((a, b) => a.deltaPutOI - b.deltaPutOI)[0];
   const biggestGexUp = changes
     .filter((c) => c.deltaNetGEX > 0)
     .sort((a, b) => b.deltaNetGEX - a.deltaNetGEX)[0];
@@ -169,42 +198,72 @@ export function summarisePositioning(
     .filter((c) => c.deltaNetGEX < 0)
     .sort((a, b) => a.deltaNetGEX - b.deltaNetGEX)[0];
 
-  if (biggestCall) {
+  if (biggestCallAdd) {
     reasons.push({
       label: "Largest New Call Position",
-      detail: `${biggestCall.symbol} ${biggestCall.strike} (+${Math.round(
-        biggestCall.deltaCallOI,
-      ).toLocaleString()} call OI, ${biggestCall.expiration})`,
+      detail: `${biggestCallAdd.symbol} ${biggestCallAdd.strike} (+${fmtInt(biggestCallAdd.deltaCallOI)} OI, ${biggestCallAdd.expiration})`,
     });
   }
-  if (biggestPut) {
+  if (biggestPutAdd) {
     reasons.push({
       label: "Largest New Put Position",
-      detail: `${biggestPut.symbol} ${biggestPut.strike} (+${Math.round(
-        biggestPut.deltaPutOI,
-      ).toLocaleString()} put OI, ${biggestPut.expiration})`,
+      detail: `${biggestPutAdd.symbol} ${biggestPutAdd.strike} (+${fmtInt(biggestPutAdd.deltaPutOI)} OI, ${biggestPutAdd.expiration})`,
+    });
+  }
+  if (biggestCallCut) {
+    reasons.push({
+      label: "Largest Call OI Reduction",
+      detail: `${biggestCallCut.symbol} ${biggestCallCut.strike} (${fmtInt(biggestCallCut.deltaCallOI)} OI, ${biggestCallCut.expiration})`,
+    });
+  }
+  if (biggestPutCut) {
+    reasons.push({
+      label: "Largest Put OI Reduction",
+      detail: `${biggestPutCut.symbol} ${biggestPutCut.strike} (${fmtInt(biggestPutCut.deltaPutOI)} OI, ${biggestPutCut.expiration})`,
     });
   }
   if (biggestGexUp) {
     reasons.push({
-      label: "Largest GEX Increase",
+      label: "Largest Positive GEX Change",
       detail: `${biggestGexUp.symbol} ${biggestGexUp.strike} (Δ net GEX +${biggestGexUp.deltaNetGEX.toExponential(2)})`,
     });
   }
   if (biggestGexDown) {
     reasons.push({
-      label: "Largest GEX Decrease",
+      label: "Largest Negative GEX Change",
       detail: `${biggestGexDown.symbol} ${biggestGexDown.strike} (Δ net GEX ${biggestGexDown.deltaNetGEX.toExponential(2)})`,
     });
   }
 
-  // SPX/SPY confluence — strikes where both symbols moved in the same direction.
+  // Biggest wall migration across symbols.
+  type WallDelta = { symbol: string; wall: string; prev: number; now: number; delta: number };
+  const wallDeltas: WallDelta[] = [];
+  for (const w of wallMigrations) {
+    const add = (name: string, prev: number | null, now: number | null) => {
+      if (prev == null || now == null) return;
+      wallDeltas.push({ symbol: w.symbol, wall: name, prev, now, delta: now - prev });
+    };
+    add("Call Wall", w.callWallPrev, w.callWallNow);
+    add("Put Wall", w.putWallPrev, w.putWallNow);
+    add("Gamma Wall", w.gammaWallPrev, w.gammaWallNow);
+  }
+  wallDeltas.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
+  if (wallDeltas[0] && Math.abs(wallDeltas[0].delta) > 0) {
+    const w = wallDeltas[0];
+    reasons.push({
+      label: "Biggest Wall Migration",
+      detail: `${w.symbol} ${w.wall} ${w.prev.toFixed(2)} → ${w.now.toFixed(2)} (${w.delta >= 0 ? "+" : ""}${w.delta.toFixed(2)})`,
+    });
+  }
+
+  // SPX/SPY confluence: strikes where both symbols moved the same direction
+  // (SPX strike ≈ SPY * 10, within ±2.5 SPX points).
   const spxStrikes = new Map<number, PositioningChange>();
   changes.filter((c) => c.symbol === "SPX").forEach((c) => spxStrikes.set(c.strike, c));
-  const conf = changes
+  const conf: { spy: PositioningChange; spx: PositioningChange }[] = [];
+  changes
     .filter((c) => c.symbol === "SPY")
-    .map((spy) => {
-      // SPX strike ≈ SPY * 10; rough match within ±2 SPX points.
+    .forEach((spy) => {
       const target = spy.strike * 10;
       let best: PositioningChange | null = null;
       let bestDelta = Infinity;
@@ -215,15 +274,12 @@ export function summarisePositioning(
           bestDelta = d;
         }
       });
-      if (!best) return null;
+      if (!best) return;
       const sameDir =
         (spy.deltaCallOI > 0 && (best as PositioningChange).deltaCallOI > 0) ||
         (spy.deltaPutOI > 0 && (best as PositioningChange).deltaPutOI > 0);
-      if (!sameDir) return null;
-      return { spy, spx: best as PositioningChange };
-    })
-    .filter(Boolean) as { spy: PositioningChange; spx: PositioningChange }[];
-
+      if (sameDir) conf.push({ spy, spx: best });
+    });
   conf.sort(
     (a, b) =>
       Math.max(b.spy.absChange, b.spx.absChange) - Math.max(a.spy.absChange, a.spx.absChange),
@@ -231,31 +287,48 @@ export function summarisePositioning(
   if (conf[0]) {
     const c = conf[0];
     reasons.push({
-      label: "Largest SPX/SPY Confluence",
+      label: "Top SPX/SPY Confluence Level",
       detail: `SPY ${c.spy.strike} ↔ SPX ${c.spx.strike} (${c.spy.interpretation})`,
     });
   }
 
-  // Bias: sum signed weights of the top 10 changes.
+  // Bias: sum signed weights of top 10.
   const top = changes.slice(0, 10);
-  let score = 0;
+  let upside = 0;
+  let downside = 0;
+  let reduction = 0;
   for (const c of top) {
-    let s = 0;
-    if (c.interpretation === "Institutional Bullish Positioning") s = 1;
-    else if (c.interpretation === "Institutional Defensive Positioning") s = -1;
-    else if (c.interpretation === "Bullish Hedge Unwind") s = -0.5;
-    else if (c.interpretation === "Bearish Hedge Unwind") s = 0.5;
-    score += s * (c.absChange / 1000);
+    const w = c.absChange / 1000;
+    switch (c.interpretation) {
+      case "Upside positioning added":
+      case "Gamma support increased":
+        upside += w;
+        break;
+      case "Downside protection added":
+      case "Gamma resistance increased":
+        downside += w;
+        break;
+      case "Upside exposure reduced":
+      case "Downside protection removed":
+        reduction += w;
+        break;
+      default:
+        break;
+    }
   }
-  const bias: PositioningSummary["bias"] =
-    score > 5 ? "Bullish" : score < -5 ? "Bearish" : "Neutral";
+  let bias: InstitutionalBias = "Mixed / Neutral";
+  const maxSignal = Math.max(upside, downside, reduction);
+  if (maxSignal >= 3) {
+    if (maxSignal === upside && upside > downside * 1.3) bias = "Upside Positioning Added";
+    else if (maxSignal === downside && downside > upside * 1.3) bias = "Downside Protection Added";
+    else if (maxSignal === reduction && reduction > Math.max(upside, downside))
+      bias = "Positioning Reduced";
+  }
 
   return { bias, reasons };
 }
 
-// Aggregate per-symbol wall positions from a snapshot bundle (rows for one
-// symbol, possibly multiple expirations). Picks the nearest expiration to
-// "now" by sorting expirations and choosing the first today-or-future one.
+// Aggregate per-symbol wall positions from a snapshot bundle.
 function aggregateSymbolWalls(rows: ChainSnapshotRow[]): {
   callWall: number | null;
   putWall: number | null;
@@ -263,7 +336,6 @@ function aggregateSymbolWalls(rows: ChainSnapshotRow[]): {
   spot: number | null;
 } {
   if (rows.length === 0) return { callWall: null, putWall: null, gammaWall: null, spot: null };
-  // Pick the earliest expiration as primary (front-month-ish).
   const sorted = rows.slice().sort((a, b) => a.expiration.localeCompare(b.expiration));
   const primary = sorted[0];
   const strikes = primary.strikes ?? [];
