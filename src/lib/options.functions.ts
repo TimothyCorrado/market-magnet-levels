@@ -86,6 +86,8 @@ export type OptionsData = {
   oiSource: "yahoo" | "cboe" | "csv" | "proxy-premium";
   oiStats: OIStats;
   rawSample: RawOptionSample[];
+  providerTimestamp?: string | null;
+  localFetchTimestamp?: string;
   cached?: boolean;
   cachedAt?: string;
 };
@@ -405,7 +407,18 @@ export const fetchOptions = createServerFn({ method: "GET" })
         totalCallOI: 0, totalPutOI: 0, totalCallVol: 0, totalPutVol: 0,
       };
       const rawSample: RawOptionSample[] = (d as any).rawSample ?? [];
-      return { ...(d as OptionsData), price, session, oiSource, oiStats, rawSample, cached: true, cachedAt: updatedAt };
+      return {
+        ...(d as OptionsData),
+        price,
+        session,
+        oiSource,
+        oiStats,
+        rawSample,
+        providerTimestamp: (d as OptionsData).providerTimestamp ?? null,
+        localFetchTimestamp: (d as OptionsData).localFetchTimestamp ?? updatedAt,
+        cached: true,
+        cachedAt: updatedAt,
+      };
     };
 
     // 1. Try fresh cache
@@ -438,12 +451,18 @@ export const fetchOptions = createServerFn({ method: "GET" })
           second = await yfFetch(`${base}?date=${target}`);
         }
       }
-      const result = buildOptionsData(data.ticker, first, second, data.expiration);
+      const localFetchTimestamp = new Date().toISOString();
+      const result: OptionsData = {
+        ...buildOptionsData(data.ticker, first, second, data.expiration),
+        providerTimestamp: null,
+        localFetchTimestamp,
+        cachedAt: localFetchTimestamp,
+      };
 
       // Persist
       await supabaseAdmin
         .from("options_cache" as any)
-        .upsert({ cache_key: cacheKey, data: result, updated_at: new Date().toISOString() });
+        .upsert({ cache_key: cacheKey, data: result, updated_at: localFetchTimestamp });
 
       return result;
     } catch (err: any) {
