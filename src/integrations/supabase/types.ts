@@ -14,6 +14,39 @@ export type Database = {
   }
   public: {
     Tables: {
+      chain_snapshots: {
+        Row: {
+          captured_at: string
+          created_at: string
+          expiration: string
+          id: string
+          snap_date: string
+          spot: number | null
+          strikes: Json
+          symbol: string
+        }
+        Insert: {
+          captured_at?: string
+          created_at?: string
+          expiration: string
+          id?: string
+          snap_date: string
+          spot?: number | null
+          strikes: Json
+          symbol: string
+        }
+        Update: {
+          captured_at?: string
+          created_at?: string
+          expiration?: string
+          id?: string
+          snap_date?: string
+          spot?: number | null
+          strikes?: Json
+          symbol?: string
+        }
+        Relationships: []
+      }
       change_log: {
         Row: {
           author: string
