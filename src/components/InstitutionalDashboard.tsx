@@ -639,6 +639,78 @@ function KV({ label, value }: { label: string; value: string }) {
   );
 }
 
+function LevelGroup({
+  title,
+  tone,
+  children,
+}: {
+  title: string;
+  tone?: "primary";
+  children: React.ReactNode;
+}) {
+  const border = tone === "primary" ? "border-primary/40" : "border-border";
+  return (
+    <div className={`rounded-md border ${border} bg-secondary/20 p-2`}>
+      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+        {title}
+      </div>
+      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function DataStatusFooter({
+  spxSource,
+  spySource,
+  greeks,
+  coverage,
+  lastUpdate,
+  debug,
+}: {
+  spxSource: string;
+  spySource: string;
+  greeks: string;
+  coverage: string;
+  lastUpdate: string;
+  debug: Record<string, unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <footer className="rounded-md border border-border bg-card/60 px-3 py-2 text-[10.5px]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-muted-foreground">
+        <span>
+          SPX Source: <span className="text-foreground">{spxSource}</span>
+        </span>
+        <span>
+          SPY Source: <span className="text-foreground">{spySource}</span>
+        </span>
+        <span>
+          Greeks: <span className="text-foreground">{greeks}</span>
+        </span>
+        <span>
+          Chain: <span className="text-foreground">{coverage}</span>
+        </span>
+        <span>
+          Last Update: <span className="text-foreground">{lastUpdate}</span>
+        </span>
+        <button
+          onClick={() => setOpen((o) => !o)}
+          className="ml-auto rounded border border-border bg-secondary px-2 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground"
+        >
+          {open ? "Hide" : "Debug / Audit"}
+        </button>
+      </div>
+      {open && (
+        <pre className="mt-2 max-h-80 overflow-auto rounded border border-border bg-background/70 p-2 text-[10px] leading-tight text-muted-foreground">
+{JSON.stringify(debug, null, 2)}
+        </pre>
+      )}
+    </footer>
+  );
+}
+
 function GammaFlipDrillDown({
   symbol,
   debug,
