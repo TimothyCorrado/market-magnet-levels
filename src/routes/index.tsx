@@ -2405,17 +2405,8 @@ function Dashboard() {
                   regime={liveRegime!}
                 />
                 <SPXConfirmationCard spyData={data} spyLevels={levels} spxConfirm={spxConfirm} />
-                <SetupOutcomeTracker
-                  data={data}
-                  levels={levels}
-                  snapshots={(snapshots.data ?? []) as SnapRow[]}
-                  live={live}
-                  migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  gammaMigration={computeGammaMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  regime={liveRegime!}
-                  confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  liveGrades={liveGrades}
-                />
+                {/* Setup Outcome Tracker removed — feature was not reliable enough and
+                    distracted from the institutional positioning workflow. */}
                 <Snapshots rows={snapshots.data ?? []} />
                 {debug && <RawDataTable rows={levels.pool} price={data.price} />}
                 <button
