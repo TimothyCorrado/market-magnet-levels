@@ -461,22 +461,28 @@ export function InstitutionalDashboard({
         <p className="text-[10.5px] text-muted-foreground">
           Distances measured from current SPY spot ({spot != null ? spot.toFixed(2) : "—"})
         </p>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <LevelCard label="SPX Gamma Wall" value={spxOnSpy?.gammaWall ?? null} spot={spot} />
-          <LevelCard label="SPX Call Wall" value={spxOnSpy?.callWall ?? null} spot={spot} />
-          <LevelCard label="SPX Put Wall" value={spxOnSpy?.putWall ?? null} spot={spot} />
-          <LevelCard label="SPX Gamma Flip" value={spxOnSpy?.gammaFlip ?? null} spot={spot} />
-          <LevelCard label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} />
-          <LevelCard label="SPY Call Wall" value={spyGex?.callWall ?? null} spot={spot} />
-          <LevelCard label="SPY Put Wall" value={spyGex?.putWall ?? null} spot={spot} />
-          <LevelCard label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} />
-          <LevelCard
-            label="Top SPX/SPY Confluence"
-            value={confluence ? (confluence.spy + confluence.spx) / 2 : null}
-            spot={spot}
-            sub={confluence ? `${confluence.label} · Δ ${confluence.dist.toFixed(2)}` : null}
-            highlight
-          />
+        <div className="grid gap-3 lg:grid-cols-3">
+          <LevelGroup title="Institutional (SPX)" tone="primary">
+            <LevelCard label="Gamma Wall" value={spxOnSpy?.gammaWall ?? null} spot={spot} />
+            <LevelCard label="Call Wall" value={spxOnSpy?.callWall ?? null} spot={spot} />
+            <LevelCard label="Put Wall" value={spxOnSpy?.putWall ?? null} spot={spot} />
+            <LevelCard label="Gamma Flip" value={spxOnSpy?.gammaFlip ?? null} spot={spot} />
+          </LevelGroup>
+          <LevelGroup title="Retail Confirmation (SPY)">
+            <LevelCard label="Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} />
+            <LevelCard label="Call Wall" value={spyGex?.callWall ?? null} spot={spot} />
+            <LevelCard label="Put Wall" value={spyGex?.putWall ?? null} spot={spot} />
+            <LevelCard label="Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} />
+          </LevelGroup>
+          <LevelGroup title="Confluence">
+            <LevelCard
+              label="Top Confluence Level"
+              value={confluence ? (confluence.spy + confluence.spx) / 2 : null}
+              spot={spot}
+              sub={confluence ? `${confluence.label} · Δ ${confluence.dist.toFixed(2)}` : null}
+              highlight
+            />
+          </LevelGroup>
         </div>
 
         <GammaFlipDrillDown
@@ -495,48 +501,41 @@ export function InstitutionalDashboard({
       </section>
 
 
-      {/* ============== SECTION 4: Data Status ============== */}
-      <section className="rounded-lg border border-border bg-card p-3 space-y-1">
-        <h3 className="text-sm font-semibold">Data Status</h3>
-        <div className="grid gap-1 text-[11px] sm:grid-cols-2 lg:grid-cols-5">
-          <KV
-            label="SPX Source"
-            value={spxStatus?.source ?? (spxConfirm ? "CBOE" : "Unavailable")}
-          />
-          <KV
-            label="SPY Source"
-            value={
-              data.oiSource === "yahoo"
-                ? "Yahoo Finance"
-                : data.oiSource === "cboe"
-                  ? "CBOE Delayed"
-                  : data.oiSource === "csv"
-                    ? "CSV Upload"
-                    : "Yahoo (proxy OI)"
-            }
-          />
-          <KV
-            label="Greeks"
-            value={
-              spyGex
-                ? spyGex.quality.realPct > 0.8
-                  ? "Real"
-                  : spyGex.quality.realPct + spyGex.quality.calculatedPct > 0.5
-                    ? "Calculated"
-                    : "Missing"
-                : "—"
-            }
-          />
-          <KV
-            label="Last Update"
-            value={data.cachedAt ? relTime(data.cachedAt) : "fresh"}
-          />
-          <KV
-            label="Chain Coverage"
-            value={`${data.strikes?.length ?? 0} strikes · ${data.expiration}`}
-          />
-        </div>
-      </section>
+      {/* ============== FOOTER: Data Status (compact + debug toggle) ============== */}
+      <DataStatusFooter
+        spxSource={spxStatus?.source ?? (spxConfirm ? "CBOE" : "Unavailable")}
+        spySource={
+          data.oiSource === "yahoo"
+            ? "Yahoo Finance"
+            : data.oiSource === "cboe"
+              ? "CBOE Delayed"
+              : data.oiSource === "csv"
+                ? "CSV Upload"
+                : "Yahoo (proxy OI)"
+        }
+        greeks={
+          spyGex
+            ? spyGex.quality.realPct > 0.8
+              ? "Real"
+              : spyGex.quality.realPct + spyGex.quality.calculatedPct > 0.5
+                ? "Calculated"
+                : "Missing"
+            : "—"
+        }
+        coverage={`${data.strikes?.length ?? 0} strikes · ${data.expiration}`}
+        lastUpdate={data.cachedAt ? relTime(data.cachedAt) : "fresh"}
+        debug={{
+          marketOpen,
+          snapType,
+          latestDate,
+          priorDate,
+          priorIsDailyClose,
+          spxStrikes: spxGex?.rows?.length ?? 0,
+          spxPrice: spxConfirm?.spxPrice ?? null,
+          ratio,
+          spxStatus,
+        }}
+      />
     </div>
   );
 }
