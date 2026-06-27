@@ -659,15 +659,30 @@ function LevelRow({
   label,
   value,
   spot,
+  method,
 }: {
   label: string;
   value: number | null;
   spot: number | null;
+  method?: "OI" | "GEX";
 }) {
   const dist = value != null && spot != null ? value - spot : null;
   return (
     <div className="flex items-center justify-between gap-2 border-b border-border/30 px-1 py-0.5 font-mono text-[11px] last:border-b-0">
-      <span className="truncate text-muted-foreground">{label}</span>
+      <span className="flex items-center gap-1 truncate text-muted-foreground">
+        <span className="truncate">{label}</span>
+        {method && (
+          <span
+            className={`rounded px-1 py-[1px] text-[9px] font-semibold uppercase ${
+              method === "OI"
+                ? "bg-primary/15 text-primary"
+                : "bg-magnet/15 text-magnet"
+            }`}
+          >
+            {method}
+          </span>
+        )}
+      </span>
       <span className="flex items-center gap-2 whitespace-nowrap">
         <span className="font-semibold text-foreground">
           {value != null ? value.toFixed(2) : "—"}
@@ -684,6 +699,7 @@ function LevelRow({
     </div>
   );
 }
+
 
 function LevelList({
   title,
