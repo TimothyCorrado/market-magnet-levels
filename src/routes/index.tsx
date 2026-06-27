@@ -2254,7 +2254,10 @@ function Dashboard() {
       </main>
 
       <footer className="border-t border-border py-6 text-center text-xs text-muted-foreground">
-        Data: Yahoo Finance. Gamma is an estimate from implied volatility — not true dealer GEX.
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4">
+          <span>Data: Yahoo Finance. Gamma is an estimate from implied volatility — not true dealer GEX.</span>
+          <DeveloperMode />
+        </div>
       </footer>
 
       <Dialog open={!!detail} onOpenChange={(o) => !o && setDetail(null)}>
