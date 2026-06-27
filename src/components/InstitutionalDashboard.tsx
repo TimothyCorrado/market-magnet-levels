@@ -501,29 +501,67 @@ export function InstitutionalDashboard({
       </section>
 
 
-      {/* ============== FOOTER: Data Status (compact + debug toggle) ============== */}
-      <DataStatusFooter
-        spxSource={spxStatus?.source ?? (spxConfirm ? "CBOE" : "Unavailable")}
-        spySource={
-          data.oiSource === "yahoo"
-            ? "Yahoo Finance"
-            : data.oiSource === "cboe"
-              ? "CBOE Delayed"
-              : data.oiSource === "csv"
-                ? "CSV Upload"
-                : "Yahoo (proxy OI)"
-        }
+      {/* ============== FOOTER: Compact Data Verification Strip ============== */}
+      <VerificationStrip
+        marketOpen={marketOpen}
+        spx={{
+          source: spxStatus?.source ?? (spxConfirm ? "CBOE" : "Unavailable"),
+          timestamp: spxStatus?.timestamp ?? spxConfirm?.spxChain?.cachedAt ?? null,
+          strikes: spxConfirm?.spxChain?.strikes?.length ?? 0,
+          expirations: spxConfirm?.spxChain?.expirations?.length ?? 0,
+          totalOI:
+            (spxConfirm?.spxChain?.oiStats?.totalCallOI ?? 0) +
+            (spxConfirm?.spxChain?.oiStats?.totalPutOI ?? 0),
+          endpoint:
+            "https://cdn.cboe.com/api/global/delayed_quotes/options/_SPX.json",
+          error: spxStatus?.error ?? null,
+        }}
+        spy={{
+          source:
+            data.oiSource === "yahoo"
+              ? "Yahoo Finance"
+              : data.oiSource === "cboe"
+                ? "CBOE Delayed"
+                : data.oiSource === "csv"
+                  ? "CSV Upload"
+                  : "Yahoo (proxy OI)",
+          timestamp: data.cachedAt ?? null,
+          strikes: data.strikes?.length ?? 0,
+          expirations: data.expirations?.length ?? 0,
+          totalOI:
+            (data.oiStats?.totalCallOI ?? 0) + (data.oiStats?.totalPutOI ?? 0),
+          endpoint: `query1.finance.yahoo.com/v7/finance/options/${data.ticker}`,
+          error: null,
+        }}
         greeks={
           spyGex
             ? spyGex.quality.realPct > 0.8
-              ? "Real"
+              ? { kind: "Real", pct: spyGex.quality.realPct }
               : spyGex.quality.realPct + spyGex.quality.calculatedPct > 0.5
-                ? "Calculated"
-                : "Missing"
-            : "—"
+                ? {
+                    kind: "Calculated",
+                    pct: spyGex.quality.realPct + spyGex.quality.calculatedPct,
+                  }
+                : { kind: "Missing", pct: 0 }
+            : { kind: "Missing", pct: 0 }
         }
-        coverage={`${data.strikes?.length ?? 0} strikes · ${data.expiration}`}
-        lastUpdate={data.cachedAt ? relTime(data.cachedAt) : "fresh"}
+        snapshot={{
+          status: saveMut.isError
+            ? "Failed"
+            : saveMut.isSuccess
+              ? "Saved"
+              : saveMut.isPending
+                ? "Pending"
+                : hasPrior
+                  ? "Saved"
+                  : "Pending",
+          at: (saveMut.data as { snap_date?: string } | undefined)?.snap_date ?? null,
+          snapType,
+          latestDate,
+          priorDate,
+          priorIsDailyClose,
+          error: saveMut.error instanceof Error ? saveMut.error.message : null,
+        }}
         debug={{
           marketOpen,
           snapType,
