@@ -3,6 +3,16 @@
 
 import type { ChainSnapshotRow, SnapStrike } from "@/lib/positioning.functions";
 
+export type WallMigration = {
+  symbol: string;
+  callWallPrev: number | null;
+  callWallNow: number | null;
+  putWallPrev: number | null;
+  putWallNow: number | null;
+  gammaWallPrev: number | null;
+  gammaWallNow: number | null;
+};
+
 export type PositioningChange = {
   symbol: string;
   expiration: string;
