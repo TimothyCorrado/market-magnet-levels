@@ -259,8 +259,30 @@ export function InstitutionalDashboard({
           <div>
             <h3 className="text-sm font-semibold">Institutional Positioning Summary</h3>
             <p className="text-[10.5px] text-muted-foreground">
-              Today vs. most-recent prior trading day · SPY + SPX combined
+              Previous Daily Close → Latest Snapshot · SPY + SPX combined
             </p>
+            {hasPrior && (
+              <p className="text-[10px] text-muted-foreground/80">
+                <span className="font-mono">{priorDate ?? "—"}</span>
+                {" → "}
+                <span className="font-mono">{latestDate ?? "—"}</span>
+                {" · "}
+                {priorIsDailyClose ? (
+                  <span className="rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-1 py-px text-[9.5px] uppercase tracking-wide text-emerald-300">
+                    Official Daily Close
+                  </span>
+                ) : (
+                  <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-1 py-px text-[9.5px] uppercase tracking-wide text-amber-300">
+                    Using most recent completed trading day
+                  </span>
+                )}
+                {snapType === "daily_close" && (
+                  <span className="ml-1 rounded-sm border border-sky-500/40 bg-sky-500/10 px-1 py-px text-[9.5px] uppercase tracking-wide text-sky-300">
+                    Latest = Today's Official Daily Snapshot
+                  </span>
+                )}
+              </p>
+            )}
           </div>
           <div className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${biasTone}`}>
             Institutional Bias: {summary.bias}
@@ -268,8 +290,8 @@ export function InstitutionalDashboard({
         </div>
         {!hasPrior ? (
           <div className="rounded-md border border-dashed border-border bg-secondary/40 p-2 text-[11px] text-muted-foreground">
-            No previous snapshot available yet. Positioning changes will appear after the next
-            trading day.
+            No previous trading-day snapshot available yet. Positioning changes will appear once a
+            prior trading-day snapshot has been captured.
           </div>
         ) : summary.reasons.length === 0 ? (
           <div className="text-[11px] text-muted-foreground">
@@ -288,15 +310,24 @@ export function InstitutionalDashboard({
             ))}
           </ul>
         )}
+
+        {/* Wall Migration mini-grid */}
+        {hasPrior && wallMigrations.length > 0 && (
+          <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+            {wallMigrations.map((w) => (
+              <WallMigrationCard key={w.symbol} m={w} />
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* ============== SECTION 1: Positioning Changes ============== */}
+      {/* ============== SECTION 1: Positioning Delta ============== */}
       <section className="rounded-lg border border-border bg-card p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold">Institutional Positioning Changes</h3>
+            <h3 className="text-sm font-semibold">Institutional Positioning Delta</h3>
             <p className="text-[10.5px] text-muted-foreground">
-              Largest absolute OI changes since prior trading day
+              Previous Daily Close → Latest Snapshot · ranked by largest absolute OI change
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
