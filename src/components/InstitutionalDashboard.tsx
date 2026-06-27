@@ -517,11 +517,14 @@ export function InstitutionalDashboard({
                 : data.oiSource === "csv"
                   ? "CSV Upload"
                   : "Yahoo (proxy OI)",
-          timestamp: data.cachedAt ?? null,
+          providerTimestamp: data.providerTimestamp ?? null,
+          localFetchTimestamp: data.localFetchTimestamp ?? data.cachedAt ?? null,
           strikes: data.strikes?.length ?? 0,
           expirations: data.expirations?.length ?? 0,
           totalOI:
             (data.oiStats?.totalCallOI ?? 0) + (data.oiStats?.totalPutOI ?? 0),
+          totalVolume:
+            (data.oiStats?.totalCallVol ?? 0) + (data.oiStats?.totalPutVol ?? 0),
           endpoint: `query1.finance.yahoo.com/v7/finance/options/${data.ticker}`,
           error: null,
         }}
@@ -674,15 +677,31 @@ function LevelList({
 
 type SourceInfo = {
   source: string;
-  timestamp: string | null;
+  providerTimestamp?: string | null;
+  localFetchTimestamp?: string | null;
   strikes: number;
   expirations: number;
   totalOI: number;
+  totalVolume?: number;
   endpoint: string;
   error: string | null;
 };
 
 type VerifyState = "ok" | "warn" | "fail";
+
+function displayTimestamp(s: SourceInfo): string | null {
+  return s.providerTimestamp ?? s.localFetchTimestamp ?? null;
+}
+
+function timestampSource(s: SourceInfo): "providerTimestamp" | "localFetchTimestamp" | "missing" {
+  if (s.providerTimestamp) return "providerTimestamp";
+  if (s.localFetchTimestamp) return "localFetchTimestamp";
+  return "missing";
+}
+
+function isYahooFinanceSource(s: SourceInfo): boolean {
+  return s.source === "Yahoo Finance";
+}
 
 function verifySource(s: SourceInfo, marketOpen: boolean): { state: VerifyState; notes: string[] } {
   const notes: string[] = [];
@@ -698,15 +717,20 @@ function verifySource(s: SourceInfo, marketOpen: boolean): { state: VerifyState;
     notes.push("No open interest loaded");
     return { state: "fail", notes };
   }
+  if (isYahooFinanceSource(s) && !s.totalVolume) {
+    notes.push("No volume loaded");
+    return { state: "fail", notes };
+  }
   if (!s.expirations) {
     notes.push("No expirations loaded");
     return { state: "fail", notes };
   }
-  if (!s.timestamp) {
-    notes.push("Missing timestamp");
+  const ts = displayTimestamp(s);
+  if (!ts) {
+    notes.push("Missing local fetch timestamp");
     return { state: "warn", notes };
   }
-  const ageMs = Date.now() - new Date(s.timestamp).getTime();
+  const ageMs = Date.now() - new Date(ts).getTime();
   if (marketOpen && ageMs > 20 * 60_000) {
     notes.push(`Data ${Math.round(ageMs / 60_000)}m old during market hours`);
     return { state: "warn", notes };
@@ -803,6 +827,9 @@ function VerificationStrip({
   const [debugOpen, setDebugOpen] = useState(false);
   const spxV = verifySource(spx, marketOpen);
   const spyV = verifySource(spy, marketOpen);
+  const spyDisplayTimestamp = displayTimestamp(spy);
+  const spyTimestampSource = timestampSource(spy);
+  const spxDisplayTimestamp = displayTimestamp(spx);
   const greeksV: VerifyState =
     greeks.kind === "Real" ? "ok" : greeks.kind === "Calculated" ? (greeks.pct > 0.5 ? "ok" : "warn") : "fail";
   const snapV: VerifyState =
@@ -816,7 +843,7 @@ function VerificationStrip({
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
         <VerifyItem
           label="SPX"
-          value={`${spx.source} ${fmtCT(spx.timestamp)}`}
+          value={`${spx.source} ${fmtCT(spxDisplayTimestamp)}`}
           state={spxV.state}
           details={
             <div className="space-y-0.5 font-mono">
@@ -825,7 +852,7 @@ function VerificationStrip({
               <div>Strikes: <span className="text-foreground">{spx.strikes.toLocaleString()}</span></div>
               <div>Expirations: <span className="text-foreground">{spx.expirations}</span></div>
               <div>Total OI: <span className="text-foreground">{spx.totalOI.toLocaleString()}</span></div>
-              <div>Last fetch: <span className="text-foreground">{fmtCT(spx.timestamp)}</span></div>
+              <div>Last fetch: <span className="text-foreground">{fmtCT(spxDisplayTimestamp)}</span></div>
               {spxV.notes.map((n, i) => (
                 <div key={i} className="text-amber-300">⚠ {n}</div>
               ))}
@@ -835,7 +862,7 @@ function VerificationStrip({
         <Sep />
         <VerifyItem
           label="SPY"
-          value={`${spy.source} ${fmtCT(spy.timestamp)}`}
+          value={`${spy.source} ${fmtCT(spyDisplayTimestamp)}`}
           state={spyV.state}
           details={
             <div className="space-y-0.5 font-mono">
@@ -844,7 +871,15 @@ function VerificationStrip({
               <div>Strikes: <span className="text-foreground">{spy.strikes.toLocaleString()}</span></div>
               <div>Expirations: <span className="text-foreground">{spy.expirations}</span></div>
               <div>Total OI: <span className="text-foreground">{spy.totalOI.toLocaleString()}</span></div>
-              <div>Last fetch: <span className="text-foreground">{fmtCT(spy.timestamp)}</span></div>
+              <div>Total Volume: <span className="text-foreground">{(spy.totalVolume ?? 0).toLocaleString()}</span></div>
+              <div>providerTimestamp: <span className="text-foreground">{spy.providerTimestamp ? fmtCT(spy.providerTimestamp) : "missing"}</span></div>
+              <div>localFetchTimestamp: <span className="text-foreground">{fmtCT(spy.localFetchTimestamp ?? null)}</span></div>
+              <div>timestampSource: <span className="text-foreground">{spyTimestampSource}</span></div>
+              {spyTimestampSource === "localFetchTimestamp" && spyV.state === "ok" && (
+                <div className="text-muted-foreground">
+                  Yahoo Finance does not expose a native options-chain timestamp. Local successful fetch time is used.
+                </div>
+              )}
               {spyV.notes.map((n, i) => (
                 <div key={i} className="text-amber-300">⚠ {n}</div>
               ))}
@@ -904,7 +939,20 @@ function VerificationStrip({
       </div>
       {debugOpen && (
         <pre className="mt-2 max-h-80 overflow-auto rounded border border-border bg-background/70 p-2 text-[10px] leading-tight text-muted-foreground">
-{JSON.stringify(debug, null, 2)}
+{JSON.stringify(
+  {
+    ...debug,
+    spyVerification: {
+      providerTimestamp: spy.providerTimestamp ?? "missing",
+      localFetchTimestamp: spy.localFetchTimestamp ?? null,
+      timestampSource: spyTimestampSource,
+      status: spyV.state === "ok" ? "verified" : spyV.state,
+      notes: spyV.notes,
+    },
+  },
+  null,
+  2,
+)}
         </pre>
       )}
     </footer>
