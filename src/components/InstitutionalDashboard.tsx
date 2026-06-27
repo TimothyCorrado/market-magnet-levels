@@ -933,25 +933,27 @@ function GammaFlipDrillDown({
   const toSpyEq = (s: number) => (ratio ? +(s / ratio).toFixed(2) : null);
 
   return (
-    <div className="rounded-md border border-border bg-secondary/30">
+    <div className={open ? "w-full rounded-md border border-border bg-secondary/30" : "inline-block"}>
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between px-2 py-1.5 text-[11px] font-semibold hover:bg-secondary/50"
+        className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground"
       >
-        <span>
-          {symbol} Gamma Flip · Calculation Drill-Down
-          <span className="ml-2 font-normal text-muted-foreground">
-            {debug.chosen
-              ? `chosen ${debug.chosen.strike}${
-                  ratio && debug.chosen ? ` (SPY-eq ${toSpyEq(debug.chosen.strike)})` : ""
-                }`
-              : "No Gamma Flip Found"}
-          </span>
-        </span>
-        <span className="text-muted-foreground">{open ? "−" : "+"}</span>
+        Audit · {symbol} Gamma Flip {open ? "−" : "+"}
       </button>
       {open && (
         <div className="space-y-2 border-t border-border px-2 py-2 text-[11px]">
+          <div className="text-[11px] font-semibold">
+            {symbol} Gamma Flip · Calculation Drill-Down{" "}
+            <span className="ml-1 font-normal text-muted-foreground">
+              {debug.chosen
+                ? `chosen ${debug.chosen.strike}${
+                    ratio && debug.chosen ? ` (SPY-eq ${toSpyEq(debug.chosen.strike)})` : ""
+                  }`
+                : "No Gamma Flip Found"}
+            </span>
+          </div>
+          <div className="text-muted-foreground">{debug.reason}</div>
+
           <div className="text-muted-foreground">{debug.reason}</div>
 
           <div className="font-mono text-[10.5px]">
