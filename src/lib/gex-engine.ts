@@ -22,6 +22,21 @@ export type GexRow = {
   source: GexSource;
 };
 
+export type GammaFlipCrossing = {
+  strike: number;       // strike at which cumulative crossed zero (interpolated)
+  prevStrike: number;   // strike just before the crossing
+  prevCum: number;      // cumulative netGEX at prevStrike
+  cum: number;          // cumulative netGEX at strike
+  direction: "neg→pos" | "pos→neg";
+};
+
+export type GammaFlipDebug = {
+  cumulative: { strike: number; netGEX: number; cum: number }[];
+  crossings: GammaFlipCrossing[];
+  chosen: GammaFlipCrossing | null;
+  reason: string;
+};
+
 export type GexStructure = {
   spot: number;
   rows: GexRow[];
@@ -29,7 +44,8 @@ export type GexStructure = {
   gammaWall: number | null;       // strike with strongest |callGEX| above spot (call resistance)
   callWall: number | null;        // strongest +netGEX above spot
   putWall: number | null;         // strongest −netGEX below spot (largest negative)
-  gammaFlip: number | null;       // strike where cumulative netGEX crosses zero
+  gammaFlip: number | null;       // crossing closest to spot, or null
+  gammaFlipDebug: GammaFlipDebug; // full audit trail
   topPosStrike: number | null;    // largest +netGEX overall
   topNegStrike: number | null;    // largest −netGEX overall
   largestPositive: number;        // value at topPosStrike
@@ -135,20 +151,53 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
   const topPosRow = argMax(rows, (r) => r.netGEX);
   const topNegRow = argMax(rows, (r) => -r.netGEX);
 
-  // Gamma Flip: cumulative netGEX (low to high strike) sign change
-  let flip: number | null = null;
-  let cum = 0;
-  let prevCum = 0;
-  let prevStrike = rows[0]?.strike ?? null;
-  for (const r of rows) {
-    prevCum = cum;
-    cum += r.netGEX;
-    if (prevStrike != null && Math.sign(prevCum) !== Math.sign(cum) && cum !== 0 && prevCum !== 0) {
-      flip = r.strike;
-      break;
+  // Gamma Flip: walk cumulative netGEX low→high, collect every sign change,
+  // then pick the crossing whose interpolated strike is closest to spot.
+  // Returns null when cumulative never changes sign on the loaded chain.
+  const cumulative: { strike: number; netGEX: number; cum: number }[] = [];
+  const crossings: GammaFlipCrossing[] = [];
+  {
+    let cum = 0;
+    let prevCum = 0;
+    let prevStrike: number | null = null;
+    for (const r of rows) {
+      prevCum = cum;
+      cum += r.netGEX;
+      cumulative.push({ strike: r.strike, netGEX: r.netGEX, cum });
+      if (
+        prevStrike != null &&
+        ((prevCum < 0 && cum > 0) || (prevCum > 0 && cum < 0))
+      ) {
+        // Linear interpolation: strike where cum would equal zero
+        const t = -prevCum / (cum - prevCum); // 0..1 between prevStrike and r.strike
+        const xstrike = prevStrike + t * (r.strike - prevStrike);
+        crossings.push({
+          strike: +xstrike.toFixed(2),
+          prevStrike,
+          prevCum,
+          cum,
+          direction: prevCum < 0 ? "neg→pos" : "pos→neg",
+        });
+      }
+      prevStrike = r.strike;
     }
-    prevStrike = r.strike;
   }
+
+  let chosenCrossing: GammaFlipCrossing | null = null;
+  let flipReason = "";
+  if (crossings.length === 0) {
+    flipReason = "No Gamma Flip Found — cumulative net GEX never changes sign on the loaded chain.";
+  } else {
+    chosenCrossing = crossings.reduce((best, c) =>
+      Math.abs(c.strike - spot) < Math.abs(best.strike - spot) ? c : best,
+    );
+    flipReason =
+      crossings.length === 1
+        ? `Single sign change at ${chosenCrossing.strike} (${chosenCrossing.direction}).`
+        : `${crossings.length} sign changes detected; chose ${chosenCrossing.strike} as closest to spot ${spot.toFixed(2)}.`;
+  }
+
+  const flip: number | null = chosenCrossing?.strike ?? null;
 
   return {
     spot,
@@ -158,6 +207,7 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
     callWall: callWallRow?.strike ?? null,
     putWall: putWallRow?.strike ?? null,
     gammaFlip: flip,
+    gammaFlipDebug: { cumulative, crossings, chosen: chosenCrossing, reason: flipReason },
     topPosStrike: topPosRow?.strike ?? null,
     topNegStrike: topNegRow?.strike ?? null,
     largestPositive: topPosRow?.netGEX ?? 0,
