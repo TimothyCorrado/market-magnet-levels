@@ -622,57 +622,37 @@ function FilterGroup<T extends string>({
   );
 }
 
-function LevelCard({
+function LevelRow({
   label,
   value,
   spot,
-  sub,
-  highlight,
-  unit,
 }: {
   label: string;
   value: number | null;
   spot: number | null;
-  sub?: string | null;
-  highlight?: boolean;
-  unit?: string;
 }) {
   const dist = value != null && spot != null ? value - spot : null;
   return (
-    <div
-      className={`rounded-md border p-2 ${
-        highlight ? "border-primary/40 bg-primary/5" : "border-border bg-secondary/40"
-      }`}
-    >
-      <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className="mt-0.5 font-mono text-sm font-semibold">
-        {value != null ? value.toFixed(2) : "—"}
-      </div>
-      {dist != null && (
-        <div className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-          Distance:{" "}
-          <span className={dist >= 0 ? "text-emerald-300" : "text-rose-300"}>
+    <div className="flex items-center justify-between gap-2 border-b border-border/30 px-1 py-0.5 font-mono text-[11px] last:border-b-0">
+      <span className="truncate text-muted-foreground">{label}</span>
+      <span className="flex items-center gap-2 whitespace-nowrap">
+        <span className="font-semibold text-foreground">
+          {value != null ? value.toFixed(2) : "—"}
+        </span>
+        {dist != null ? (
+          <span className={`text-[10px] ${dist >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
             {dist >= 0 ? "+" : ""}
             {dist.toFixed(2)}
           </span>
-          {unit && <span className="ml-1 text-muted-foreground">{unit} pts</span>}
-        </div>
-      )}
-      {sub && <div className="mt-0.5 text-[10px] text-muted-foreground">{sub}</div>}
+        ) : (
+          <span className="text-[10px] text-muted-foreground">—</span>
+        )}
+      </span>
     </div>
   );
 }
 
-function KV({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-md border border-border bg-secondary/40 p-2">
-      <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</div>
-      <div className="mt-0.5 truncate font-mono text-[11px] font-semibold">{value}</div>
-    </div>
-  );
-}
-
-function LevelGroup({
+function LevelList({
   title,
   tone,
   children,
@@ -683,13 +663,11 @@ function LevelGroup({
 }) {
   const border = tone === "primary" ? "border-primary/40" : "border-border";
   return (
-    <div className={`rounded-md border ${border} bg-secondary/20 p-2`}>
-      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+    <div className={`rounded-md border ${border} bg-secondary/20 px-2 py-1.5`}>
+      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         {title}
       </div>
-      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-        {children}
-      </div>
+      <div>{children}</div>
     </div>
   );
 }
