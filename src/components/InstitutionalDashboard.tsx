@@ -215,14 +215,14 @@ export function InstitutionalDashboard({
     return [...a, ...b].sort((x, y) => y.absChange - x.absChange);
   }, [spyDiff.data, spxDiff.data]);
 
-  const summary = useMemo(() => summarisePositioning(allChanges, wallMigrations), [allChanges, wallMigrations]);
-
   const wallMigrations = useMemo<WallMigration[]>(() => {
     const out: WallMigration[] = [];
     if (spyDiff.data) out.push(buildWallMigration("SPY", spyDiff.data.today, spyDiff.data.prior));
     if (spxDiff.data) out.push(buildWallMigration("SPX", spxDiff.data.today, spxDiff.data.prior));
     return out;
   }, [spyDiff.data, spxDiff.data]);
+
+  const summary = useMemo(() => summarisePositioning(allChanges, wallMigrations), [allChanges, wallMigrations]);
 
   const hasPrior =
     (spyDiff.data?.hasPrior ?? false) || (spxDiff.data?.hasPrior ?? false);
