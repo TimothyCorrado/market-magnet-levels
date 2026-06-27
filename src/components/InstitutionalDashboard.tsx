@@ -396,6 +396,20 @@ export function InstitutionalDashboard({
             highlight
           />
         </div>
+
+        <GammaFlipDrillDown
+          symbol="SPY"
+          debug={spyGex?.gammaFlipDebug ?? null}
+          spot={spot}
+        />
+        {spxGex && (
+          <GammaFlipDrillDown
+            symbol="SPX"
+            debug={spxGex.gammaFlipDebug ?? null}
+            spot={spxGex.spot}
+            ratio={ratio}
+          />
+        )}
       </section>
 
       {/* ============== SECTION 3: Trade Validation ============== */}
