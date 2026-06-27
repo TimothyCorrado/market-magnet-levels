@@ -459,29 +459,48 @@ export function InstitutionalDashboard({
       <section className="rounded-lg border border-border bg-card p-3 space-y-2">
         <h3 className="text-sm font-semibold">Key Institutional Levels</h3>
         <p className="text-[10.5px] text-muted-foreground">
-          Distances measured from current SPY spot ({spot != null ? spot.toFixed(2) : "—"})
+          SPX levels in raw SPX points (spot {spxGex?.spot != null ? spxGex.spot.toFixed(2) : "—"})
+          {" · "}SPY levels in raw SPY points (spot {spot != null ? spot.toFixed(2) : "—"})
         </p>
         <div className="grid gap-3 lg:grid-cols-3">
           <LevelGroup title="Institutional (SPX)" tone="primary">
-            <LevelCard label="Gamma Wall" value={spxOnSpy?.gammaWall ?? null} spot={spot} />
-            <LevelCard label="Call Wall" value={spxOnSpy?.callWall ?? null} spot={spot} />
-            <LevelCard label="Put Wall" value={spxOnSpy?.putWall ?? null} spot={spot} />
-            <LevelCard label="Gamma Flip" value={spxOnSpy?.gammaFlip ?? null} spot={spot} />
+            <LevelCard label="SPX Gamma Wall" value={spxGex?.gammaWall ?? null} spot={spxGex?.spot ?? null} unit="SPX" />
+            <LevelCard label="SPX Call Wall" value={spxGex?.callWall ?? null} spot={spxGex?.spot ?? null} unit="SPX" />
+            <LevelCard label="SPX Put Wall" value={spxGex?.putWall ?? null} spot={spxGex?.spot ?? null} unit="SPX" />
+            <LevelCard label="SPX Gamma Flip" value={spxGex?.gammaFlip ?? null} spot={spxGex?.spot ?? null} unit="SPX" />
           </LevelGroup>
           <LevelGroup title="Retail Confirmation (SPY)">
-            <LevelCard label="Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} />
-            <LevelCard label="Call Wall" value={spyGex?.callWall ?? null} spot={spot} />
-            <LevelCard label="Put Wall" value={spyGex?.putWall ?? null} spot={spot} />
-            <LevelCard label="Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} />
+            <LevelCard label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} unit="SPY" />
+            <LevelCard label="SPY Call Wall" value={spyGex?.callWall ?? null} spot={spot} unit="SPY" />
+            <LevelCard label="SPY Put Wall" value={spyGex?.putWall ?? null} spot={spot} unit="SPY" />
+            <LevelCard label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} unit="SPY" />
           </LevelGroup>
           <LevelGroup title="Confluence">
-            <LevelCard
-              label="Top Confluence Level"
-              value={confluence ? (confluence.spy + confluence.spx) / 2 : null}
-              spot={spot}
-              sub={confluence ? `${confluence.label} · Δ ${confluence.dist.toFixed(2)}` : null}
-              highlight
-            />
+            {confluence && ratio ? (
+              <div className="rounded-md border border-primary/40 bg-primary/5 p-2 space-y-1">
+                <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
+                  Top Confluence · {confluence.label}
+                </div>
+                <div className="font-mono text-[11px]">
+                  <div>
+                    SPX {confluence.label}:{" "}
+                    <span className="font-semibold">{(confluence.spx * ratio).toFixed(2)}</span>
+                    <span className="text-muted-foreground"> ≈ SPY {confluence.spx.toFixed(2)}</span>
+                  </div>
+                  <div>
+                    SPY {confluence.label}:{" "}
+                    <span className="font-semibold">{confluence.spy.toFixed(2)}</span>
+                  </div>
+                  <div className="mt-1 text-muted-foreground">
+                    Distance: <span className="text-foreground">{confluence.dist.toFixed(2)} SPY pts</span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-md border border-border bg-secondary/40 p-2 text-[11px] text-muted-foreground">
+                No SPX/SPY level confluence within 0.75 SPY points.
+              </div>
+            )}
           </LevelGroup>
         </div>
 
