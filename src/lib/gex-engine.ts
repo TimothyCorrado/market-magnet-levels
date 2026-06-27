@@ -22,6 +22,21 @@ export type GexRow = {
   source: GexSource;
 };
 
+export type GammaFlipCrossing = {
+  strike: number;       // strike at which cumulative crossed zero (interpolated)
+  prevStrike: number;   // strike just before the crossing
+  prevCum: number;      // cumulative netGEX at prevStrike
+  cum: number;          // cumulative netGEX at strike
+  direction: "neg→pos" | "pos→neg";
+};
+
+export type GammaFlipDebug = {
+  cumulative: { strike: number; netGEX: number; cum: number }[];
+  crossings: GammaFlipCrossing[];
+  chosen: GammaFlipCrossing | null;
+  reason: string;
+};
+
 export type GexStructure = {
   spot: number;
   rows: GexRow[];
@@ -29,7 +44,8 @@ export type GexStructure = {
   gammaWall: number | null;       // strike with strongest |callGEX| above spot (call resistance)
   callWall: number | null;        // strongest +netGEX above spot
   putWall: number | null;         // strongest −netGEX below spot (largest negative)
-  gammaFlip: number | null;       // strike where cumulative netGEX crosses zero
+  gammaFlip: number | null;       // crossing closest to spot, or null
+  gammaFlipDebug: GammaFlipDebug; // full audit trail
   topPosStrike: number | null;    // largest +netGEX overall
   topNegStrike: number | null;    // largest −netGEX overall
   largestPositive: number;        // value at topPosStrike
