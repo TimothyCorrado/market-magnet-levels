@@ -2325,7 +2325,7 @@ function Dashboard() {
             {viewMode === "simple" && (
               <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border bg-card/40 p-4 text-center">
                 <p className="text-xs text-muted-foreground">
-                  Detailed sections (SPX Confirmation, Historical Setup Analytics, Setup Outcome Tracker, Probability Engine, Raw Tables, Diagnostics) are hidden in Simple Mode.
+                  Detailed sections (SPX Confirmation, Historical Setup Analytics, Probability Engine, Raw Tables, Diagnostics) are hidden in Simple Mode.
                 </p>
                 <p className="text-[11px] text-muted-foreground">
                   All backend calculations are still included in the{" "}
@@ -2405,17 +2405,8 @@ function Dashboard() {
                   regime={liveRegime!}
                 />
                 <SPXConfirmationCard spyData={data} spyLevels={levels} spxConfirm={spxConfirm} />
-                <SetupOutcomeTracker
-                  data={data}
-                  levels={levels}
-                  snapshots={(snapshots.data ?? []) as SnapRow[]}
-                  live={live}
-                  migration={computeMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  gammaMigration={computeGammaMigration(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  regime={liveRegime!}
-                  confluence={computeConfluence(data, levels, (snapshots.data ?? []) as SnapRow[])}
-                  liveGrades={liveGrades}
-                />
+                {/* Setup Outcome Tracker removed — feature was not reliable enough and
+                    distracted from the institutional positioning workflow. */}
                 <Snapshots rows={snapshots.data ?? []} />
                 {debug && <RawDataTable rows={levels.pool} price={data.price} />}
                 <button

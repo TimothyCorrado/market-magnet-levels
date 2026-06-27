@@ -21,6 +21,7 @@ export type Database = {
           expiration: string
           id: string
           snap_date: string
+          snap_type: string
           spot: number | null
           strikes: Json
           symbol: string
@@ -31,6 +32,7 @@ export type Database = {
           expiration: string
           id?: string
           snap_date: string
+          snap_type?: string
           spot?: number | null
           strikes: Json
           symbol: string
@@ -41,6 +43,7 @@ export type Database = {
           expiration?: string
           id?: string
           snap_date?: string
+          snap_type?: string
           spot?: number | null
           strikes?: Json
           symbol?: string

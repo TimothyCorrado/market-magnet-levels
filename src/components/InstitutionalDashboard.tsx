@@ -21,7 +21,9 @@ import {
 import {
   buildPositioningChanges,
   summarisePositioning,
+  buildWallMigration,
   type PositioningChange,
+  type WallMigration,
 } from "@/lib/positioning-diff";
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
@@ -141,6 +143,20 @@ export function InstitutionalDashboard({
   }, [spyGex, spxOnSpy]);
 
   // ------- Auto-snapshot today's chains -------
+  // 'daily_close' is written when the regular session is finished (POST or
+  // CLOSED) on a US weekday. Otherwise we save as 'intraday'.
+  const sessionState = data.session?.state;
+  const snapType: "intraday" | "daily_close" = (() => {
+    if (sessionState !== "POST" && sessionState !== "CLOSED") return "intraday";
+    // Avoid stamping a "daily close" on a weekend in US/Eastern.
+    const et = new Date(
+      new Date().toLocaleString("en-US", { timeZone: "America/New_York" }),
+    );
+    const dow = et.getDay(); // 0=Sun, 6=Sat
+    if (dow === 0 || dow === 6) return "intraday";
+    return "daily_close";
+  })();
+
   const saveFn = useServerFn(saveChainSnapshot);
   const saveMut = useMutation({
     mutationFn: (input: {
@@ -148,6 +164,7 @@ export function InstitutionalDashboard({
       expiration: string;
       spot: number | null;
       strikes: SnapStrike[];
+      snap_type: "intraday" | "daily_close";
     }) => saveFn({ data: input }),
   });
 
@@ -158,9 +175,10 @@ export function InstitutionalDashboard({
       expiration: data.expiration,
       spot,
       strikes: snapStrikesFromGex(spyGex, data),
+      snap_type: snapType,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data.ticker, data.expiration, data.cachedAt]);
+  }, [data.ticker, data.expiration, data.cachedAt, snapType]);
 
   useEffect(() => {
     if (!spxGex || !spxConfirm?.spxChain?.strikes?.length) return;
@@ -169,9 +187,10 @@ export function InstitutionalDashboard({
       expiration: spxConfirm.spxChain.expiration,
       spot: spxConfirm.spxPrice,
       strikes: snapStrikesFromGex(spxGex, spxConfirm.spxChain),
+      snap_type: snapType,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spxConfirm?.spxChain?.expiration, spxConfirm?.spxChain?.cachedAt]);
+  }, [spxConfirm?.spxChain?.expiration, spxConfirm?.spxChain?.cachedAt, snapType]);
 
   // ------- Diff query -------
   const diffFn = useServerFn(getPositioningDiff);
@@ -198,8 +217,20 @@ export function InstitutionalDashboard({
 
   const summary = useMemo(() => summarisePositioning(allChanges), [allChanges]);
 
+  const wallMigrations = useMemo<WallMigration[]>(() => {
+    const out: WallMigration[] = [];
+    if (spyDiff.data) out.push(buildWallMigration("SPY", spyDiff.data.today, spyDiff.data.prior));
+    if (spxDiff.data) out.push(buildWallMigration("SPX", spxDiff.data.today, spxDiff.data.prior));
+    return out;
+  }, [spyDiff.data, spxDiff.data]);
+
   const hasPrior =
     (spyDiff.data?.hasPrior ?? false) || (spxDiff.data?.hasPrior ?? false);
+  const priorIsDailyClose =
+    (spyDiff.data?.priorIsDailyClose ?? false) ||
+    (spxDiff.data?.priorIsDailyClose ?? false);
+  const latestDate = spyDiff.data?.latestDate ?? spxDiff.data?.latestDate ?? null;
+  const priorDate = spyDiff.data?.priorDate ?? spxDiff.data?.priorDate ?? null;
 
   // Filters
   const [expFilter, setExpFilter] = useState<ExpFilter>("all");
@@ -228,8 +259,30 @@ export function InstitutionalDashboard({
           <div>
             <h3 className="text-sm font-semibold">Institutional Positioning Summary</h3>
             <p className="text-[10.5px] text-muted-foreground">
-              Today vs. most-recent prior trading day · SPY + SPX combined
+              Previous Daily Close → Latest Snapshot · SPY + SPX combined
             </p>
+            {hasPrior && (
+              <p className="text-[10px] text-muted-foreground/80">
+                <span className="font-mono">{priorDate ?? "—"}</span>
+                {" → "}
+                <span className="font-mono">{latestDate ?? "—"}</span>
+                {" · "}
+                {priorIsDailyClose ? (
+                  <span className="rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-1 py-px text-[9.5px] uppercase tracking-wide text-emerald-300">
+                    Official Daily Close
+                  </span>
+                ) : (
+                  <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-1 py-px text-[9.5px] uppercase tracking-wide text-amber-300">
+                    Using most recent completed trading day
+                  </span>
+                )}
+                {snapType === "daily_close" && (
+                  <span className="ml-1 rounded-sm border border-sky-500/40 bg-sky-500/10 px-1 py-px text-[9.5px] uppercase tracking-wide text-sky-300">
+                    Latest = Today's Official Daily Snapshot
+                  </span>
+                )}
+              </p>
+            )}
           </div>
           <div className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${biasTone}`}>
             Institutional Bias: {summary.bias}
@@ -237,8 +290,8 @@ export function InstitutionalDashboard({
         </div>
         {!hasPrior ? (
           <div className="rounded-md border border-dashed border-border bg-secondary/40 p-2 text-[11px] text-muted-foreground">
-            No previous snapshot available yet. Positioning changes will appear after the next
-            trading day.
+            No previous trading-day snapshot available yet. Positioning changes will appear once a
+            prior trading-day snapshot has been captured.
           </div>
         ) : summary.reasons.length === 0 ? (
           <div className="text-[11px] text-muted-foreground">
@@ -257,15 +310,24 @@ export function InstitutionalDashboard({
             ))}
           </ul>
         )}
+
+        {/* Wall Migration mini-grid */}
+        {hasPrior && wallMigrations.length > 0 && (
+          <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+            {wallMigrations.map((w) => (
+              <WallMigrationCard key={w.symbol} m={w} />
+            ))}
+          </div>
+        )}
       </section>
 
-      {/* ============== SECTION 1: Positioning Changes ============== */}
+      {/* ============== SECTION 1: Positioning Delta ============== */}
       <section className="rounded-lg border border-border bg-card p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold">Institutional Positioning Changes</h3>
+            <h3 className="text-sm font-semibold">Institutional Positioning Delta</h3>
             <p className="text-[10.5px] text-muted-foreground">
-              Largest absolute OI changes since prior trading day
+              Previous Daily Close → Latest Snapshot · ranked by largest absolute OI change
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
@@ -295,8 +357,8 @@ export function InstitutionalDashboard({
 
         {!hasPrior ? (
           <div className="rounded-md border border-dashed border-border bg-secondary/40 p-3 text-[11px] text-muted-foreground">
-            No previous snapshot available yet. Positioning changes will appear after the next
-            trading day.
+            No previous trading-day snapshot available yet. The delta will appear once a prior
+            trading-day snapshot has been captured.
           </div>
         ) : filtered.length === 0 ? (
           <div className="text-[11px] text-muted-foreground">No changes match the current filters.</div>
@@ -308,13 +370,15 @@ export function InstitutionalDashboard({
                   <th className="px-1.5 py-1">Sym</th>
                   <th className="px-1.5 py-1">Strike</th>
                   <th className="px-1.5 py-1">Exp</th>
-                  <th className="px-1.5 py-1 text-right">Call OI Y</th>
-                  <th className="px-1.5 py-1 text-right">Call OI T</th>
-                  <th className="px-1.5 py-1 text-right">Δ Call</th>
-                  <th className="px-1.5 py-1 text-right">Put OI Y</th>
-                  <th className="px-1.5 py-1 text-right">Put OI T</th>
-                  <th className="px-1.5 py-1 text-right">Δ Put</th>
-                  <th className="px-1.5 py-1 text-right">Net GEX</th>
+                  <th className="px-1.5 py-1 text-right">Call OI Prev</th>
+                  <th className="px-1.5 py-1 text-right">Call OI Curr</th>
+                  <th className="px-1.5 py-1 text-right">Δ Call OI</th>
+                  <th className="px-1.5 py-1 text-right">Put OI Prev</th>
+                  <th className="px-1.5 py-1 text-right">Put OI Curr</th>
+                  <th className="px-1.5 py-1 text-right">Δ Put OI</th>
+                  <th className="px-1.5 py-1 text-right">Prev Net GEX</th>
+                  <th className="px-1.5 py-1 text-right">Curr Net GEX</th>
+                  <th className="px-1.5 py-1 text-right">Δ Net GEX</th>
                   <th className="px-1.5 py-1">Interpretation</th>
                 </tr>
               </thead>
@@ -361,7 +425,16 @@ export function InstitutionalDashboard({
                         {fmtSigned(c.deltaPutOI)}
                       </td>
                       <td className="px-1.5 py-1 text-right text-muted-foreground">
+                        {c.netGEXYesterday.toExponential(1)}
+                      </td>
+                      <td className="px-1.5 py-1 text-right">
                         {c.netGEXToday.toExponential(1)}
+                      </td>
+                      <td
+                        className={`px-1.5 py-1 text-right ${c.deltaNetGEX > 0 ? "text-emerald-300" : c.deltaNetGEX < 0 ? "text-rose-300" : ""}`}
+                      >
+                        {c.deltaNetGEX >= 0 ? "+" : ""}
+                        {c.deltaNetGEX.toExponential(1)}
                       </td>
                       <td className={`px-1.5 py-1 ${tone}`}>{c.interpretation}</td>
                     </tr>
@@ -696,6 +769,43 @@ function GammaFlipDrillDown({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function WallMigrationCard({ m }: { m: WallMigration }) {
+  const row = (label: string, prev: number | null, curr: number | null) => {
+    const delta = prev != null && curr != null ? curr - prev : null;
+    const tone =
+      delta == null || delta === 0
+        ? "text-muted-foreground"
+        : delta > 0
+          ? "text-emerald-300"
+          : "text-rose-300";
+    return (
+      <div className="flex items-center justify-between gap-2 py-0.5 font-mono text-[10.5px]">
+        <span className="text-muted-foreground">{label}</span>
+        <span>
+          {prev != null ? prev.toFixed(2) : "—"}{" → "}
+          <span className="font-semibold">{curr != null ? curr.toFixed(2) : "—"}</span>
+          {delta != null && (
+            <span className={`ml-1 ${tone}`}>
+              ({delta > 0 ? "+" : ""}
+              {delta.toFixed(2)})
+            </span>
+          )}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <div className="rounded-md border border-border bg-secondary/40 p-2">
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {m.symbol} Wall Migration
+      </div>
+      {row("Call Wall", m.callWallPrev, m.callWallNow)}
+      {row("Put Wall", m.putWallPrev, m.putWallNow)}
+      {row("Gamma Wall", m.gammaWallPrev, m.gammaWallNow)}
     </div>
   );
 }
