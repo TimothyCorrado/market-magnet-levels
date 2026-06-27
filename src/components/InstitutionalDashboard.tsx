@@ -21,7 +21,9 @@ import {
 import {
   buildPositioningChanges,
   summarisePositioning,
+  buildWallMigration,
   type PositioningChange,
+  type WallMigration,
 } from "@/lib/positioning-diff";
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
