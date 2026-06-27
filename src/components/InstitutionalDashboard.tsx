@@ -772,3 +772,40 @@ function GammaFlipDrillDown({
     </div>
   );
 }
+
+function WallMigrationCard({ m }: { m: WallMigration }) {
+  const row = (label: string, prev: number | null, curr: number | null) => {
+    const delta = prev != null && curr != null ? curr - prev : null;
+    const tone =
+      delta == null || delta === 0
+        ? "text-muted-foreground"
+        : delta > 0
+          ? "text-emerald-300"
+          : "text-rose-300";
+    return (
+      <div className="flex items-center justify-between gap-2 py-0.5 font-mono text-[10.5px]">
+        <span className="text-muted-foreground">{label}</span>
+        <span>
+          {prev != null ? prev.toFixed(2) : "—"}{" → "}
+          <span className="font-semibold">{curr != null ? curr.toFixed(2) : "—"}</span>
+          {delta != null && (
+            <span className={`ml-1 ${tone}`}>
+              ({delta > 0 ? "+" : ""}
+              {delta.toFixed(2)})
+            </span>
+          )}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <div className="rounded-md border border-border bg-secondary/40 p-2">
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {m.symbol} Wall Migration
+      </div>
+      {row("Call Wall", m.callWallPrev, m.callWallNow)}
+      {row("Put Wall", m.putWallPrev, m.putWallNow)}
+      {row("Gamma Wall", m.gammaWallPrev, m.gammaWallNow)}
+    </div>
+  );
+}
