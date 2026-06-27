@@ -24,7 +24,7 @@ import {
   DataQualityWarning,
   ViewModeToggle,
 } from "@/components/SimpleExtras";
-import { SystemHealthCard } from "@/components/SystemHealthCard";
+import { DeveloperMode } from "@/components/DeveloperMode";
 import { ProfitMaximizerPanel } from "@/components/ProfitMaximizerPanel";
 import { StrikeMap } from "@/components/StrikeMap";
 import { GammaPressureMap } from "@/components/GammaPressureMap";
