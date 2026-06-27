@@ -381,6 +381,7 @@ export function InstitutionalDashboard({
                   <th className="px-1.5 py-1 text-right">Prev Net GEX</th>
                   <th className="px-1.5 py-1 text-right">Curr Net GEX</th>
                   <th className="px-1.5 py-1 text-right">Δ Net GEX</th>
+                  <th className="px-1.5 py-1 text-right">Dist From Spot</th>
                   <th className="px-1.5 py-1">Interpretation</th>
                 </tr>
               </thead>
@@ -440,6 +441,11 @@ export function InstitutionalDashboard({
                       >
                         {c.deltaNetGEX >= 0 ? "+" : ""}
                         {c.deltaNetGEX.toExponential(1)}
+                      </td>
+                      <td className="px-1.5 py-1 text-right text-muted-foreground">
+                        {c.distanceFromSpot != null
+                          ? `${c.distanceFromSpot >= 0 ? "+" : ""}${c.distanceFromSpot.toFixed(2)}`
+                          : "—"}
                       </td>
                       <td className={`px-1.5 py-1 ${tone}`}>{c.interpretation}</td>
                     </tr>
