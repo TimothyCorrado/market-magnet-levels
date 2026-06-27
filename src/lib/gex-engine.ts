@@ -37,25 +37,42 @@ export type GammaFlipDebug = {
   reason: string;
 };
 
+export type OIStrikeRow = {
+  strike: number;
+  callOI: number;
+  putOI: number;
+  totalOI: number;
+};
+
+export type OILevels = {
+  callWall: number | null;     // strike with highest Call OI
+  putWall: number | null;      // strike with highest Put OI
+  magnet: number | null;       // strike with highest Call+Put OI
+  topCallOI: OIStrikeRow[];    // top 5
+  topPutOI: OIStrikeRow[];     // top 5
+  topTotalOI: OIStrikeRow[];   // top 5
+};
+
 export type GexStructure = {
   spot: number;
   rows: GexRow[];
   totalGEX: number;
-  gammaWall: number | null;       // strike with strongest |callGEX| above spot (call resistance)
-  callWall: number | null;        // strongest +netGEX above spot
-  putWall: number | null;         // strongest −netGEX below spot (largest negative)
+  gammaWall: number | null;       // strike with strongest |netGEX| (dealer hedging concentration)
+  callWall: number | null;        // legacy: strongest +netGEX above spot (kept for back-compat)
+  putWall: number | null;         // legacy: strongest −netGEX below spot
   gammaFlip: number | null;       // crossing closest to spot, or null
   gammaFlipDebug: GammaFlipDebug; // full audit trail
-  topPosStrike: number | null;    // largest +netGEX overall
-  topNegStrike: number | null;    // largest −netGEX overall
-  largestPositive: number;        // value at topPosStrike
-  largestNegative: number;        // value at topNegStrike
+  topPosStrike: number | null;
+  topNegStrike: number | null;
+  largestPositive: number;
+  largestNegative: number;
+  oi: OILevels;                   // OI-based institutional walls
   quality: {
     realPct: number;
     calculatedPct: number;
     missingPct: number;
     overall: "Real Gamma" | "Calculated Gamma" | "Missing Data";
-    oiProxy: boolean;             // mid-price OI proxy in use (Yahoo SPX fallback)
+    oiProxy: boolean;
     feed: "CBOE Delayed" | "Yahoo Finance" | "Unknown";
   };
 };
