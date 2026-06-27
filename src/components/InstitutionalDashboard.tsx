@@ -258,266 +258,239 @@ export function InstitutionalDashboard({
           : "border-border bg-secondary text-muted-foreground";
 
   return (
-    <div className="space-y-3">
-      {/* ============== TOP: Institutional Positioning Summary ============== */}
-      <section className="rounded-lg border border-border bg-card p-3 space-y-2">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold">Institutional Positioning Summary</h3>
-            <p className="text-[10.5px] text-muted-foreground">
-              Previous Daily Close → Latest Snapshot · SPY + SPX combined
-            </p>
-            {hasPrior && (
-              <p className="text-[10px] text-muted-foreground/80">
-                <span className="font-mono">{priorDate ?? "—"}</span>
-                {" → "}
-                <span className="font-mono">{latestDate ?? "—"}</span>
-                {" · "}
-                {priorIsDailyClose ? (
-                  <span className="rounded-sm border border-emerald-500/40 bg-emerald-500/10 px-1 py-px text-[9.5px] uppercase tracking-wide text-emerald-300">
-                    Official Daily Close
-                  </span>
-                ) : (
-                  <span className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-1 py-px text-[9.5px] uppercase tracking-wide text-amber-300">
-                    Using most recent completed trading day
-                  </span>
-                )}
-                {snapType === "daily_close" && (
-                  <span className="ml-1 rounded-sm border border-sky-500/40 bg-sky-500/10 px-1 py-px text-[9.5px] uppercase tracking-wide text-sky-300">
-                    Latest = Today's Official Daily Snapshot
-                  </span>
-                )}
-              </p>
-            )}
-          </div>
-          <div className={`rounded-md border px-2.5 py-1 text-xs font-semibold ${biasTone}`}>
-            Institutional Bias: {summary.bias}
-          </div>
-        </div>
-        {!hasPrior ? (
-          <div className="rounded-md border border-dashed border-border bg-secondary/40 p-2 text-[11px] text-muted-foreground">
-            No previous trading-day snapshot available yet. Positioning changes will appear once a
-            prior trading-day snapshot has been captured.
-          </div>
-        ) : summary.reasons.length === 0 ? (
-          <div className="text-[11px] text-muted-foreground">
-            No material positioning changes detected versus prior session.
-          </div>
-        ) : (
-          <ul className="grid gap-1 text-[11px] sm:grid-cols-2">
-            {summary.reasons.map((r) => (
-              <li key={r.label} className="flex items-start gap-1.5">
-                <span className="text-primary">•</span>
-                <div>
-                  <span className="font-semibold">{r.label}:</span>{" "}
-                  <span className="text-muted-foreground">{r.detail}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {/* Wall Migration mini-grid */}
-        {hasPrior && wallMigrations.length > 0 && (
-          <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
-            {wallMigrations.map((w) => (
-              <WallMigrationCard key={w.symbol} m={w} />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* ============== SECTION 1: Positioning Delta ============== */}
-      <section className="rounded-lg border border-border bg-card p-3 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold">Institutional Positioning Delta</h3>
-            <p className="text-[10.5px] text-muted-foreground">
-              Previous Daily Close → Latest Snapshot · ranked by largest absolute OI change
+    <div className="space-y-2">
+      {!hasPrior ? (
+        /* ====== Compact merged Summary + Delta when no prior snapshot ====== */
+        <section className="rounded-lg border border-border bg-card px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold">Institutional Positioning</h3>
+              <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${biasTone}`}>
+                {summary.bias}
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              No prior snapshot yet — delta available next trading day.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-            <FilterGroup
-              label="Expiration"
-              value={expFilter}
-              onChange={(v) => setExpFilter(v as ExpFilter)}
-              options={[
-                { v: "nearest", l: "Nearest" },
-                { v: "weekly", l: "Weekly" },
-                { v: "monthly", l: "Monthly" },
-              ]}
-            />
-          </div>
-        </div>
-
-        {!hasPrior ? (
-          <div className="rounded-md border border-dashed border-border bg-secondary/40 p-3 text-[11px] text-muted-foreground">
-            No previous trading-day snapshot available yet. The delta will appear once a prior
-            trading-day snapshot has been captured.
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="text-[11px] text-muted-foreground">No changes match the current filters.</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[11px]">
-              <thead className="text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-                <tr>
-                  <th className="px-1.5 py-1">Sym</th>
-                  <th className="px-1.5 py-1">Strike</th>
-                  <th className="px-1.5 py-1">Exp</th>
-                  <th className="px-1.5 py-1 text-right">Call OI Prev</th>
-                  <th className="px-1.5 py-1 text-right">Call OI Curr</th>
-                  <th className="px-1.5 py-1 text-right">Δ Call OI</th>
-                  <th className="px-1.5 py-1 text-right">Put OI Prev</th>
-                  <th className="px-1.5 py-1 text-right">Put OI Curr</th>
-                  <th className="px-1.5 py-1 text-right">Δ Put OI</th>
-                  <th className="px-1.5 py-1 text-right">Prev Net GEX</th>
-                  <th className="px-1.5 py-1 text-right">Curr Net GEX</th>
-                  <th className="px-1.5 py-1 text-right">Δ Net GEX</th>
-                  <th className="px-1.5 py-1 text-right">Dist From Spot</th>
-                  <th className="px-1.5 py-1">Interpretation</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.slice(0, 50).map((c, i) => {
-                  const tone =
-                    c.interpretation === "Upside positioning added" ||
-                    c.interpretation === "Gamma support increased"
-                      ? "text-emerald-300"
-                      : c.interpretation === "Downside protection added" ||
-                          c.interpretation === "Gamma resistance increased"
-                        ? "text-rose-300"
-                        : c.interpretation === "Upside exposure reduced" ||
-                            c.interpretation === "Downside protection removed"
-                          ? "text-amber-300"
-                          : "text-muted-foreground";
-                  const highlight =
-                    i === 0
-                      ? "bg-primary/5 border-l-2 border-primary"
-                      : i < 3
-                        ? "bg-secondary/30"
-                        : "";
-                  return (
-                    <tr
-                      key={`${c.symbol}-${c.expiration}-${c.strike}`}
-                      className={`border-t border-border/40 font-mono ${highlight}`}
-                    >
-                      <td className="px-1.5 py-1 font-semibold">{c.symbol}</td>
-                      <td className="px-1.5 py-1">{c.strike}</td>
-                      <td className="px-1.5 py-1 text-muted-foreground">{c.expiration}</td>
-                      <td className="px-1.5 py-1 text-right text-muted-foreground">
-                        {fmtInt(c.callOIYesterday)}
-                      </td>
-                      <td className="px-1.5 py-1 text-right">{fmtInt(c.callOIToday)}</td>
-                      <td
-                        className={`px-1.5 py-1 text-right ${c.deltaCallOI > 0 ? "text-emerald-300" : c.deltaCallOI < 0 ? "text-rose-300" : ""}`}
-                      >
-                        {fmtSigned(c.deltaCallOI)}
-                      </td>
-                      <td className="px-1.5 py-1 text-right text-muted-foreground">
-                        {fmtInt(c.putOIYesterday)}
-                      </td>
-                      <td className="px-1.5 py-1 text-right">{fmtInt(c.putOIToday)}</td>
-                      <td
-                        className={`px-1.5 py-1 text-right ${c.deltaPutOI > 0 ? "text-rose-300" : c.deltaPutOI < 0 ? "text-emerald-300" : ""}`}
-                      >
-                        {fmtSigned(c.deltaPutOI)}
-                      </td>
-                      <td className="px-1.5 py-1 text-right text-muted-foreground">
-                        {c.netGEXYesterday.toExponential(1)}
-                      </td>
-                      <td className="px-1.5 py-1 text-right">
-                        {c.netGEXToday.toExponential(1)}
-                      </td>
-                      <td
-                        className={`px-1.5 py-1 text-right ${c.deltaNetGEX > 0 ? "text-emerald-300" : c.deltaNetGEX < 0 ? "text-rose-300" : ""}`}
-                      >
-                        {c.deltaNetGEX >= 0 ? "+" : ""}
-                        {c.deltaNetGEX.toExponential(1)}
-                      </td>
-                      <td className="px-1.5 py-1 text-right text-muted-foreground">
-                        {c.distanceFromSpot != null
-                          ? `${c.distanceFromSpot >= 0 ? "+" : ""}${c.distanceFromSpot.toFixed(2)}`
-                          : "—"}
-                      </td>
-                      <td className={`px-1.5 py-1 ${tone}`}>{c.interpretation}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {filtered.length > 50 && (
-              <div className="mt-1 text-[10px] text-muted-foreground">
-                Showing top 50 of {filtered.length} changes
+        </section>
+      ) : (
+        <>
+          {/* ============== Institutional Positioning Summary ============== */}
+          <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Summary</h3>
+                <p className="text-[10px] text-muted-foreground/90">
+                  <span className="font-mono">{priorDate ?? "—"}</span> →{" "}
+                  <span className="font-mono">{latestDate ?? "—"}</span> · SPY + SPX ·{" "}
+                  {priorIsDailyClose ? (
+                    <span className="text-emerald-300">Official Daily Close</span>
+                  ) : (
+                    <span className="text-amber-300">Most recent completed day</span>
+                  )}
+                </p>
               </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* ============== SECTION 2: Key Market Levels ============== */}
-      <section className="rounded-lg border border-border bg-card p-3 space-y-2">
-        <h3 className="text-sm font-semibold">Key Institutional Levels</h3>
-        <p className="text-[10.5px] text-muted-foreground">
-          SPX levels in raw SPX points (spot {spxGex?.spot != null ? spxGex.spot.toFixed(2) : "—"})
-          {" · "}SPY levels in raw SPY points (spot {spot != null ? spot.toFixed(2) : "—"})
-        </p>
-        <div className="grid gap-3 lg:grid-cols-3">
-          <LevelGroup title="Institutional (SPX)" tone="primary">
-            <LevelCard label="SPX Gamma Wall" value={spxGex?.gammaWall ?? null} spot={spxGex?.spot ?? null} unit="SPX" />
-            <LevelCard label="SPX Call Wall" value={spxGex?.callWall ?? null} spot={spxGex?.spot ?? null} unit="SPX" />
-            <LevelCard label="SPX Put Wall" value={spxGex?.putWall ?? null} spot={spxGex?.spot ?? null} unit="SPX" />
-            <LevelCard label="SPX Gamma Flip" value={spxGex?.gammaFlip ?? null} spot={spxGex?.spot ?? null} unit="SPX" />
-          </LevelGroup>
-          <LevelGroup title="Retail Confirmation (SPY)">
-            <LevelCard label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} unit="SPY" />
-            <LevelCard label="SPY Call Wall" value={spyGex?.callWall ?? null} spot={spot} unit="SPY" />
-            <LevelCard label="SPY Put Wall" value={spyGex?.putWall ?? null} spot={spot} unit="SPY" />
-            <LevelCard label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} unit="SPY" />
-          </LevelGroup>
-          <LevelGroup title="Confluence">
-            {confluence && ratio ? (
-              <div className="rounded-md border border-primary/40 bg-primary/5 p-2 space-y-1">
-                <div className="text-[10.5px] uppercase tracking-wide text-muted-foreground">
-                  Top Confluence · {confluence.label}
-                </div>
-                <div className="font-mono text-[11px]">
-                  <div>
-                    SPX {confluence.label}:{" "}
-                    <span className="font-semibold">{(confluence.spx * ratio).toFixed(2)}</span>
-                    <span className="text-muted-foreground"> ≈ SPY {confluence.spx.toFixed(2)}</span>
-                  </div>
-                  <div>
-                    SPY {confluence.label}:{" "}
-                    <span className="font-semibold">{confluence.spy.toFixed(2)}</span>
-                  </div>
-                  <div className="mt-1 text-muted-foreground">
-                    Distance: <span className="text-foreground">{confluence.dist.toFixed(2)} SPY pts</span>
-                  </div>
-                </div>
+              <div className={`rounded border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${biasTone}`}>
+                {summary.bias}
+              </div>
+            </div>
+            {summary.reasons.length === 0 ? (
+              <div className="text-[11px] text-muted-foreground">
+                No material positioning changes detected vs prior session.
               </div>
             ) : (
-              <div className="rounded-md border border-border bg-secondary/40 p-2 text-[11px] text-muted-foreground">
-                No SPX/SPY level confluence within 0.75 SPY points.
+              <ul className="grid gap-x-3 gap-y-0.5 text-[11px] sm:grid-cols-2">
+                {summary.reasons.map((r) => (
+                  <li key={r.label} className="flex items-start gap-1">
+                    <span className="text-primary">•</span>
+                    <div className="min-w-0">
+                      <span className="font-semibold">{r.label}:</span>{" "}
+                      <span className="text-muted-foreground">{r.detail}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {wallMigrations.length > 0 && (
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {wallMigrations.map((w) => (
+                  <WallMigrationCard key={w.symbol} m={w} />
+                ))}
               </div>
             )}
-          </LevelGroup>
+          </section>
+
+          {/* ============== Institutional Positioning Delta ============== */}
+          <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
+                <p className="text-[10px] text-muted-foreground">
+                  Ranked by largest absolute OI change
+                </p>
+              </div>
+              <FilterGroup
+                label="Exp"
+                value={expFilter}
+                onChange={(v) => setExpFilter(v as ExpFilter)}
+                options={[
+                  { v: "nearest", l: "Nearest" },
+                  { v: "weekly", l: "Weekly" },
+                  { v: "monthly", l: "Monthly" },
+                ]}
+              />
+            </div>
+
+            {filtered.length === 0 ? (
+              <div className="text-[11px] text-muted-foreground">No changes match the current filters.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px]">
+                  <thead className="text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                    <tr>
+                      <th className="px-1.5 py-0.5">Sym</th>
+                      <th className="px-1.5 py-0.5">Strike</th>
+                      <th className="px-1.5 py-0.5">Exp</th>
+                      <th className="px-1.5 py-0.5 text-right">Call Prev</th>
+                      <th className="px-1.5 py-0.5 text-right">Call Curr</th>
+                      <th className="px-1.5 py-0.5 text-right">Δ Call</th>
+                      <th className="px-1.5 py-0.5 text-right">Put Prev</th>
+                      <th className="px-1.5 py-0.5 text-right">Put Curr</th>
+                      <th className="px-1.5 py-0.5 text-right">Δ Put</th>
+                      <th className="px-1.5 py-0.5 text-right">Δ Net GEX</th>
+                      <th className="px-1.5 py-0.5 text-right">Dist</th>
+                      <th className="px-1.5 py-0.5">Interpretation</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.slice(0, 50).map((c, i) => {
+                      const tone =
+                        c.interpretation === "Upside positioning added" ||
+                        c.interpretation === "Gamma support increased"
+                          ? "text-emerald-300"
+                          : c.interpretation === "Downside protection added" ||
+                              c.interpretation === "Gamma resistance increased"
+                            ? "text-rose-300"
+                            : c.interpretation === "Upside exposure reduced" ||
+                                c.interpretation === "Downside protection removed"
+                              ? "text-amber-300"
+                              : "text-muted-foreground";
+                      const highlight =
+                        i === 0
+                          ? "bg-primary/5 border-l-2 border-primary"
+                          : i < 3
+                            ? "bg-secondary/30"
+                            : "";
+                      return (
+                        <tr
+                          key={`${c.symbol}-${c.expiration}-${c.strike}`}
+                          className={`border-t border-border/40 font-mono ${highlight}`}
+                        >
+                          <td className="px-1.5 py-0.5 font-semibold">{c.symbol}</td>
+                          <td className="px-1.5 py-0.5">{c.strike}</td>
+                          <td className="px-1.5 py-0.5 text-muted-foreground">{c.expiration}</td>
+                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
+                            {fmtInt(c.callOIYesterday)}
+                          </td>
+                          <td className="px-1.5 py-0.5 text-right">{fmtInt(c.callOIToday)}</td>
+                          <td
+                            className={`px-1.5 py-0.5 text-right ${c.deltaCallOI > 0 ? "text-emerald-300" : c.deltaCallOI < 0 ? "text-rose-300" : ""}`}
+                          >
+                            {fmtSigned(c.deltaCallOI)}
+                          </td>
+                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
+                            {fmtInt(c.putOIYesterday)}
+                          </td>
+                          <td className="px-1.5 py-0.5 text-right">{fmtInt(c.putOIToday)}</td>
+                          <td
+                            className={`px-1.5 py-0.5 text-right ${c.deltaPutOI > 0 ? "text-rose-300" : c.deltaPutOI < 0 ? "text-emerald-300" : ""}`}
+                          >
+                            {fmtSigned(c.deltaPutOI)}
+                          </td>
+                          <td
+                            className={`px-1.5 py-0.5 text-right ${c.deltaNetGEX > 0 ? "text-emerald-300" : c.deltaNetGEX < 0 ? "text-rose-300" : ""}`}
+                          >
+                            {c.deltaNetGEX >= 0 ? "+" : ""}
+                            {c.deltaNetGEX.toExponential(1)}
+                          </td>
+                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
+                            {c.distanceFromSpot != null
+                              ? `${c.distanceFromSpot >= 0 ? "+" : ""}${c.distanceFromSpot.toFixed(2)}`
+                              : "—"}
+                          </td>
+                          <td className={`px-1.5 py-0.5 ${tone}`}>{c.interpretation}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {filtered.length > 50 && (
+                  <div className="mt-1 text-[10px] text-muted-foreground">
+                    Showing top 50 of {filtered.length} changes
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {/* ============== Key Institutional Levels (compact 2-col rows) ============== */}
+      <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-sm font-semibold leading-tight">Key Institutional Levels</h3>
+          <p className="text-[10px] text-muted-foreground">
+            SPX spot {spxGex?.spot != null ? spxGex.spot.toFixed(2) : "—"} · SPY spot{" "}
+            {spot != null ? spot.toFixed(2) : "—"}
+          </p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <LevelList title="SPX Institutional" tone="primary">
+            <LevelRow label="SPX Gamma Wall" value={spxGex?.gammaWall ?? null} spot={spxGex?.spot ?? null} />
+            <LevelRow label="SPX Call Wall" value={spxGex?.callWall ?? null} spot={spxGex?.spot ?? null} />
+            <LevelRow label="SPX Put Wall" value={spxGex?.putWall ?? null} spot={spxGex?.spot ?? null} />
+            <LevelRow label="SPX Gamma Flip" value={spxGex?.gammaFlip ?? null} spot={spxGex?.spot ?? null} />
+          </LevelList>
+          <LevelList title="SPY Confirmation">
+            <LevelRow label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} />
+            <LevelRow label="SPY Call Wall" value={spyGex?.callWall ?? null} spot={spot} />
+            <LevelRow label="SPY Put Wall" value={spyGex?.putWall ?? null} spot={spot} />
+            <LevelRow label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} />
+          </LevelList>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-secondary/30 px-2 py-1 text-[11px]">
+          <span className="text-muted-foreground">
+            <span className="font-semibold text-foreground">Top Confluence:</span>{" "}
+            {confluence && ratio ? (
+              <span className="font-mono">
+                {confluence.label} @ SPY {confluence.spy.toFixed(2)} ↔ SPX{" "}
+                {(confluence.spx * ratio).toFixed(2)}{" "}
+                <span className="text-muted-foreground">(Δ {confluence.dist.toFixed(2)} SPY)</span>
+              </span>
+            ) : (
+              "None within 0.75 SPY points"
+            )}
+          </span>
         </div>
 
-        <GammaFlipDrillDown
-          symbol="SPY"
-          debug={spyGex?.gammaFlipDebug ?? null}
-          spot={spot}
-        />
-        {spxGex && (
+        <div className="flex flex-wrap gap-1.5">
           <GammaFlipDrillDown
-            symbol="SPX"
-            debug={spxGex.gammaFlipDebug ?? null}
-            spot={spxGex.spot}
-            ratio={ratio}
+            symbol="SPY"
+            debug={spyGex?.gammaFlipDebug ?? null}
+            spot={spot}
           />
-        )}
+          {spxGex && (
+            <GammaFlipDrillDown
+              symbol="SPX"
+              debug={spxGex.gammaFlipDebug ?? null}
+              spot={spxGex.spot}
+              ratio={ratio}
+            />
+          )}
+        </div>
       </section>
+
 
 
       {/* ============== FOOTER: Compact Data Verification Strip ============== */}
