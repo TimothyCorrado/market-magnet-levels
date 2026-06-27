@@ -954,7 +954,6 @@ function GammaFlipDrillDown({
           </div>
           <div className="text-muted-foreground">{debug.reason}</div>
 
-          <div className="text-muted-foreground">{debug.reason}</div>
 
           <div className="font-mono text-[10.5px]">
             <div className="mb-1 text-[10px] uppercase tracking-wide text-muted-foreground">
