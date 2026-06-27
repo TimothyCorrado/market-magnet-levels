@@ -655,12 +655,14 @@ function LevelCard({
   spot,
   sub,
   highlight,
+  unit,
 }: {
   label: string;
   value: number | null;
   spot: number | null;
   sub?: string | null;
   highlight?: boolean;
+  unit?: string;
 }) {
   const dist = value != null && spot != null ? value - spot : null;
   return (
@@ -680,6 +682,7 @@ function LevelCard({
             {dist >= 0 ? "+" : ""}
             {dist.toFixed(2)}
           </span>
+          {unit && <span className="ml-1 text-muted-foreground">{unit} pts</span>}
         </div>
       )}
       {sub && <div className="mt-0.5 text-[10px] text-muted-foreground">{sub}</div>}
