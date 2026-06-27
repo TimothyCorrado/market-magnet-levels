@@ -425,7 +425,16 @@ export function InstitutionalDashboard({
                         {fmtSigned(c.deltaPutOI)}
                       </td>
                       <td className="px-1.5 py-1 text-right text-muted-foreground">
+                        {c.netGEXYesterday.toExponential(1)}
+                      </td>
+                      <td className="px-1.5 py-1 text-right">
                         {c.netGEXToday.toExponential(1)}
+                      </td>
+                      <td
+                        className={`px-1.5 py-1 text-right ${c.deltaNetGEX > 0 ? "text-emerald-300" : c.deltaNetGEX < 0 ? "text-rose-300" : ""}`}
+                      >
+                        {c.deltaNetGEX >= 0 ? "+" : ""}
+                        {c.deltaNetGEX.toExponential(1)}
                       </td>
                       <td className={`px-1.5 py-1 ${tone}`}>{c.interpretation}</td>
                     </tr>
