@@ -37,25 +37,42 @@ export type GammaFlipDebug = {
   reason: string;
 };
 
+export type OIStrikeRow = {
+  strike: number;
+  callOI: number;
+  putOI: number;
+  totalOI: number;
+};
+
+export type OILevels = {
+  callWall: number | null;     // strike with highest Call OI
+  putWall: number | null;      // strike with highest Put OI
+  magnet: number | null;       // strike with highest Call+Put OI
+  topCallOI: OIStrikeRow[];    // top 5
+  topPutOI: OIStrikeRow[];     // top 5
+  topTotalOI: OIStrikeRow[];   // top 5
+};
+
 export type GexStructure = {
   spot: number;
   rows: GexRow[];
   totalGEX: number;
-  gammaWall: number | null;       // strike with strongest |callGEX| above spot (call resistance)
-  callWall: number | null;        // strongest +netGEX above spot
-  putWall: number | null;         // strongest −netGEX below spot (largest negative)
+  gammaWall: number | null;       // strike with strongest |netGEX| (dealer hedging concentration)
+  callWall: number | null;        // legacy: strongest +netGEX above spot (kept for back-compat)
+  putWall: number | null;         // legacy: strongest −netGEX below spot
   gammaFlip: number | null;       // crossing closest to spot, or null
   gammaFlipDebug: GammaFlipDebug; // full audit trail
-  topPosStrike: number | null;    // largest +netGEX overall
-  topNegStrike: number | null;    // largest −netGEX overall
-  largestPositive: number;        // value at topPosStrike
-  largestNegative: number;        // value at topNegStrike
+  topPosStrike: number | null;
+  topNegStrike: number | null;
+  largestPositive: number;
+  largestNegative: number;
+  oi: OILevels;                   // OI-based institutional walls
   quality: {
     realPct: number;
     calculatedPct: number;
     missingPct: number;
     overall: "Real Gamma" | "Calculated Gamma" | "Missing Data";
-    oiProxy: boolean;             // mid-price OI proxy in use (Yahoo SPX fallback)
+    oiProxy: boolean;
     feed: "CBOE Delayed" | "Yahoo Finance" | "Unknown";
   };
 };
@@ -144,12 +161,32 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
   const argMax = <T,>(arr: T[], fn: (x: T) => number): T | null =>
     arr.reduce<T | null>((b, x) => (b == null || fn(x) > fn(b) ? x : b), null);
 
-  // Gamma Wall: strongest absolute call gamma exposure above spot (dealer hedging ceiling)
-  const gammaWallRow = argMax(above, (r) => Math.abs(r.callGEX));
+  // Gamma Wall (GEX-based): strike with the largest absolute Net GEX
+  const gammaWallRow = argMax(rows, (r) => Math.abs(r.netGEX));
+  // Legacy walls retained for back-compat; UI now prefers OI walls.
   const callWallRow = argMax(above, (r) => r.netGEX);
   const putWallRow = argMax(below, (r) => -r.netGEX);
   const topPosRow = argMax(rows, (r) => r.netGEX);
   const topNegRow = argMax(rows, (r) => -r.netGEX);
+
+  // OI-based institutional walls — always computed across the full chain.
+  const oiRows: OIStrikeRow[] = rows.map((r) => ({
+    strike: r.strike,
+    callOI: r.callOI,
+    putOI: r.putOI,
+    totalOI: r.callOI + r.putOI,
+  }));
+  const topCallOI = [...oiRows].sort((a, b) => b.callOI - a.callOI).slice(0, 5);
+  const topPutOI = [...oiRows].sort((a, b) => b.putOI - a.putOI).slice(0, 5);
+  const topTotalOI = [...oiRows].sort((a, b) => b.totalOI - a.totalOI).slice(0, 5);
+  const oi: OILevels = {
+    callWall: topCallOI[0]?.callOI ? topCallOI[0].strike : null,
+    putWall: topPutOI[0]?.putOI ? topPutOI[0].strike : null,
+    magnet: topTotalOI[0]?.totalOI ? topTotalOI[0].strike : null,
+    topCallOI,
+    topPutOI,
+    topTotalOI,
+  };
 
   // Gamma Flip: walk cumulative netGEX low→high, collect every sign change,
   // then pick the crossing whose interpolated strike is closest to spot.
@@ -168,8 +205,7 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
         prevStrike != null &&
         ((prevCum < 0 && cum > 0) || (prevCum > 0 && cum < 0))
       ) {
-        // Linear interpolation: strike where cum would equal zero
-        const t = -prevCum / (cum - prevCum); // 0..1 between prevStrike and r.strike
+        const t = -prevCum / (cum - prevCum);
         const xstrike = prevStrike + t * (r.strike - prevStrike);
         crossings.push({
           strike: +xstrike.toFixed(2),
@@ -212,6 +248,7 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
     topNegStrike: topNegRow?.strike ?? null,
     largestPositive: topPosRow?.netGEX ?? 0,
     largestNegative: topNegRow?.netGEX ?? 0,
+    oi,
     quality: {
       realPct,
       calculatedPct: calcPct,
