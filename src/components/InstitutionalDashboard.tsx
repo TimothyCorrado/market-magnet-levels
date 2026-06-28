@@ -232,6 +232,7 @@ export function InstitutionalDashboard({
 
   const summary = useMemo(() => summarisePositioning(allChanges, wallMigrations), [allChanges, wallMigrations]);
 
+
   const hasPrior =
     (spyDiff.data?.hasPrior ?? false) || (spxDiff.data?.hasPrior ?? false);
   const priorIsDailyClose =
