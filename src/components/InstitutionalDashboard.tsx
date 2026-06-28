@@ -237,8 +237,23 @@ export function InstitutionalDashboard({
   // Filters — symbol is always Combined (SPX + SPY auto). Expiration buckets
   // mirror the user's three trading horizons.
   const [expFilter, setExpFilter] = useState<ExpFilter>("nearest");
+  const [wallMode, setWallMode] = useState<WallMode>("active");
+  const [activeWindow, setActiveWindow] = useState<ActiveWindowPct>(0.02);
 
-  const filtered = useMemo(() => {
+  // The effective window pct: null for structural (full chain), else fraction.
+  const windowPct: number | null = wallMode === "structural" ? null : activeWindow;
+
+  // SPX OI walls computed on its native scale.
+  const spxActiveOI = useMemo(() => {
+    if (!spxGex) return null;
+    return computeOIWalls(spxGex.rows, spxGex.spot, windowPct);
+  }, [spxGex, windowPct]);
+  // SPY OI walls
+  const spyActiveOI = useMemo(() => {
+    if (!spyGex) return null;
+    return computeOIWalls(spyGex.rows, spyGex.spot, windowPct);
+  }, [spyGex, windowPct]);
+
     if (expFilter === "nearest") {
       // "Nearest" = the smallest available DTE bucket per symbol.
       const bySym = new Map<string, string>();
