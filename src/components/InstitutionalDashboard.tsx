@@ -26,6 +26,12 @@ import {
   type PositioningChange,
   type WallMigration,
 } from "@/lib/positioning-diff";
+import {
+  analyzeInstitutional,
+  analyzeDealer,
+  fmtCompactSigned,
+  perRowInterpretation,
+} from "@/lib/institutional-analysis";
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
 type SpxConfirm = {
@@ -226,6 +232,7 @@ export function InstitutionalDashboard({
 
   const summary = useMemo(() => summarisePositioning(allChanges, wallMigrations), [allChanges, wallMigrations]);
 
+
   const hasPrior =
     (spyDiff.data?.hasPrior ?? false) || (spxDiff.data?.hasPrior ?? false);
   const priorIsDailyClose =
@@ -294,6 +301,30 @@ export function InstitutionalDashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allChanges, expFilter, deltaScope, activeWindow, spxSpot, spySpot]);
 
+  // Institutional Activity (OI) + Dealer Impact (GEX) computed on the
+  // active-window filtered set so they align with what's shown below.
+  const institutional = useMemo(() => analyzeInstitutional(filtered), [filtered]);
+  const dealer = useMemo(() => analyzeDealer(filtered), [filtered]);
+
+  const shapeTone =
+    institutional.shape === "Upside Call Build"
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : institutional.shape === "Downside Hedge Build"
+        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        : institutional.shape === "Balanced / Strangle"
+          ? "border-sky-500/40 bg-sky-500/10 text-sky-300"
+          : institutional.shape === "Put Hedge Removal"
+            ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-200"
+            : institutional.shape === "Call Exposure Reduced"
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+              : "border-border bg-secondary text-muted-foreground";
+  const dealerTone =
+    dealer.label === "Stabilizing"
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : dealer.label === "Volatility-supportive"
+        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        : "border-border bg-secondary text-muted-foreground";
+
 
   const biasTone =
     summary.bias === "Upside Positioning Added"
@@ -342,23 +373,58 @@ export function InstitutionalDashboard({
                 {summary.bias}
               </div>
             </div>
-            {summary.reasons.length === 0 ? (
-              <div className="text-[11px] text-muted-foreground">
-                No material positioning changes detected vs prior session.
+            {/* ---- Row 1: Institutional Activity (OI is the primary signal) ---- */}
+            <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+                    Institutional Activity
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">Open Interest Δ · primary signal</span>
+                </div>
+                <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap ${shapeTone}`}>
+                  {institutional.shape}
+                </span>
               </div>
-            ) : (
-              <ul className="grid gap-x-3 gap-y-0.5 text-[11px] sm:grid-cols-2">
-                {summary.reasons.map((r) => (
-                  <li key={r.label} className="flex items-start gap-1">
-                    <span className="text-primary">•</span>
-                    <div className="min-w-0">
-                      <span className="font-semibold">{r.label}:</span>{" "}
-                      <span className="text-muted-foreground">{r.detail}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+              <div className="grid gap-x-3 gap-y-0.5 text-[11px] font-mono sm:grid-cols-2 lg:grid-cols-4">
+                <ActivityCell label="Calls Added" tone="up" c={institutional.callsAdded} field="deltaCallOI" />
+                <ActivityCell label="Puts Added" tone="down" c={institutional.putsAdded} field="deltaPutOI" />
+                <ActivityCell label="Calls Removed" tone="amber" c={institutional.callsRemoved} field="deltaCallOI" />
+                <ActivityCell label="Puts Removed" tone="up" c={institutional.putsRemoved} field="deltaPutOI" />
+              </div>
+            </div>
+
+            {/* ---- Row 2: Dealer Impact (GEX is confirmation/context only) ---- */}
+            <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-magnet">
+                    Dealer Impact
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">Net GEX Δ · confirmation only</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Tilt: <span className={
+                      dealer.tilt === "Positive" ? "text-emerald-300" :
+                      dealer.tilt === "Negative" ? "text-rose-300" : "text-foreground"
+                    }>{dealer.tilt}</span>
+                  </span>
+                  <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap ${dealerTone}`}>
+                    {dealer.label === "Stabilizing"
+                      ? "May be stabilizing"
+                      : dealer.label === "Volatility-supportive"
+                        ? "May support higher vol"
+                        : dealer.label}
+                  </span>
+                </div>
+              </div>
+              <div className="grid gap-x-3 gap-y-0.5 text-[11px] font-mono sm:grid-cols-2">
+                <GexCell label="Largest +Δ Net GEX" c={dealer.largestPosGex} tone="up" />
+                <GexCell label="Largest −Δ Net GEX" c={dealer.largestNegGex} tone="down" />
+              </div>
+            </div>
+
             {wallMigrations.length > 0 && (
               <div className="grid gap-1.5 sm:grid-cols-2">
                 {wallMigrations.map((w) => (
@@ -434,22 +500,25 @@ export function InstitutionalDashboard({
                       <th className="px-1.5 py-0.5 text-right">Δ Put</th>
                       <th className="px-1.5 py-0.5 text-right">Δ Net GEX</th>
                       <th className="px-1.5 py-0.5 text-right">Dist</th>
-                      <th className="px-1.5 py-0.5">Interpretation</th>
+                      <th className="px-1.5 py-0.5">Institutional</th>
+                      <th className="px-1.5 py-0.5">Dealer Impact</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filtered.slice(0, 50).map((c, i) => {
-                      const tone =
-                        c.interpretation === "Upside positioning added" ||
-                        c.interpretation === "Gamma support increased"
-                          ? "text-emerald-300"
-                          : c.interpretation === "Downside protection added" ||
-                              c.interpretation === "Gamma resistance increased"
-                            ? "text-rose-300"
-                            : c.interpretation === "Upside exposure reduced" ||
-                                c.interpretation === "Downside protection removed"
-                              ? "text-amber-300"
+                      const interp = perRowInterpretation(c);
+                      const instTone = interp.institutional.startsWith("Upside")
+                        ? "text-emerald-300"
+                        : interp.institutional.startsWith("Downside") || interp.institutional.startsWith("Put build")
+                          ? "text-rose-300"
+                          : interp.institutional.includes("removal") || interp.institutional.includes("reduced") || interp.institutional.includes("cut")
+                            ? "text-amber-300"
+                            : interp.institutional === "Strangle build"
+                              ? "text-sky-300"
                               : "text-muted-foreground";
+                      const dealerTone =
+                        c.deltaNetGEX > 0 ? "text-emerald-300" :
+                        c.deltaNetGEX < 0 ? "text-rose-300" : "text-muted-foreground";
                       const highlight =
                         i === 0
                           ? "bg-primary/5 border-l-2 border-primary"
@@ -483,17 +552,17 @@ export function InstitutionalDashboard({
                             {fmtSigned(c.deltaPutOI)}
                           </td>
                           <td
-                            className={`px-1.5 py-0.5 text-right ${c.deltaNetGEX > 0 ? "text-emerald-300" : c.deltaNetGEX < 0 ? "text-rose-300" : ""}`}
+                            className={`px-1.5 py-0.5 text-right ${dealerTone}`}
                           >
-                            {c.deltaNetGEX >= 0 ? "+" : ""}
-                            {c.deltaNetGEX.toExponential(1)}
+                            {fmtCompactSigned(c.deltaNetGEX)}
                           </td>
                           <td className="px-1.5 py-0.5 text-right text-muted-foreground">
                             {c.distanceFromSpot != null
                               ? `${c.distanceFromSpot >= 0 ? "+" : ""}${c.distanceFromSpot.toFixed(2)}`
                               : "—"}
                           </td>
-                          <td className={`px-1.5 py-0.5 ${tone}`}>{c.interpretation}</td>
+                          <td className={`px-1.5 py-0.5 ${instTone}`}>{interp.institutional}</td>
+                          <td className={`px-1.5 py-0.5 ${dealerTone}`}>{interp.dealer}</td>
                         </tr>
                       );
                     })}
@@ -728,6 +797,59 @@ function fmtSigned(n: number): string {
   if (!isFinite(n)) return "—";
   const v = Math.round(n);
   return v > 0 ? `+${v.toLocaleString()}` : v.toLocaleString();
+}
+
+function ActivityCell({
+  label,
+  c,
+  field,
+  tone,
+}: {
+  label: string;
+  c: PositioningChange | null;
+  field: "deltaCallOI" | "deltaPutOI";
+  tone: "up" | "down" | "amber";
+}) {
+  const valTone =
+    tone === "up" ? "text-emerald-300" : tone === "down" ? "text-rose-300" : "text-amber-300";
+  return (
+    <div className="flex items-center justify-between gap-2 border-b border-border/30 px-1 py-0.5 last:border-b-0">
+      <span className="text-muted-foreground">{label}</span>
+      {c ? (
+        <span className="whitespace-nowrap">
+          <span className="text-foreground">{c.symbol} {c.strike}</span>{" "}
+          <span className={valTone}>{fmtSigned(c[field])}</span>
+        </span>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      )}
+    </div>
+  );
+}
+
+function GexCell({
+  label,
+  c,
+  tone,
+}: {
+  label: string;
+  c: PositioningChange | null;
+  tone: "up" | "down";
+}) {
+  const valTone = tone === "up" ? "text-emerald-300" : "text-rose-300";
+  return (
+    <div className="flex items-center justify-between gap-2 border-b border-border/30 px-1 py-0.5 last:border-b-0">
+      <span className="text-muted-foreground">{label}</span>
+      {c ? (
+        <span className="whitespace-nowrap">
+          <span className="text-foreground">{c.symbol} {c.strike}</span>{" "}
+          <span className={valTone}>{fmtCompactSigned(c.deltaNetGEX)}</span>
+        </span>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      )}
+    </div>
+  );
 }
 function relTime(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
