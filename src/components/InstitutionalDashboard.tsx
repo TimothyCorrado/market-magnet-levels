@@ -254,17 +254,46 @@ export function InstitutionalDashboard({
     return computeOIWalls(spyGex.rows, spyGex.spot, windowPct);
   }, [spyGex, windowPct]);
 
+  // Delta scope mirrors wall mode by default; users can override.
+  const [deltaScope, setDeltaScope] = useState<"active" | "full">("active");
+  useEffect(() => {
+    setDeltaScope(wallMode === "structural" ? "full" : "active");
+  }, [wallMode]);
+
+  const spxSpot = spxGex?.spot ?? null;
+  const spySpot = spyGex?.spot ?? spot ?? null;
+
+  // Active-window filter for positioning changes
+  const inActiveWindow = (c: PositioningChange): boolean => {
+    if (deltaScope === "full") return true;
+    const s = c.symbol === "SPX" ? spxSpot : spySpot;
+    if (s == null) return true;
+    return Math.abs(c.strike - s) <= s * activeWindow;
+  };
+
+  // Largest structural change outside active window — surfaced as a small note.
+  const outsideActiveTop = useMemo<PositioningChange | null>(() => {
+    if (deltaScope === "full") return null;
+    return allChanges.find((c) => !inActiveWindow(c)) ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allChanges, deltaScope, activeWindow, spxSpot, spySpot]);
+
+  const filtered = useMemo(() => {
+    let base = allChanges;
     if (expFilter === "nearest") {
-      // "Nearest" = the smallest available DTE bucket per symbol.
       const bySym = new Map<string, string>();
-      for (const c of allChanges) {
+      for (const c of base) {
         const cur = bySym.get(c.symbol);
         if (!cur || c.expiration < cur) bySym.set(c.symbol, c.expiration);
       }
-      return allChanges.filter((c) => bySym.get(c.symbol) === c.expiration);
+      base = base.filter((c) => bySym.get(c.symbol) === c.expiration);
+    } else {
+      base = base.filter((c) => classifyExpiration(c.expiration) === expFilter);
     }
-    return allChanges.filter((c) => classifyExpiration(c.expiration) === expFilter);
-  }, [allChanges, expFilter]);
+    return base.filter(inActiveWindow);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allChanges, expFilter, deltaScope, activeWindow, spxSpot, spySpot]);
+
 
   const biasTone =
     summary.bias === "Upside Positioning Added"
