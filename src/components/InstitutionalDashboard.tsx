@@ -798,6 +798,59 @@ function fmtSigned(n: number): string {
   const v = Math.round(n);
   return v > 0 ? `+${v.toLocaleString()}` : v.toLocaleString();
 }
+
+function ActivityCell({
+  label,
+  c,
+  field,
+  tone,
+}: {
+  label: string;
+  c: PositioningChange | null;
+  field: "deltaCallOI" | "deltaPutOI";
+  tone: "up" | "down" | "amber";
+}) {
+  const valTone =
+    tone === "up" ? "text-emerald-300" : tone === "down" ? "text-rose-300" : "text-amber-300";
+  return (
+    <div className="flex items-center justify-between gap-2 border-b border-border/30 px-1 py-0.5 last:border-b-0">
+      <span className="text-muted-foreground">{label}</span>
+      {c ? (
+        <span className="whitespace-nowrap">
+          <span className="text-foreground">{c.symbol} {c.strike}</span>{" "}
+          <span className={valTone}>{fmtSigned(c[field])}</span>
+        </span>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      )}
+    </div>
+  );
+}
+
+function GexCell({
+  label,
+  c,
+  tone,
+}: {
+  label: string;
+  c: PositioningChange | null;
+  tone: "up" | "down";
+}) {
+  const valTone = tone === "up" ? "text-emerald-300" : "text-rose-300";
+  return (
+    <div className="flex items-center justify-between gap-2 border-b border-border/30 px-1 py-0.5 last:border-b-0">
+      <span className="text-muted-foreground">{label}</span>
+      {c ? (
+        <span className="whitespace-nowrap">
+          <span className="text-foreground">{c.symbol} {c.strike}</span>{" "}
+          <span className={valTone}>{fmtCompactSigned(c.deltaNetGEX)}</span>
+        </span>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      )}
+    </div>
+  );
+}
 function relTime(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
   if (!isFinite(ms) || ms < 0) return "fresh";
