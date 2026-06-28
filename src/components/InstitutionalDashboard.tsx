@@ -49,6 +49,8 @@ type Props = {
 };
 
 type ExpFilter = "nearest" | "weekly" | "monthly";
+type WallMode = "active" | "structural";
+type ActiveWindowPct = 0.01 | 0.02 | 0.03 | 0.05;
 
 function snapStrikesFromGex(gex: GexStructure, raw: OptionsData): SnapStrike[] {
   const byStrike = new Map<number, GexRow>();
