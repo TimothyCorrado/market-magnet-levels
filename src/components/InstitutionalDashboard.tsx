@@ -8,6 +8,7 @@ import { useServerFn } from "@tanstack/react-start";
 import type { OptionsData } from "@/lib/options.functions";
 import {
   computeGEX,
+  computeOIWalls,
   type GexStructure,
   type GexRow,
   type GammaFlipDebug,
