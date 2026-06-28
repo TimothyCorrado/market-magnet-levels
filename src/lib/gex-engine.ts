@@ -53,6 +53,52 @@ export type OILevels = {
   topTotalOI: OIStrikeRow[];   // top 5
 };
 
+/**
+ * Compute OI-based walls from a subset of rows.
+ * Pass `windowPct` (e.g. 0.02 = ±2%) to restrict to strikes near spot.
+ * Pass `windowPct: null` for full chain (structural).
+ */
+export function computeOIWalls(
+  rows: { strike: number; callOI: number; putOI: number }[],
+  spot: number,
+  windowPct: number | null,
+): {
+  callWall: number | null;
+  putWall: number | null;
+  magnet: number | null;
+  rowsUsed: number;
+  rowsTotal: number;
+  minStrike: number | null;
+  maxStrike: number | null;
+} {
+  const total = rows.length;
+  const filtered =
+    windowPct == null
+      ? rows
+      : rows.filter((r) => Math.abs(r.strike - spot) <= spot * windowPct);
+  if (!filtered.length) {
+    return { callWall: null, putWall: null, magnet: null, rowsUsed: 0, rowsTotal: total, minStrike: null, maxStrike: null };
+  }
+  let cw = filtered[0], pw = filtered[0], mg = filtered[0];
+  let cwV = -1, pwV = -1, mgV = -1;
+  for (const r of filtered) {
+    if (r.callOI > cwV) { cwV = r.callOI; cw = r; }
+    if (r.putOI > pwV) { pwV = r.putOI; pw = r; }
+    const tot = r.callOI + r.putOI;
+    if (tot > mgV) { mgV = tot; mg = r; }
+  }
+  const strikes = filtered.map((r) => r.strike);
+  return {
+    callWall: cwV > 0 ? cw.strike : null,
+    putWall: pwV > 0 ? pw.strike : null,
+    magnet: mgV > 0 ? mg.strike : null,
+    rowsUsed: filtered.length,
+    rowsTotal: total,
+    minStrike: Math.min(...strikes),
+    maxStrike: Math.max(...strikes),
+  };
+}
+
 export type GexStructure = {
   spot: number;
   rows: GexRow[];

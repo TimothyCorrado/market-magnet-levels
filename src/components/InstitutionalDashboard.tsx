@@ -8,6 +8,7 @@ import { useServerFn } from "@tanstack/react-start";
 import type { OptionsData } from "@/lib/options.functions";
 import {
   computeGEX,
+  computeOIWalls,
   type GexStructure,
   type GexRow,
   type GammaFlipDebug,
@@ -48,6 +49,8 @@ type Props = {
 };
 
 type ExpFilter = "nearest" | "weekly" | "monthly";
+type WallMode = "active" | "structural";
+type ActiveWindowPct = 0.01 | 0.02 | 0.03 | 0.05;
 
 function snapStrikesFromGex(gex: GexStructure, raw: OptionsData): SnapStrike[] {
   const byStrike = new Map<number, GexRow>();
@@ -234,19 +237,63 @@ export function InstitutionalDashboard({
   // Filters — symbol is always Combined (SPX + SPY auto). Expiration buckets
   // mirror the user's three trading horizons.
   const [expFilter, setExpFilter] = useState<ExpFilter>("nearest");
+  const [wallMode, setWallMode] = useState<WallMode>("active");
+  const [activeWindow, setActiveWindow] = useState<ActiveWindowPct>(0.02);
+
+  // The effective window pct: null for structural (full chain), else fraction.
+  const windowPct: number | null = wallMode === "structural" ? null : activeWindow;
+
+  // SPX OI walls computed on its native scale.
+  const spxActiveOI = useMemo(() => {
+    if (!spxGex) return null;
+    return computeOIWalls(spxGex.rows, spxGex.spot, windowPct);
+  }, [spxGex, windowPct]);
+  // SPY OI walls
+  const spyActiveOI = useMemo(() => {
+    if (!spyGex) return null;
+    return computeOIWalls(spyGex.rows, spyGex.spot, windowPct);
+  }, [spyGex, windowPct]);
+
+  // Delta scope mirrors wall mode by default; users can override.
+  const [deltaScope, setDeltaScope] = useState<"active" | "full">("active");
+  useEffect(() => {
+    setDeltaScope(wallMode === "structural" ? "full" : "active");
+  }, [wallMode]);
+
+  const spxSpot = spxGex?.spot ?? null;
+  const spySpot = spyGex?.spot ?? spot ?? null;
+
+  // Active-window filter for positioning changes
+  const inActiveWindow = (c: PositioningChange): boolean => {
+    if (deltaScope === "full") return true;
+    const s = c.symbol === "SPX" ? spxSpot : spySpot;
+    if (s == null) return true;
+    return Math.abs(c.strike - s) <= s * activeWindow;
+  };
+
+  // Largest structural change outside active window — surfaced as a small note.
+  const outsideActiveTop = useMemo<PositioningChange | null>(() => {
+    if (deltaScope === "full") return null;
+    return allChanges.find((c) => !inActiveWindow(c)) ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allChanges, deltaScope, activeWindow, spxSpot, spySpot]);
 
   const filtered = useMemo(() => {
+    let base = allChanges;
     if (expFilter === "nearest") {
-      // "Nearest" = the smallest available DTE bucket per symbol.
       const bySym = new Map<string, string>();
-      for (const c of allChanges) {
+      for (const c of base) {
         const cur = bySym.get(c.symbol);
         if (!cur || c.expiration < cur) bySym.set(c.symbol, c.expiration);
       }
-      return allChanges.filter((c) => bySym.get(c.symbol) === c.expiration);
+      base = base.filter((c) => bySym.get(c.symbol) === c.expiration);
+    } else {
+      base = base.filter((c) => classifyExpiration(c.expiration) === expFilter);
     }
-    return allChanges.filter((c) => classifyExpiration(c.expiration) === expFilter);
-  }, [allChanges, expFilter]);
+    return base.filter(inActiveWindow);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allChanges, expFilter, deltaScope, activeWindow, spxSpot, spySpot]);
+
 
   const biasTone =
     summary.bias === "Upside Positioning Added"
@@ -319,6 +366,20 @@ export function InstitutionalDashboard({
                 ))}
               </div>
             )}
+            {outsideActiveTop && (
+              <div className="rounded border border-amber-500/40 bg-amber-500/5 px-2 py-1 text-[10px] text-amber-300">
+                <span className="font-semibold">Large structural change outside active window:</span>{" "}
+                <span className="font-mono">
+                  {outsideActiveTop.symbol} {outsideActiveTop.strike}{" "}
+                  {Math.abs(outsideActiveTop.deltaPutOI) > Math.abs(outsideActiveTop.deltaCallOI) ? "Put" : "Call"}{" "}
+                  {fmtSigned(
+                    Math.abs(outsideActiveTop.deltaPutOI) > Math.abs(outsideActiveTop.deltaCallOI)
+                      ? outsideActiveTop.deltaPutOI
+                      : outsideActiveTop.deltaCallOI,
+                  )}
+                </span>
+              </div>
+            )}
           </section>
 
           {/* ============== Institutional Positioning Delta ============== */}
@@ -327,20 +388,33 @@ export function InstitutionalDashboard({
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
                 <p className="text-[10px] text-muted-foreground">
-                  Ranked by largest absolute OI change
+                  Ranked by largest absolute OI change ·{" "}
+                  {deltaScope === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Full Chain"}
                 </p>
               </div>
-              <FilterGroup
-                label="Exp"
-                value={expFilter}
-                onChange={(v) => setExpFilter(v as ExpFilter)}
-                options={[
-                  { v: "nearest", l: "Nearest" },
-                  { v: "weekly", l: "Weekly" },
-                  { v: "monthly", l: "Monthly" },
-                ]}
-              />
+              <div className="flex items-center gap-2">
+                <FilterGroup
+                  label="Scope"
+                  value={deltaScope}
+                  onChange={(v) => setDeltaScope(v as "active" | "full")}
+                  options={[
+                    { v: "active", l: "Active" },
+                    { v: "full", l: "Full" },
+                  ]}
+                />
+                <FilterGroup
+                  label="Exp"
+                  value={expFilter}
+                  onChange={(v) => setExpFilter(v as ExpFilter)}
+                  options={[
+                    { v: "nearest", l: "Nearest" },
+                    { v: "weekly", l: "Weekly" },
+                    { v: "monthly", l: "Monthly" },
+                  ]}
+                />
+              </div>
             </div>
+
 
             {filtered.length === 0 ? (
               <div className="text-[11px] text-muted-foreground">No changes match the current filters.</div>
@@ -438,52 +512,93 @@ export function InstitutionalDashboard({
 
       {/* ============== Key Institutional Levels (compact 2-col rows) ============== */}
       <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold leading-tight">Key Institutional Levels</h3>
-          <p className="text-[10px] text-muted-foreground">
-            SPX spot {spxGex?.spot != null ? spxGex.spot.toFixed(2) : "—"} · SPY spot{" "}
-            {spot != null ? spot.toFixed(2) : "—"}
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold leading-tight">Key Institutional Levels</h3>
+            <span className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+              wallMode === "active"
+                ? "border-primary/50 bg-primary/15 text-primary"
+                : "border-magnet/50 bg-magnet/15 text-magnet"
+            }`}>
+              {wallMode === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Structural Full Chain"}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 text-[10px]">
+            <div className="flex overflow-hidden rounded-md border border-border">
+              {(["active", "structural"] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setWallMode(m)}
+                  className={`px-1.5 py-0.5 transition ${
+                    wallMode === m
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {m === "active" ? "Active" : "Structural"}
+                </button>
+              ))}
+            </div>
+            {wallMode === "active" && (
+              <select
+                value={activeWindow}
+                onChange={(e) => setActiveWindow(Number(e.target.value) as ActiveWindowPct)}
+                className="rounded border border-border bg-secondary px-1 py-0.5 text-[10px] text-foreground focus:outline-none"
+                title="Active window (±% from spot)"
+              >
+                <option value={0.01}>±1%</option>
+                <option value={0.02}>±2%</option>
+                <option value={0.03}>±3%</option>
+                <option value={0.05}>±5%</option>
+              </select>
+            )}
+            <span className="text-muted-foreground">
+              SPX {spxGex?.spot != null ? spxGex.spot.toFixed(2) : "—"} · SPY{" "}
+              {spot != null ? spot.toFixed(2) : "—"}
+            </span>
+          </div>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
-          <LevelList title="SPX Institutional (OI-based)" tone="primary">
-            <LevelRow label="SPX Call Wall" value={spxGex?.oi.callWall ?? null} spot={spxGex?.spot ?? null} method="OI" />
-            <LevelRow label="SPX Put Wall" value={spxGex?.oi.putWall ?? null} spot={spxGex?.spot ?? null} method="OI" />
-            <LevelRow label="SPX Magnet" value={spxGex?.oi.magnet ?? null} spot={spxGex?.spot ?? null} method="OI" />
+          <LevelList title={`SPX Institutional — ${wallMode === "active" ? "Active" : "Structural"} OI`} tone="primary">
+            <LevelRow label="SPX Call Wall" value={spxActiveOI?.callWall ?? null} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelRow label="SPX Put Wall" value={spxActiveOI?.putWall ?? null} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelRow label="SPX Magnet" value={spxActiveOI?.magnet ?? null} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
             <LevelRow label="SPX Gamma Wall" value={spxGex?.gammaWall ?? null} spot={spxGex?.spot ?? null} method="GEX" />
             <LevelRow label="SPX Gamma Flip" value={spxGex?.gammaFlip ?? null} spot={spxGex?.spot ?? null} method="GEX" />
           </LevelList>
-          <LevelList title="SPY Confirmation (OI-based)">
-            <LevelRow label="SPY Call Wall" value={spyGex?.oi.callWall ?? null} spot={spot} method="OI" />
-            <LevelRow label="SPY Put Wall" value={spyGex?.oi.putWall ?? null} spot={spot} method="OI" />
-            <LevelRow label="SPY Magnet" value={spyGex?.oi.magnet ?? null} spot={spot} method="OI" />
+          <LevelList title={`SPY Confirmation — ${wallMode === "active" ? "Active" : "Structural"} OI`}>
+            <LevelRow label="SPY Call Wall" value={spyActiveOI?.callWall ?? null} spot={spot} method="OI" mode={wallMode} />
+            <LevelRow label="SPY Put Wall" value={spyActiveOI?.putWall ?? null} spot={spot} method="OI" mode={wallMode} />
+            <LevelRow label="SPY Magnet" value={spyActiveOI?.magnet ?? null} spot={spot} method="OI" mode={wallMode} />
             <LevelRow label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} method="GEX" />
             <LevelRow label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} method="GEX" />
           </LevelList>
         </div>
         {/* Audit line — which expiration & strikes were actually used */}
-        {spxConfirm?.spxChain && (() => {
+        {spxConfirm?.spxChain && spxActiveOI && (() => {
           const ch = spxConfirm.spxChain;
-          const strikes = ch.strikes ?? [];
-          const min = strikes.length ? Math.min(...strikes.map((s) => s.strike)) : null;
-          const max = strikes.length ? Math.max(...strikes.map((s) => s.strike)) : null;
           const expCount = ch.expirations?.length ?? 0;
-          const usingOne = expCount <= 1 || strikes.every((s) => true);
+          const modeLabel = wallMode === "active"
+            ? `Active ±${(activeWindow * 100).toFixed(0)}%`
+            : "Structural Full Chain";
           return (
             <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1 text-[10px] font-mono text-muted-foreground leading-tight">
               <div>
-                <span className="text-foreground">SPX audit:</span> exp used{" "}
-                <span className="text-foreground">{ch.expiration}</span> · rows{" "}
-                <span className="text-foreground">{strikes.length}</span> · range{" "}
+                <span className="text-foreground">SPX audit:</span> exp{" "}
+                <span className="text-foreground">{ch.expiration}</span> · mode{" "}
+                <span className="text-foreground">{modeLabel}</span> · rows{" "}
+                <span className="text-foreground">{spxActiveOI.rowsUsed} / {spxActiveOI.rowsTotal}</span> · range{" "}
                 <span className="text-foreground">
-                  {min != null && max != null ? `${min}–${max}` : "—"}
+                  {spxActiveOI.minStrike != null && spxActiveOI.maxStrike != null
+                    ? `${spxActiveOI.minStrike}–${spxActiveOI.maxStrike}`
+                    : "—"}
                 </span>
                 {expCount > 1 && (
                   <span className="text-magnet"> · chain has {expCount} exps (only selected used)</span>
                 )}
               </div>
               <div>
-                Call Wall = highest Call OI · Put Wall = highest Put OI · Magnet = highest Total OI
+                Call Wall = highest Call OI {wallMode === "active" ? "in active window" : "across chain"} · Put Wall = highest Put OI · Magnet = highest Total OI
               </div>
             </div>
           );
@@ -660,17 +775,30 @@ function LevelRow({
   value,
   spot,
   method,
+  mode,
 }: {
   label: string;
   value: number | null;
   spot: number | null;
   method?: "OI" | "GEX";
+  mode?: "active" | "structural";
 }) {
   const dist = value != null && spot != null ? value - spot : null;
   return (
     <div className="flex items-center justify-between gap-2 border-b border-border/30 px-1 py-0.5 font-mono text-[11px] last:border-b-0">
       <span className="flex items-center gap-1 truncate text-muted-foreground">
         <span className="truncate">{label}</span>
+        {mode && method === "OI" && (
+          <span
+            className={`rounded px-1 py-[1px] text-[9px] font-semibold uppercase ${
+              mode === "active"
+                ? "bg-primary/15 text-primary"
+                : "bg-magnet/15 text-magnet"
+            }`}
+          >
+            {mode === "active" ? "ACT" : "STR"}
+          </span>
+        )}
         {method && (
           <span
             className={`rounded px-1 py-[1px] text-[9px] font-semibold uppercase ${
