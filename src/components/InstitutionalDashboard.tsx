@@ -748,17 +748,30 @@ function LevelRow({
   value,
   spot,
   method,
+  mode,
 }: {
   label: string;
   value: number | null;
   spot: number | null;
   method?: "OI" | "GEX";
+  mode?: "active" | "structural";
 }) {
   const dist = value != null && spot != null ? value - spot : null;
   return (
     <div className="flex items-center justify-between gap-2 border-b border-border/30 px-1 py-0.5 font-mono text-[11px] last:border-b-0">
       <span className="flex items-center gap-1 truncate text-muted-foreground">
         <span className="truncate">{label}</span>
+        {mode && method === "OI" && (
+          <span
+            className={`rounded px-1 py-[1px] text-[9px] font-semibold uppercase ${
+              mode === "active"
+                ? "bg-primary/15 text-primary"
+                : "bg-magnet/15 text-magnet"
+            }`}
+          >
+            {mode === "active" ? "ACT" : "STR"}
+          </span>
+        )}
         {method && (
           <span
             className={`rounded px-1 py-[1px] text-[9px] font-semibold uppercase ${
