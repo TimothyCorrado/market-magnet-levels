@@ -26,6 +26,12 @@ import {
   type PositioningChange,
   type WallMigration,
 } from "@/lib/positioning-diff";
+import {
+  analyzeInstitutional,
+  analyzeDealer,
+  fmtCompactSigned,
+  perRowInterpretation,
+} from "@/lib/institutional-analysis";
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
 type SpxConfirm = {
