@@ -500,7 +500,8 @@ export function InstitutionalDashboard({
                       <th className="px-1.5 py-0.5 text-right">Δ Put</th>
                       <th className="px-1.5 py-0.5 text-right">Δ Net GEX</th>
                       <th className="px-1.5 py-0.5 text-right">Dist</th>
-                      <th className="px-1.5 py-0.5">Interpretation</th>
+                      <th className="px-1.5 py-0.5">Institutional</th>
+                      <th className="px-1.5 py-0.5">Dealer Impact</th>
                     </tr>
                   </thead>
                   <tbody>
