@@ -301,6 +301,30 @@ export function InstitutionalDashboard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allChanges, expFilter, deltaScope, activeWindow, spxSpot, spySpot]);
 
+  // Institutional Activity (OI) + Dealer Impact (GEX) computed on the
+  // active-window filtered set so they align with what's shown below.
+  const institutional = useMemo(() => analyzeInstitutional(filtered), [filtered]);
+  const dealer = useMemo(() => analyzeDealer(filtered), [filtered]);
+
+  const shapeTone =
+    institutional.shape === "Upside Call Build"
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : institutional.shape === "Downside Hedge Build"
+        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        : institutional.shape === "Balanced / Strangle"
+          ? "border-sky-500/40 bg-sky-500/10 text-sky-300"
+          : institutional.shape === "Put Hedge Removal"
+            ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-200"
+            : institutional.shape === "Call Exposure Reduced"
+              ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+              : "border-border bg-secondary text-muted-foreground";
+  const dealerTone =
+    dealer.label === "Stabilizing"
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : dealer.label === "Volatility-supportive"
+        ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
+        : "border-border bg-secondary text-muted-foreground";
+
 
   const biasTone =
     summary.bias === "Upside Positioning Added"
