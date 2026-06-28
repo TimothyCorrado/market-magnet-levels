@@ -373,23 +373,58 @@ export function InstitutionalDashboard({
                 {summary.bias}
               </div>
             </div>
-            {summary.reasons.length === 0 ? (
-              <div className="text-[11px] text-muted-foreground">
-                No material positioning changes detected vs prior session.
+            {/* ---- Row 1: Institutional Activity (OI is the primary signal) ---- */}
+            <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
+                    Institutional Activity
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">Open Interest Δ · primary signal</span>
+                </div>
+                <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap ${shapeTone}`}>
+                  {institutional.shape}
+                </span>
               </div>
-            ) : (
-              <ul className="grid gap-x-3 gap-y-0.5 text-[11px] sm:grid-cols-2">
-                {summary.reasons.map((r) => (
-                  <li key={r.label} className="flex items-start gap-1">
-                    <span className="text-primary">•</span>
-                    <div className="min-w-0">
-                      <span className="font-semibold">{r.label}:</span>{" "}
-                      <span className="text-muted-foreground">{r.detail}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+              <div className="grid gap-x-3 gap-y-0.5 text-[11px] font-mono sm:grid-cols-2 lg:grid-cols-4">
+                <ActivityCell label="Calls Added" tone="up" c={institutional.callsAdded} field="deltaCallOI" />
+                <ActivityCell label="Puts Added" tone="down" c={institutional.putsAdded} field="deltaPutOI" />
+                <ActivityCell label="Calls Removed" tone="amber" c={institutional.callsRemoved} field="deltaCallOI" />
+                <ActivityCell label="Puts Removed" tone="up" c={institutional.putsRemoved} field="deltaPutOI" />
+              </div>
+            </div>
+
+            {/* ---- Row 2: Dealer Impact (GEX is confirmation/context only) ---- */}
+            <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-magnet">
+                    Dealer Impact
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">Net GEX Δ · confirmation only</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Tilt: <span className={
+                      dealer.tilt === "Positive" ? "text-emerald-300" :
+                      dealer.tilt === "Negative" ? "text-rose-300" : "text-foreground"
+                    }>{dealer.tilt}</span>
+                  </span>
+                  <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap ${dealerTone}`}>
+                    {dealer.label === "Stabilizing"
+                      ? "May be stabilizing"
+                      : dealer.label === "Volatility-supportive"
+                        ? "May support higher vol"
+                        : dealer.label}
+                  </span>
+                </div>
+              </div>
+              <div className="grid gap-x-3 gap-y-0.5 text-[11px] font-mono sm:grid-cols-2">
+                <GexCell label="Largest +Δ Net GEX" c={dealer.largestPosGex} tone="up" />
+                <GexCell label="Largest −Δ Net GEX" c={dealer.largestNegGex} tone="down" />
+              </div>
+            </div>
+
             {wallMigrations.length > 0 && (
               <div className="grid gap-1.5 sm:grid-cols-2">
                 {wallMigrations.map((w) => (
