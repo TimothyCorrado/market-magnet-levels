@@ -366,6 +366,20 @@ export function InstitutionalDashboard({
                 ))}
               </div>
             )}
+            {outsideActiveTop && (
+              <div className="rounded border border-amber-500/40 bg-amber-500/5 px-2 py-1 text-[10px] text-amber-300">
+                <span className="font-semibold">Large structural change outside active window:</span>{" "}
+                <span className="font-mono">
+                  {outsideActiveTop.symbol} {outsideActiveTop.strike}{" "}
+                  {Math.abs(outsideActiveTop.deltaPutOI) > Math.abs(outsideActiveTop.deltaCallOI) ? "Put" : "Call"}{" "}
+                  {fmtSigned(
+                    Math.abs(outsideActiveTop.deltaPutOI) > Math.abs(outsideActiveTop.deltaCallOI)
+                      ? outsideActiveTop.deltaPutOI
+                      : outsideActiveTop.deltaCallOI,
+                  )}
+                </span>
+              </div>
+            )}
           </section>
 
           {/* ============== Institutional Positioning Delta ============== */}
@@ -374,20 +388,33 @@ export function InstitutionalDashboard({
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
                 <p className="text-[10px] text-muted-foreground">
-                  Ranked by largest absolute OI change
+                  Ranked by largest absolute OI change ·{" "}
+                  {deltaScope === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Full Chain"}
                 </p>
               </div>
-              <FilterGroup
-                label="Exp"
-                value={expFilter}
-                onChange={(v) => setExpFilter(v as ExpFilter)}
-                options={[
-                  { v: "nearest", l: "Nearest" },
-                  { v: "weekly", l: "Weekly" },
-                  { v: "monthly", l: "Monthly" },
-                ]}
-              />
+              <div className="flex items-center gap-2">
+                <FilterGroup
+                  label="Scope"
+                  value={deltaScope}
+                  onChange={(v) => setDeltaScope(v as "active" | "full")}
+                  options={[
+                    { v: "active", l: "Active" },
+                    { v: "full", l: "Full" },
+                  ]}
+                />
+                <FilterGroup
+                  label="Exp"
+                  value={expFilter}
+                  onChange={(v) => setExpFilter(v as ExpFilter)}
+                  options={[
+                    { v: "nearest", l: "Nearest" },
+                    { v: "weekly", l: "Weekly" },
+                    { v: "monthly", l: "Monthly" },
+                  ]}
+                />
+              </div>
             </div>
+
 
             {filtered.length === 0 ? (
               <div className="text-[11px] text-muted-foreground">No changes match the current filters.</div>
