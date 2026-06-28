@@ -506,17 +506,19 @@ export function InstitutionalDashboard({
                   </thead>
                   <tbody>
                     {filtered.slice(0, 50).map((c, i) => {
-                      const tone =
-                        c.interpretation === "Upside positioning added" ||
-                        c.interpretation === "Gamma support increased"
-                          ? "text-emerald-300"
-                          : c.interpretation === "Downside protection added" ||
-                              c.interpretation === "Gamma resistance increased"
-                            ? "text-rose-300"
-                            : c.interpretation === "Upside exposure reduced" ||
-                                c.interpretation === "Downside protection removed"
-                              ? "text-amber-300"
+                      const interp = perRowInterpretation(c);
+                      const instTone = interp.institutional.startsWith("Upside")
+                        ? "text-emerald-300"
+                        : interp.institutional.startsWith("Downside") || interp.institutional.startsWith("Put build")
+                          ? "text-rose-300"
+                          : interp.institutional.includes("removal") || interp.institutional.includes("reduced") || interp.institutional.includes("cut")
+                            ? "text-amber-300"
+                            : interp.institutional === "Strangle build"
+                              ? "text-sky-300"
                               : "text-muted-foreground";
+                      const dealerTone =
+                        c.deltaNetGEX > 0 ? "text-emerald-300" :
+                        c.deltaNetGEX < 0 ? "text-rose-300" : "text-muted-foreground";
                       const highlight =
                         i === 0
                           ? "bg-primary/5 border-l-2 border-primary"
@@ -550,17 +552,17 @@ export function InstitutionalDashboard({
                             {fmtSigned(c.deltaPutOI)}
                           </td>
                           <td
-                            className={`px-1.5 py-0.5 text-right ${c.deltaNetGEX > 0 ? "text-emerald-300" : c.deltaNetGEX < 0 ? "text-rose-300" : ""}`}
+                            className={`px-1.5 py-0.5 text-right ${dealerTone}`}
                           >
-                            {c.deltaNetGEX >= 0 ? "+" : ""}
-                            {c.deltaNetGEX.toExponential(1)}
+                            {fmtCompactSigned(c.deltaNetGEX)}
                           </td>
                           <td className="px-1.5 py-0.5 text-right text-muted-foreground">
                             {c.distanceFromSpot != null
                               ? `${c.distanceFromSpot >= 0 ? "+" : ""}${c.distanceFromSpot.toFixed(2)}`
                               : "—"}
                           </td>
-                          <td className={`px-1.5 py-0.5 ${tone}`}>{c.interpretation}</td>
+                          <td className={`px-1.5 py-0.5 ${instTone}`}>{interp.institutional}</td>
+                          <td className={`px-1.5 py-0.5 ${dealerTone}`}>{interp.dealer}</td>
                         </tr>
                       );
                     })}
