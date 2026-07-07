@@ -83,13 +83,43 @@ export const saveChainSnapshot = createServerFn({ method: "POST" })
     return { ok: true, snap_date, snap_type };
   });
 
+export type ComparisonMode =
+  | "exact"
+  | "prior-day-cross-exp"
+  | "latest-historical"
+  | "none";
+
+export type PositioningDiffResult = {
+  today: ChainSnapshotRow[];
+  prior: ChainSnapshotRow[];
+  hasPrior: boolean;
+  priorIsDailyClose: boolean;
+  latestDate: string | null;
+  priorDate: string | null;
+  comparisonMode: ComparisonMode;
+  comparisonLabel: string;
+  /** Per-today-expiration diagnostics. */
+  matchDetails: Array<{
+    expiration: string;
+    matchKind: "exact" | "prior-day-cross-exp" | "latest-historical" | "none";
+    priorExpiration: string | null;
+    priorDate: string | null;
+    priorIsDailyClose: boolean;
+  }>;
+};
+
+function daysBetween(a: string, b: string): number {
+  const ta = Date.parse(`${a}T00:00:00Z`);
+  const tb = Date.parse(`${b}T00:00:00Z`);
+  if (!isFinite(ta) || !isFinite(tb)) return Number.POSITIVE_INFINITY;
+  return Math.abs(Math.round((ta - tb) / (1000 * 60 * 60 * 24)));
+}
+
 export const getPositioningDiff = createServerFn({ method: "GET" })
   .inputValidator((d: { symbol: string }) => ({ symbol: d.symbol.toUpperCase() }))
-  .handler(async ({ data }) => {
+  .handler(async ({ data }): Promise<PositioningDiffResult> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Pull up to ~30 trading days of snapshots. We need to scan a bit further
-    // because each (symbol, expiration) may have both intraday + daily_close.
     const { data: rows, error } = await supabaseAdmin
       .from("chain_snapshots" as never)
       .select("symbol,expiration,snap_date,snap_type,captured_at,spot,strikes")
@@ -100,22 +130,24 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
 
     if (error) throw new Error(error.message);
 
+    const empty: PositioningDiffResult = {
+      today: [],
+      prior: [],
+      hasPrior: false,
+      priorIsDailyClose: false,
+      latestDate: null,
+      priorDate: null,
+      comparisonMode: "none",
+      comparisonLabel: "No historical snapshot available",
+      matchDetails: [],
+    };
+
     const all = (rows ?? []) as unknown as ChainSnapshotRow[];
-    if (all.length === 0) {
-      return {
-        today: [] as ChainSnapshotRow[],
-        prior: [] as ChainSnapshotRow[],
-        hasPrior: false,
-        priorIsDailyClose: false,
-        latestDate: null as string | null,
-        priorDate: null as string | null,
-      };
-    }
+    if (all.length === 0) return empty;
 
     const latestDate = all[0].snap_date;
 
-    // "today" = latest snapshot per (expiration), regardless of type, on the
-    // latest available snap_date.
+    // "today" = latest snapshot per (expiration) on the latest snap_date.
     const today: ChainSnapshotRow[] = [];
     const seenExp = new Set<string>();
     for (const r of all) {
@@ -125,30 +157,101 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
       seenExp.add(r.expiration);
     }
 
-    // For each "today" expiration, find a prior snapshot from a STRICTLY
-    // earlier trading day. Prefer daily_close, fall back to most recent of
-    // any type on that earlier day.
-    let priorIsDailyClose = true;
-    let priorDate: string | null = null;
+    // All strictly-earlier snapshots for cross-expiration fallback.
+    const earlierAll = all.filter((r) => r.snap_date < latestDate);
+    // Pre-compute best cross-exp fallback (prefer daily_close on the newest
+    // earlier date, else most recent earlier snapshot).
+    let crossExpPick: ChainSnapshotRow | null = null;
+    if (earlierAll.length > 0) {
+      const newestEarlierDate = earlierAll[0].snap_date;
+      const sameDate = earlierAll.filter((r) => r.snap_date === newestEarlierDate);
+      const closes = sameDate.filter((r) => r.snap_type === "daily_close");
+      crossExpPick = closes[0] ?? sameDate[0] ?? earlierAll[0];
+    }
+
     const prior: ChainSnapshotRow[] = [];
+    const matchDetails: PositioningDiffResult["matchDetails"] = [];
+    let anyExact = false;
+    let anyCrossExp = false;
+    let priorIsDailyCloseAgg = true;
+    let priorDateAgg: string | null = null;
+
     for (const t of today) {
-      const earlier = all.filter(
-        (r) => r.expiration === t.expiration && r.snap_date < latestDate,
-      );
-      if (earlier.length === 0) continue;
-      const closes = earlier.filter((r) => r.snap_type === "daily_close");
-      const pick = closes[0] ?? earlier[0];
-      if (pick.snap_type !== "daily_close") priorIsDailyClose = false;
-      prior.push(pick);
-      if (!priorDate || pick.snap_date > priorDate) priorDate = pick.snap_date;
+      // Tier 1: exact expiration on a strictly earlier day.
+      const sameExpEarlier = earlierAll.filter((r) => r.expiration === t.expiration);
+      if (sameExpEarlier.length > 0) {
+        const closes = sameExpEarlier.filter((r) => r.snap_type === "daily_close");
+        const pick = closes[0] ?? sameExpEarlier[0];
+        prior.push(pick);
+        if (pick.snap_type !== "daily_close") priorIsDailyCloseAgg = false;
+        if (!priorDateAgg || pick.snap_date > priorDateAgg) priorDateAgg = pick.snap_date;
+        anyExact = true;
+        matchDetails.push({
+          expiration: t.expiration,
+          matchKind: "exact",
+          priorExpiration: pick.expiration,
+          priorDate: pick.snap_date,
+          priorIsDailyClose: pick.snap_type === "daily_close",
+        });
+        continue;
+      }
+
+      // Tier 2/3: cross-expiration fallback. Relabel the prior row's
+      // expiration to the today expiration so pairing by (symbol|expiration)
+      // still works downstream; strikes match by strike price.
+      if (crossExpPick) {
+        const relabelled: ChainSnapshotRow = { ...crossExpPick, expiration: t.expiration };
+        prior.push(relabelled);
+        if (crossExpPick.snap_type !== "daily_close") priorIsDailyCloseAgg = false;
+        if (!priorDateAgg || crossExpPick.snap_date > priorDateAgg) {
+          priorDateAgg = crossExpPick.snap_date;
+        }
+        anyCrossExp = true;
+        matchDetails.push({
+          expiration: t.expiration,
+          matchKind: "prior-day-cross-exp",
+          priorExpiration: crossExpPick.expiration,
+          priorDate: crossExpPick.snap_date,
+          priorIsDailyClose: crossExpPick.snap_type === "daily_close",
+        });
+        continue;
+      }
+
+      matchDetails.push({
+        expiration: t.expiration,
+        matchKind: "none",
+        priorExpiration: null,
+        priorDate: null,
+        priorIsDailyClose: false,
+      });
+    }
+
+    // Determine overall comparison mode and label.
+    let comparisonMode: ComparisonMode = "none";
+    let comparisonLabel = "No historical snapshot available";
+    if (anyExact) {
+      comparisonMode = "exact";
+      comparisonLabel = "Previous Snapshot (Same Expiration)";
+    } else if (anyCrossExp && priorDateAgg && latestDate) {
+      const gap = daysBetween(latestDate, priorDateAgg);
+      if (gap <= 5) {
+        comparisonMode = "prior-day-cross-exp";
+        comparisonLabel = "Previous Completed Trading Day";
+      } else {
+        comparisonMode = "latest-historical";
+        comparisonLabel = "Latest Historical Snapshot";
+      }
     }
 
     return {
       today,
       prior,
       hasPrior: prior.length > 0,
-      priorIsDailyClose: prior.length > 0 ? priorIsDailyClose : false,
+      priorIsDailyClose: prior.length > 0 ? priorIsDailyCloseAgg : false,
       latestDate,
-      priorDate,
+      priorDate: priorDateAgg,
+      comparisonMode,
+      comparisonLabel,
+      matchDetails,
     };
   });
