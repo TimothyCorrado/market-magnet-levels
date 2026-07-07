@@ -1260,6 +1260,39 @@ function VerificationStrip({
               <div>Latest: <span className="text-foreground">{snapshot.latestDate ?? "—"}</span></div>
               <div>Prior: <span className="text-foreground">{snapshot.priorDate ?? "—"}</span></div>
               <div>Prior is daily close: <span className="text-foreground">{String(snapshot.priorIsDailyClose)}</span></div>
+              <div className="pt-1 mt-1 border-t border-border/40">
+                <div className="font-semibold text-foreground">Snapshot Search</div>
+                <div>
+                  {snapshot.comparisonMode === "exact" ? (
+                    <span className="text-emerald-300">✓ Exact Expiration Found</span>
+                  ) : snapshot.comparisonMode === "none" ? (
+                    <span className="text-rose-300">✕ No Historical Snapshot</span>
+                  ) : (
+                    <span className="text-amber-300">⚠ Exact Expiration Missing</span>
+                  )}
+                </div>
+                <div>Comparison Mode: <span className="text-foreground">{snapshot.comparisonLabel}</span></div>
+                {snapshot.comparisonMode !== "exact" && snapshot.comparisonMode !== "none" && (
+                  <div>Fallback Used: <span className="text-foreground">{snapshot.comparisonLabel}</span></div>
+                )}
+              </div>
+              {(snapshot.spyMatchDetails.length > 0 || snapshot.spxMatchDetails.length > 0) && (
+                <div className="pt-1 mt-1 border-t border-border/40 space-y-0.5">
+                  <div className="font-semibold text-foreground">Per-Expiration Match</div>
+                  {snapshot.spyMatchDetails.map((m, i) => (
+                    <div key={`spy-${i}`} className="text-[9px]">
+                      SPY {m.expiration} → {m.matchKind}
+                      {m.priorDate ? ` (${m.priorDate}${m.priorExpiration && m.priorExpiration !== m.expiration ? ` · ${m.priorExpiration}` : ""})` : ""}
+                    </div>
+                  ))}
+                  {snapshot.spxMatchDetails.map((m, i) => (
+                    <div key={`spx-${i}`} className="text-[9px]">
+                      SPX {m.expiration} → {m.matchKind}
+                      {m.priorDate ? ` (${m.priorDate}${m.priorExpiration && m.priorExpiration !== m.expiration ? ` · ${m.priorExpiration}` : ""})` : ""}
+                    </div>
+                  ))}
+                </div>
+              )}
               {snapshot.error && <div className="text-rose-300">✕ {snapshot.error}</div>}
             </div>
           }
