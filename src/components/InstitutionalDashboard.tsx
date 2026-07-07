@@ -354,7 +354,7 @@ export function InstitutionalDashboard({
   return (
     <div className="space-y-2">
       {!hasPrior ? (
-        /* ====== Compact merged Summary + Delta when no prior snapshot ====== */
+        /* ====== Compact merged Summary + Delta when no history at all ====== */
         <section className="rounded-lg border border-border bg-card px-3 py-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -364,7 +364,7 @@ export function InstitutionalDashboard({
               </span>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              No prior snapshot yet — delta available next trading day.
+              No historical snapshot available. Positioning changes will appear after today&apos;s snapshot is saved.
             </p>
           </div>
         </section>
@@ -376,13 +376,16 @@ export function InstitutionalDashboard({
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Summary</h3>
                 <p className="text-[10px] text-muted-foreground/90">
-                  <span className="font-mono">{priorDate ?? "—"}</span> →{" "}
+                  Comparing: <span className="font-mono">{priorDate ?? "—"}</span> →{" "}
                   <span className="font-mono">{latestDate ?? "—"}</span> · SPY + SPX ·{" "}
-                  {priorIsDailyClose ? (
-                    <span className="text-emerald-300">Official Daily Close</span>
-                  ) : (
-                    <span className="text-amber-300">Most recent completed day</span>
-                  )}
+                  <span className={
+                    comparisonMode === "exact" ? "text-emerald-300"
+                    : comparisonMode === "prior-day-cross-exp" ? "text-sky-300"
+                    : "text-amber-300"
+                  }>{comparisonLabel}</span>
+                  {priorIsDailyClose && comparisonMode === "exact" ? (
+                    <span className="text-emerald-300"> · Official Daily Close</span>
+                  ) : null}
                 </p>
               </div>
               <div className={`rounded border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${biasTone}`}>
