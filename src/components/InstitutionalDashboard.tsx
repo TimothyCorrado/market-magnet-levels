@@ -240,6 +240,22 @@ export function InstitutionalDashboard({
     (spxDiff.data?.priorIsDailyClose ?? false);
   const latestDate = spyDiff.data?.latestDate ?? spxDiff.data?.latestDate ?? null;
   const priorDate = spyDiff.data?.priorDate ?? spxDiff.data?.priorDate ?? null;
+  // Overall comparison mode across SPY + SPX. Prefer exact if either has it,
+  // else prior-day-cross-exp, else latest-historical, else none.
+  const modeRank = { exact: 3, "prior-day-cross-exp": 2, "latest-historical": 1, none: 0 } as const;
+  const comparisonMode: "exact" | "prior-day-cross-exp" | "latest-historical" | "none" = (() => {
+    const a = spyDiff.data?.comparisonMode ?? "none";
+    const b = spxDiff.data?.comparisonMode ?? "none";
+    return (modeRank[a] >= modeRank[b] ? a : b) as typeof a;
+  })();
+  const comparisonLabel =
+    comparisonMode === "exact"
+      ? "Previous Snapshot (Same Expiration)"
+      : comparisonMode === "prior-day-cross-exp"
+        ? "Previous Completed Trading Day"
+        : comparisonMode === "latest-historical"
+          ? "Latest Historical Snapshot"
+          : "No historical snapshot available";
 
   // Filters — symbol is always Combined (SPX + SPY auto). Expiration buckets
   // mirror the user's three trading horizons.
@@ -338,7 +354,7 @@ export function InstitutionalDashboard({
   return (
     <div className="space-y-2">
       {!hasPrior ? (
-        /* ====== Compact merged Summary + Delta when no prior snapshot ====== */
+        /* ====== Compact merged Summary + Delta when no history at all ====== */
         <section className="rounded-lg border border-border bg-card px-3 py-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -348,7 +364,7 @@ export function InstitutionalDashboard({
               </span>
             </div>
             <p className="text-[11px] text-muted-foreground">
-              No prior snapshot yet — delta available next trading day.
+              No historical snapshot available. Positioning changes will appear after today&apos;s snapshot is saved.
             </p>
           </div>
         </section>
@@ -360,13 +376,16 @@ export function InstitutionalDashboard({
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Summary</h3>
                 <p className="text-[10px] text-muted-foreground/90">
-                  <span className="font-mono">{priorDate ?? "—"}</span> →{" "}
+                  Comparing: <span className="font-mono">{priorDate ?? "—"}</span> →{" "}
                   <span className="font-mono">{latestDate ?? "—"}</span> · SPY + SPX ·{" "}
-                  {priorIsDailyClose ? (
-                    <span className="text-emerald-300">Official Daily Close</span>
-                  ) : (
-                    <span className="text-amber-300">Most recent completed day</span>
-                  )}
+                  <span className={
+                    comparisonMode === "exact" ? "text-emerald-300"
+                    : comparisonMode === "prior-day-cross-exp" ? "text-sky-300"
+                    : "text-amber-300"
+                  }>{comparisonLabel}</span>
+                  {priorIsDailyClose && comparisonMode === "exact" ? (
+                    <span className="text-emerald-300"> · Official Daily Close</span>
+                  ) : null}
                 </p>
               </div>
               <div className={`rounded border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${biasTone}`}>
@@ -454,7 +473,16 @@ export function InstitutionalDashboard({
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
                 <p className="text-[10px] text-muted-foreground">
-                  Ranked by largest absolute OI change ·{" "}
+                  Comparison:{" "}
+                  <span className={
+                    comparisonMode === "exact" ? "text-emerald-300"
+                    : comparisonMode === "prior-day-cross-exp" ? "text-sky-300"
+                    : "text-amber-300"
+                  }>{comparisonLabel}</span>
+                  {priorDate && latestDate ? (
+                    <> · <span className="font-mono">{priorDate}</span> → <span className="font-mono">{latestDate}</span></>
+                  ) : null}
+                  {" · "}Ranked by largest absolute OI change ·{" "}
                   {deltaScope === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Full Chain"}
                 </p>
               </div>
@@ -769,6 +797,10 @@ export function InstitutionalDashboard({
           latestDate,
           priorDate,
           priorIsDailyClose,
+          comparisonMode,
+          comparisonLabel,
+          spyMatchDetails: spyDiff.data?.matchDetails ?? [],
+          spxMatchDetails: spxDiff.data?.matchDetails ?? [],
           error: saveMut.error instanceof Error ? saveMut.error.message : null,
         }}
         debug={{
@@ -777,6 +809,8 @@ export function InstitutionalDashboard({
           latestDate,
           priorDate,
           priorIsDailyClose,
+          comparisonMode,
+          comparisonLabel,
           spxStrikes: spxGex?.rows?.length ?? 0,
           spxPrice: spxConfirm?.spxPrice ?? null,
           ratio,
@@ -1116,6 +1150,10 @@ function VerificationStrip({
     latestDate: string | null;
     priorDate: string | null;
     priorIsDailyClose: boolean;
+    comparisonMode: "exact" | "prior-day-cross-exp" | "latest-historical" | "none";
+    comparisonLabel: string;
+    spyMatchDetails: Array<{ expiration: string; matchKind: string; priorExpiration: string | null; priorDate: string | null; priorIsDailyClose: boolean }>;
+    spxMatchDetails: Array<{ expiration: string; matchKind: string; priorExpiration: string | null; priorDate: string | null; priorIsDailyClose: boolean }>;
     error: string | null;
   };
   debug: Record<string, unknown>;
@@ -1222,6 +1260,39 @@ function VerificationStrip({
               <div>Latest: <span className="text-foreground">{snapshot.latestDate ?? "—"}</span></div>
               <div>Prior: <span className="text-foreground">{snapshot.priorDate ?? "—"}</span></div>
               <div>Prior is daily close: <span className="text-foreground">{String(snapshot.priorIsDailyClose)}</span></div>
+              <div className="pt-1 mt-1 border-t border-border/40">
+                <div className="font-semibold text-foreground">Snapshot Search</div>
+                <div>
+                  {snapshot.comparisonMode === "exact" ? (
+                    <span className="text-emerald-300">✓ Exact Expiration Found</span>
+                  ) : snapshot.comparisonMode === "none" ? (
+                    <span className="text-rose-300">✕ No Historical Snapshot</span>
+                  ) : (
+                    <span className="text-amber-300">⚠ Exact Expiration Missing</span>
+                  )}
+                </div>
+                <div>Comparison Mode: <span className="text-foreground">{snapshot.comparisonLabel}</span></div>
+                {snapshot.comparisonMode !== "exact" && snapshot.comparisonMode !== "none" && (
+                  <div>Fallback Used: <span className="text-foreground">{snapshot.comparisonLabel}</span></div>
+                )}
+              </div>
+              {(snapshot.spyMatchDetails.length > 0 || snapshot.spxMatchDetails.length > 0) && (
+                <div className="pt-1 mt-1 border-t border-border/40 space-y-0.5">
+                  <div className="font-semibold text-foreground">Per-Expiration Match</div>
+                  {snapshot.spyMatchDetails.map((m, i) => (
+                    <div key={`spy-${i}`} className="text-[9px]">
+                      SPY {m.expiration} → {m.matchKind}
+                      {m.priorDate ? ` (${m.priorDate}${m.priorExpiration && m.priorExpiration !== m.expiration ? ` · ${m.priorExpiration}` : ""})` : ""}
+                    </div>
+                  ))}
+                  {snapshot.spxMatchDetails.map((m, i) => (
+                    <div key={`spx-${i}`} className="text-[9px]">
+                      SPX {m.expiration} → {m.matchKind}
+                      {m.priorDate ? ` (${m.priorDate}${m.priorExpiration && m.priorExpiration !== m.expiration ? ` · ${m.priorExpiration}` : ""})` : ""}
+                    </div>
+                  ))}
+                </div>
+              )}
               {snapshot.error && <div className="text-rose-300">✕ {snapshot.error}</div>}
             </div>
           }
