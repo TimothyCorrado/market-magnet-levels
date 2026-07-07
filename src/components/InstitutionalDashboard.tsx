@@ -473,7 +473,16 @@ export function InstitutionalDashboard({
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
                 <p className="text-[10px] text-muted-foreground">
-                  Ranked by largest absolute OI change ·{" "}
+                  Comparison:{" "}
+                  <span className={
+                    comparisonMode === "exact" ? "text-emerald-300"
+                    : comparisonMode === "prior-day-cross-exp" ? "text-sky-300"
+                    : "text-amber-300"
+                  }>{comparisonLabel}</span>
+                  {priorDate && latestDate ? (
+                    <> · <span className="font-mono">{priorDate}</span> → <span className="font-mono">{latestDate}</span></>
+                  ) : null}
+                  {" · "}Ranked by largest absolute OI change ·{" "}
                   {deltaScope === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Full Chain"}
                 </p>
               </div>
