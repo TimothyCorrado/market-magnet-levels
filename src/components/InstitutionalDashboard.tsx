@@ -797,6 +797,10 @@ export function InstitutionalDashboard({
           latestDate,
           priorDate,
           priorIsDailyClose,
+          comparisonMode,
+          comparisonLabel,
+          spyMatchDetails: spyDiff.data?.matchDetails ?? [],
+          spxMatchDetails: spxDiff.data?.matchDetails ?? [],
           error: saveMut.error instanceof Error ? saveMut.error.message : null,
         }}
         debug={{
@@ -805,6 +809,8 @@ export function InstitutionalDashboard({
           latestDate,
           priorDate,
           priorIsDailyClose,
+          comparisonMode,
+          comparisonLabel,
           spxStrikes: spxGex?.rows?.length ?? 0,
           spxPrice: spxConfirm?.spxPrice ?? null,
           ratio,
