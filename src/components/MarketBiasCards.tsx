@@ -98,7 +98,7 @@ export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate
             {(["intraday", "weekly", "monthly"] as const).map((s) => (
               <button
                 key={s}
-                onClick={() => setScope(s)}
+                onClick={() => onScopeChange(s)}
                 className={`px-1.5 py-0.5 transition ${
                   scope === s
                     ? "bg-primary text-primary-foreground"
