@@ -98,11 +98,11 @@ function currentBalanceLabel(callShare: number): {
   tone: string;
 } {
   if (callShare >= 0.65)
-    return { label: "Strongly Call-Heavy", tone: "text-sky-300" };
-  if (callShare >= 0.55) return { label: "Call-Heavy", tone: "text-sky-200" };
+    return { label: "Strongly Call-Heavy", tone: "text-emerald-300" };
+  if (callShare >= 0.55) return { label: "Call-Heavy", tone: "text-emerald-200" };
   if (callShare > 0.45) return { label: "Balanced", tone: "text-muted-foreground" };
-  if (callShare > 0.35) return { label: "Put-Heavy", tone: "text-amber-200" };
-  return { label: "Strongly Put-Heavy", tone: "text-amber-300" };
+  if (callShare > 0.35) return { label: "Put-Heavy", tone: "text-rose-200" };
+  return { label: "Strongly Put-Heavy", tone: "text-rose-300" };
 }
 
 // Intraday flow labels — describe WHAT changed today. Not directional.
@@ -117,14 +117,14 @@ function intradayFlowLabel(dc: number, dp: number): {
   const sameSignPos = dc > 0 && dp > 0;
   const sameSignNeg = dc < 0 && dp < 0;
   if (dc > 0 && dp < 0 && adc >= 500 && adp >= 500)
-    return { label: "Calls Added Dominant", tone: "text-sky-300" };
+    return { label: "Calls Added Dominant", tone: "text-emerald-300" };
   if (dc < 0 && dp > 0 && adc >= 500 && adp >= 500)
-    return { label: "Puts Added Dominant", tone: "text-amber-300" };
+    return { label: "Puts Added Dominant", tone: "text-rose-300" };
   if (sameSignPos) {
     if (adc >= adp * 1.3)
-      return { label: "Calls Added Dominant", tone: "text-sky-300" };
+      return { label: "Calls Added Dominant", tone: "text-emerald-300" };
     if (adp >= adc * 1.3)
-      return { label: "Puts Added Dominant", tone: "text-amber-300" };
+      return { label: "Puts Added Dominant", tone: "text-rose-300" };
     return { label: "Mixed", tone: "text-muted-foreground" };
   }
   if (sameSignNeg) {
@@ -135,9 +135,9 @@ function intradayFlowLabel(dc: number, dp: number): {
     return { label: "Mixed", tone: "text-muted-foreground" };
   }
   if (dc > 0 && dp === 0)
-    return { label: "Calls Added Dominant", tone: "text-sky-300" };
+    return { label: "Calls Added Dominant", tone: "text-emerald-300" };
   if (dp > 0 && dc === 0)
-    return { label: "Puts Added Dominant", tone: "text-amber-300" };
+    return { label: "Puts Added Dominant", tone: "text-rose-300" };
   if (dc < 0 && dp === 0)
     return { label: "Calls Removed Dominant", tone: "text-muted-foreground" };
   if (dp < 0 && dc === 0)
@@ -159,16 +159,16 @@ function modelRead(a: ExpAgg): { label: string; tone: string } {
 
   // Low activity → concentration only informs a soft read.
   if (flowTotal < 500) {
-    if (callShare >= 0.6) return { label: "Call-heavy concentration", tone: "text-sky-300" };
-    if (callShare <= 0.4) return { label: "Put-heavy concentration", tone: "text-amber-300" };
+    if (callShare >= 0.6) return { label: "Call-heavy concentration", tone: "text-emerald-300" };
+    if (callShare <= 0.4) return { label: "Put-heavy concentration", tone: "text-rose-300" };
     return { label: "Neutral positioning", tone: "text-muted-foreground" };
   }
 
   // Opposite-direction flow
   if (dc > 0 && dp < 0 && adc >= 500 && adp >= 500)
-    return { label: "Upside exposure increasing", tone: "text-sky-300" };
+    return { label: "Upside exposure increasing", tone: "text-emerald-300" };
   if (dc < 0 && dp > 0 && adc >= 500 && adp >= 500)
-    return { label: "Downside protection increasing", tone: "text-amber-300" };
+    return { label: "Downside protection increasing", tone: "text-rose-300" };
 
   // Both removed
   if (dc < 0 && dp < 0 && flowTotal >= 1000)
@@ -180,14 +180,14 @@ function modelRead(a: ExpAgg): { label: string; tone: string } {
       const strong = callShare >= 0.55;
       return {
         label: strong ? "Aggressive upside positioning" : "Upside exposure increasing",
-        tone: "text-sky-300",
+        tone: "text-emerald-300",
       };
     }
     if (adp >= adc * 1.5 && adp >= 1000) {
       const strong = callShare <= 0.45;
       return {
         label: strong ? "Defensive positioning" : "Downside protection increasing",
-        tone: "text-amber-300",
+        tone: "text-rose-300",
       };
     }
     return { label: "Balanced positioning", tone: "text-muted-foreground" };
@@ -195,9 +195,9 @@ function modelRead(a: ExpAgg): { label: string; tone: string } {
 
   // Only one side moved meaningfully
   if (dc > 0 && adc >= 1000)
-    return { label: "Upside exposure increasing", tone: "text-sky-300" };
+    return { label: "Upside exposure increasing", tone: "text-emerald-300" };
   if (dp > 0 && adp >= 1000)
-    return { label: "Downside protection increasing", tone: "text-amber-300" };
+    return { label: "Downside protection increasing", tone: "text-rose-300" };
   if (dc < 0 && adc >= 1000)
     return { label: "Positioning reduced", tone: "text-muted-foreground" };
   if (dp < 0 && adp >= 1000)
@@ -235,8 +235,8 @@ function ShareBars({
         </span>
       </div>
       <div className="flex h-1.5 overflow-hidden rounded bg-secondary">
-        <div className="bg-sky-500/70" style={{ width: `${callPct}%` }} />
-        <div className="bg-amber-500/70" style={{ width: `${putPct}%` }} />
+        <div className="bg-emerald-500/70" style={{ width: `${callPct}%` }} />
+        <div className="bg-rose-500/70" style={{ width: `${putPct}%` }} />
       </div>
     </div>
   );
@@ -474,7 +474,7 @@ export function ExpirationBreakdown({
                   <td
                     className={`px-1.5 py-0.5 text-right ${
                       r.intradayCallChange > 0
-                        ? "text-sky-300"
+                        ? "text-emerald-300"
                         : r.intradayCallChange < 0
                           ? "text-muted-foreground"
                           : ""
@@ -485,7 +485,7 @@ export function ExpirationBreakdown({
                   <td
                     className={`px-1.5 py-0.5 text-right ${
                       r.intradayPutChange > 0
-                        ? "text-amber-300"
+                        ? "text-rose-300"
                         : r.intradayPutChange < 0
                           ? "text-muted-foreground"
                           : ""
