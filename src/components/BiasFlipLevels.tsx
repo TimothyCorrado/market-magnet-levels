@@ -15,6 +15,7 @@ import {
   type MarketBiasResult,
 } from "@/lib/market-bias";
 import type { PositioningChange } from "@/lib/positioning-diff";
+import { fmtCTCompact } from "@/lib/format-ct";
 
 type Props = {
   scopedChanges: PositioningChange[];
@@ -25,6 +26,7 @@ type Props = {
   hasSpot: boolean;
   isStale: boolean;
   latestDate: string | null;
+  latestCapturedAt?: string | null;
 };
 
 const CLASS_ORDER: BiasClassification[] = [
