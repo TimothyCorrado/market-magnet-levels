@@ -395,7 +395,9 @@ export function ExpirationBreakdown({
             <div className="flex items-center justify-between text-[11px] font-mono">
               <span>Current OI</span>
               <span>
-                C {fmtK(summary.callOI)} · P {fmtK(summary.putOI)}
+                <span className="text-emerald-300">C {fmtK(summary.callOI)}</span>
+                <span className="text-muted-foreground"> · </span>
+                <span className="text-rose-300">P {fmtK(summary.putOI)}</span>
               </span>
             </div>
             <ShareBars
@@ -408,7 +410,9 @@ export function ExpirationBreakdown({
             <div className="flex items-center justify-between text-[11px] font-mono">
               <span>Intraday Change</span>
               <span>
-                ΔC {fmtSignedK(summary.dCall)} · ΔP {fmtSignedK(summary.dPut)}
+                <span className="text-emerald-300">ΔC {fmtSignedK(summary.dCall)}</span>
+                <span className="text-muted-foreground"> · </span>
+                <span className="text-rose-300">ΔP {fmtSignedK(summary.dPut)}</span>
               </span>
             </div>
             <ShareBars
