@@ -88,16 +88,18 @@ function fmtSignedK(n: number): string {
   return `${n > 0 ? "+" : "−"}${s}`;
 }
 
+// Concentration labels — describe WHERE OI sits. Not directional.
+// Colors: Call-Heavy = blue/green, Put-Heavy = orange, Balanced = gray.
 function currentBalanceLabel(callShare: number): {
   label: string;
   tone: string;
 } {
   if (callShare >= 0.65)
-    return { label: "Strongly Call-Heavy", tone: "text-emerald-300" };
-  if (callShare >= 0.55) return { label: "Call-Heavy", tone: "text-emerald-200" };
-  if (callShare > 0.45) return { label: "Balanced", tone: "text-foreground" };
-  if (callShare > 0.35) return { label: "Put-Heavy", tone: "text-rose-200" };
-  return { label: "Strongly Put-Heavy", tone: "text-rose-300" };
+    return { label: "Strongly Call-Heavy", tone: "text-sky-300" };
+  if (callShare >= 0.55) return { label: "Call-Heavy", tone: "text-sky-200" };
+  if (callShare > 0.45) return { label: "Balanced", tone: "text-muted-foreground" };
+  if (callShare > 0.35) return { label: "Put-Heavy", tone: "text-amber-200" };
+  return { label: "Strongly Put-Heavy", tone: "text-amber-300" };
 }
 
 function intradayFlowLabel(dc: number, dp: number): {
