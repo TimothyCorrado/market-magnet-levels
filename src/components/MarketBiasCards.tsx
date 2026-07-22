@@ -16,6 +16,7 @@ import {
   type MarketBiasResult,
 } from "@/lib/market-bias";
 import type { DealerImpact } from "@/lib/institutional-analysis";
+import { fmtCTFull } from "@/lib/format-ct";
 
 type Props = {
   bias: MarketBiasResult;
@@ -23,6 +24,8 @@ type Props = {
   scope: ExpScope;
   onScopeChange: (s: ExpScope) => void;
   latestDate: string | null;
+  latestCapturedAt?: string | null;
+  priorCapturedAt?: string | null;
 };
 
 function classificationTone(c: BiasClassification): string {
