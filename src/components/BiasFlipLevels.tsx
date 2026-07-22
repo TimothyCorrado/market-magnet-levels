@@ -467,16 +467,17 @@ export function BiasFlipLevels({
             </ol>
           )}
 
-          <div className="pt-1 border-t border-border/40">
-            <button
-              type="button"
-              onClick={() => setShowDebug((v) => !v)}
-              className="text-[10px] text-muted-foreground hover:text-foreground underline"
-            >
-              {showDebug ? "Hide" : "Show"} debug table ({analysis.samples.length} samples · parity{" "}
-              {analysis.parityOk ? "✓" : "⚠"})
-            </button>
-            {showDebug && (
+          {isDev && (
+            <div className="pt-1 border-t border-border/40">
+              <button
+                type="button"
+                onClick={() => setShowDebug((v) => !v)}
+                className="text-[10px] text-muted-foreground hover:text-foreground underline"
+              >
+                {showDebug ? "Hide" : "Show"} debug table ({analysis.samples.length} samples · parity{" "}
+                {analysis.parityOk ? "✓" : "⚠"})
+              </button>
+              {showDebug && (
               <div className="mt-1 max-h-56 overflow-auto rounded border border-border/60 bg-secondary/20">
                 <table className="w-full text-[10px] font-mono">
                   <thead className="sticky top-0 bg-secondary/80 text-muted-foreground">
