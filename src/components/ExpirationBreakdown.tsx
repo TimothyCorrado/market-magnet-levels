@@ -362,10 +362,10 @@ export function ExpirationBreakdown({
       <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
-            All Selected Expirations
+            Positioning Summary — All Selected Expirations
           </span>
           <span className={`rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold ${summaryModel.tone}`}>
-            {summaryModel.label}
+            Model Interpretation: {summaryModel.label}
           </span>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
