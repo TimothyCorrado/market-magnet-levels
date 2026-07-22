@@ -102,6 +102,7 @@ function currentBalanceLabel(callShare: number): {
   return { label: "Strongly Put-Heavy", tone: "text-amber-300" };
 }
 
+// Intraday flow labels — describe WHAT changed today. Not directional.
 function intradayFlowLabel(dc: number, dp: number): {
   label: string;
   tone: string;
@@ -112,35 +113,33 @@ function intradayFlowLabel(dc: number, dp: number): {
   if (total < 500) return { label: "Low Activity", tone: "text-muted-foreground" };
   const sameSignPos = dc > 0 && dp > 0;
   const sameSignNeg = dc < 0 && dp < 0;
-  // Opposite direction: build one side / removal other side
   if (dc > 0 && dp < 0 && adc >= 500 && adp >= 500)
-    return { label: "Call build / Put removal", tone: "text-emerald-300" };
+    return { label: "Calls Added Dominant", tone: "text-sky-300" };
   if (dc < 0 && dp > 0 && adc >= 500 && adp >= 500)
-    return { label: "Call removal / Put build", tone: "text-rose-300" };
+    return { label: "Puts Added Dominant", tone: "text-amber-300" };
   if (sameSignPos) {
     if (adc >= adp * 1.3)
-      return { label: "Calls Added Dominant", tone: "text-emerald-300" };
+      return { label: "Calls Added Dominant", tone: "text-sky-300" };
     if (adp >= adc * 1.3)
-      return { label: "Puts Added Dominant", tone: "text-rose-300" };
-    return { label: "Mixed / Balanced", tone: "text-muted-foreground" };
+      return { label: "Puts Added Dominant", tone: "text-amber-300" };
+    return { label: "Mixed", tone: "text-muted-foreground" };
   }
   if (sameSignNeg) {
     if (adc >= adp * 1.3)
-      return { label: "Calls Removed Dominant", tone: "text-amber-300" };
+      return { label: "Calls Removed Dominant", tone: "text-muted-foreground" };
     if (adp >= adc * 1.3)
-      return { label: "Puts Removed Dominant", tone: "text-amber-300" };
-    return { label: "Mixed / Balanced", tone: "text-muted-foreground" };
+      return { label: "Puts Removed Dominant", tone: "text-muted-foreground" };
+    return { label: "Mixed", tone: "text-muted-foreground" };
   }
-  // Single side only
   if (dc > 0 && dp === 0)
-    return { label: "Calls Added Dominant", tone: "text-emerald-300" };
+    return { label: "Calls Added Dominant", tone: "text-sky-300" };
   if (dp > 0 && dc === 0)
-    return { label: "Puts Added Dominant", tone: "text-rose-300" };
+    return { label: "Puts Added Dominant", tone: "text-amber-300" };
   if (dc < 0 && dp === 0)
-    return { label: "Calls Removed Dominant", tone: "text-amber-300" };
+    return { label: "Calls Removed Dominant", tone: "text-muted-foreground" };
   if (dp < 0 && dc === 0)
-    return { label: "Puts Removed Dominant", tone: "text-amber-300" };
-  return { label: "Mixed / Balanced", tone: "text-muted-foreground" };
+    return { label: "Puts Removed Dominant", tone: "text-muted-foreground" };
+  return { label: "Mixed", tone: "text-muted-foreground" };
 }
 
 // Model Interpretation — describes the SHAPE of positioning, never claims
