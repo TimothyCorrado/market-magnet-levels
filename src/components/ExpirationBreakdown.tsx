@@ -329,7 +329,8 @@ export function ExpirationBreakdown({
   return (
     <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 space-y-1">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
             Calls vs Puts by Expiration
             <span
@@ -345,6 +346,9 @@ export function ExpirationBreakdown({
             Neither implies direction on its own — see the Positioning Bias card for
             Bullish/Bearish classification.
           </p>
+          {(latestCapturedAt || priorCapturedAt) && (
+            <ComparisonTimestamps priorIso={priorCapturedAt} latestIso={latestCapturedAt} compact />
+          )}
         </div>
         <div className="flex overflow-hidden rounded-md border border-border text-[10px]">
           {(["nearest", "weekly", "monthly", "all"] as const).map((f) => (
