@@ -371,8 +371,9 @@ export function ExpirationBreakdown({
             <span className="text-muted-foreground">— option type only, not direction</span>
           </div>
           {(latestCapturedAt || priorCapturedAt) && (
-            <ComparisonTimestamps priorIso={priorCapturedAt} latestIso={latestCapturedAt} compact />
+            <ComparisonTimestamps priorIso={priorCapturedAt} latestIso={latestCapturedAt} />
           )}
+
         </div>
         <div className="flex overflow-hidden rounded-md border border-border text-[10px]">
           {(["nearest", "weekly", "monthly", "all"] as const).map((f) => (
