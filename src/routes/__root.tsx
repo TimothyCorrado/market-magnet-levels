@@ -79,14 +79,18 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Lovable App" },
-      { name: "description", content: "Lovable Generated Project" },
+      { title: "ShowzMarketWallz — Options Support, Resistance & Magnet Levels" },
+      { name: "description", content: "Free, simple options-based support, resistance and magnet levels for SPY, QQQ and major tickers using Yahoo Finance data." },
       { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Lovable App" },
-      { property: "og:description", content: "Lovable Generated Project" },
+      { property: "og:title", content: "ShowzMarketWallz — Options Support, Resistance & Magnet Levels" },
+      { property: "og:description", content: "Free, simple options-based support, resistance and magnet levels for SPY, QQQ and major tickers using Yahoo Finance data." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },
+      { name: "twitter:title", content: "ShowzMarketWallz — Options Support, Resistance & Magnet Levels" },
+      { name: "twitter:description", content: "Free, simple options-based support, resistance and magnet levels for SPY, QQQ and major tickers using Yahoo Finance data." },
+      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/9300ba96-2f27-494b-b57a-96f845159575/id-preview-2b09099d--9b1f6e80-a1a0-4027-9775-e770e8effec7.lovable.app-1784686406379.png" },
+      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/9300ba96-2f27-494b-b57a-96f845159575/id-preview-2b09099d--9b1f6e80-a1a0-4027-9775-e770e8effec7.lovable.app-1784686406379.png" },
     ],
     links: [
       {

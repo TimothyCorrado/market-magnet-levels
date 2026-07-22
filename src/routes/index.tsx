@@ -62,11 +62,11 @@ export const Route = createFileRoute("/")({
         content:
           "Free, simple options-based support, resistance and magnet levels for SPY, QQQ and major tickers using Yahoo Finance data.",
       },
-      { property: "og:title", content: "ShowzMarketWallz" },
+      { property: "og:title", content: "ShowzMarketWallz — Options Support, Resistance & Magnet Levels" },
       {
         property: "og:description",
         content:
-          "Call walls, put walls, OI magnets and estimated gamma levels in a clean dashboard.",
+          "Free, simple options-based support, resistance and magnet levels for SPY, QQQ and major tickers using Yahoo Finance data.",
       },
     ],
   }),
