@@ -1,41 +1,29 @@
 // Compact "Positioning Bias" + "Gamma Regime" summary cards.
 // Directional bias and gamma regime are intentionally shown as SEPARATE
 // concepts — positive gamma is a volatility read, not a bullish call.
+//
+// Scope + bias are OWNED BY THE PARENT (InstitutionalDashboard) so this card
+// and BiasFlipLevels evaluate the exact same rows, timeframe, and result at
+// the live spot. Do not recompute bias here.
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
-  computeMarketBias,
   describeGammaRegime,
   type BiasClassification,
   type BiasConfidence,
   type BiasContributor,
+  type ExpScope,
+  type MarketBiasResult,
 } from "@/lib/market-bias";
-import type { PositioningChange } from "@/lib/positioning-diff";
 import type { DealerImpact } from "@/lib/institutional-analysis";
 
-type ExpScope = "intraday" | "weekly" | "monthly";
-
 type Props = {
-  allChanges: PositioningChange[];
+  bias: MarketBiasResult;
   dealer: DealerImpact;
-  hasSpot: boolean;
-  isStale: boolean;
+  scope: ExpScope;
+  onScopeChange: (s: ExpScope) => void;
   latestDate: string | null;
 };
-
-function classifyExp(exp: string): "intraday" | "weekly" | "monthly" {
-  const [y, m, d] = exp.split("-").map(Number);
-  if (!y || !m || !d) return "weekly";
-  const expDate = new Date(Date.UTC(y, m - 1, d));
-  const now = new Date();
-  const dte = Math.round(
-    (expDate.getTime() - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) /
-      86_400_000,
-  );
-  if (dte <= 1) return "intraday";
-  if (d >= 15 && d <= 21 && expDate.getUTCDay() === 5) return "monthly";
-  return "weekly";
-}
 
 function classificationTone(c: BiasClassification): string {
   switch (c) {
@@ -90,29 +78,9 @@ function ContributorRow({ c }: { c: BiasContributor }) {
   );
 }
 
-export function MarketBiasCards({ allChanges, dealer, hasSpot, isStale, latestDate }: Props) {
-  const [scope, setScope] = useState<ExpScope>("intraday");
+export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate }: Props) {
   const [showWhy, setShowWhy] = useState(false);
-
-  const scoped = useMemo(() => {
-    if (scope === "intraday") {
-      // Pick nearest expiration per symbol.
-      const bySym = new Map<string, string>();
-      for (const c of allChanges) {
-        const cur = bySym.get(c.symbol);
-        if (!cur || c.expiration < cur) bySym.set(c.symbol, c.expiration);
-      }
-      return allChanges.filter((c) => bySym.get(c.symbol) === c.expiration);
-    }
-    return allChanges.filter((c) => classifyExp(c.expiration) === scope);
-  }, [allChanges, scope]);
-
-  const bias = useMemo(
-    () => computeMarketBias({ changes: scoped, hasSpot, isStale }),
-    [scoped, hasSpot, isStale],
-  );
   const regime = describeGammaRegime(dealer);
-
   const scoreDisplay = bias.insufficientReason ? "—" : bias.score;
 
   return (
