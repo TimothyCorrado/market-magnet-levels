@@ -232,8 +232,8 @@ function ShareBars({
         </span>
       </div>
       <div className="flex h-1.5 overflow-hidden rounded bg-secondary">
-        <div className="bg-emerald-500/70" style={{ width: `${callPct}%` }} />
-        <div className="bg-rose-500/70" style={{ width: `${putPct}%` }} />
+        <div className="bg-sky-500/70" style={{ width: `${callPct}%` }} />
+        <div className="bg-amber-500/70" style={{ width: `${putPct}%` }} />
       </div>
     </div>
   );
