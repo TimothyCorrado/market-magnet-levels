@@ -127,8 +127,11 @@ export function buildPositioningChanges(
       spotYesterday: p.spot,
       todayMap: indexStrikes(t.strikes ?? []),
       priorMap: indexStrikes(p.strikes ?? []),
+      currentSnapshotAt: t.captured_at ?? null,
+      previousSnapshotAt: p.captured_at ?? null,
     });
   }
+
 
   const out: PositioningChange[] = [];
   for (const pair of pairs) {
