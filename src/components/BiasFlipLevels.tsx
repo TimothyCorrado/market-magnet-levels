@@ -524,8 +524,9 @@ export function BiasFlipLevels({
                   </tbody>
                 </table>
               </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           <p className="text-[9px] italic text-muted-foreground">
             These are positioning bias transition levels — not support, resistance, targets, or
