@@ -28,7 +28,7 @@ export default defineTool({
     const gex = computeGEX(chain, chain.price);
     const win = window_pct ?? 0.02;
     const active = computeOIWalls(chain.strikes, chain.price, win);
-    const structural = computeOIWalls(chain.strikes, chain.price);
+    const structural = computeOIWalls(chain.strikes, chain.price, null);
 
     const payload = {
       symbol: "SPX",
