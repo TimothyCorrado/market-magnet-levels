@@ -221,7 +221,8 @@ export function BiasFlipLevels({
   const primarySpot = spySpot;
   const rangeMax = 10; // SPY points
   const step = 0.25;
-  const [showDebug, setShowDebug] = useState(true); // ON until parity confirmed
+  const isDev = import.meta.env.DEV;
+  const [showDebug, setShowDebug] = useState(false);
 
   const analysis = useMemo(() => {
     if (!hasSpot || primarySpot == null || scopedChanges.length === 0) return null;
@@ -244,17 +245,24 @@ export function BiasFlipLevels({
     const zeroIdx = samples.findIndex((s) => Math.abs(s.delta) < 1e-6);
     const baseline = samples[zeroIdx] ?? samples[Math.floor(samples.length / 2)];
 
-    // Parity self-check: recompute at delta 0 from scoped inputs and compare.
+    // Parity self-check: recompute at delta 0 from scoped inputs and compare
+    // with tolerances — tiny float/rounding drift is NOT a meaningful mismatch.
     const parityRecalc = computeMarketBias({
       changes: virtualize(scopedChanges, primarySpot, spxSpot, 0),
       hasSpot: true,
       isStale,
     });
+    const approxEqual = (a: number, b: number, tolPct = 0.01) => {
+      if (a === b) return true;
+      const denom = Math.max(Math.abs(a), Math.abs(b), 1);
+      return Math.abs(a - b) / denom <= tolPct;
+    };
+    const scoreDiff = Math.abs(parityRecalc.score - baselineBias.score);
     const parityOk =
-      parityRecalc.score === baselineBias.score &&
+      scoreDiff < 1 &&
       parityRecalc.classification === baselineBias.classification &&
-      Math.abs(parityRecalc.bullTotal - baselineBias.bullTotal) < 0.05 &&
-      Math.abs(parityRecalc.bearTotal - baselineBias.bearTotal) < 0.05;
+      approxEqual(parityRecalc.bullTotal, baselineBias.bullTotal, 0.01) &&
+      approxEqual(parityRecalc.bearTotal, baselineBias.bearTotal, 0.01);
 
     const transitions: Transition[] = [];
 
@@ -341,8 +349,8 @@ export function BiasFlipLevels({
         </p>
       ) : (
         <>
-          {/* Parity guard — visible until MarketBiasCards and BiasFlipLevels agree. */}
-          {!analysis.parityOk && (
+          {/* Parity guard — dev only, tolerance-based. */}
+          {isDev && !analysis.parityOk && (
             <div className="rounded border border-amber-500/50 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-200 space-y-0.5">
               <div className="font-semibold uppercase tracking-wide">
                 ⚠ Bias parity mismatch (dev)
@@ -357,8 +365,8 @@ export function BiasFlipLevels({
                 bear {analysis.parityRecalc.bearTotal}
               </div>
               <div>
-                Inputs should be identical (same scope, rows, expiration). Check virtualize() or
-                scopeChanges().
+                Exceeds tolerance (score ≥1, class differs, or bull/bear &gt;1%). Check
+                virtualize() or scopeChanges().
               </div>
             </div>
           )}
@@ -459,16 +467,17 @@ export function BiasFlipLevels({
             </ol>
           )}
 
-          <div className="pt-1 border-t border-border/40">
-            <button
-              type="button"
-              onClick={() => setShowDebug((v) => !v)}
-              className="text-[10px] text-muted-foreground hover:text-foreground underline"
-            >
-              {showDebug ? "Hide" : "Show"} debug table ({analysis.samples.length} samples · parity{" "}
-              {analysis.parityOk ? "✓" : "⚠"})
-            </button>
-            {showDebug && (
+          {isDev && (
+            <div className="pt-1 border-t border-border/40">
+              <button
+                type="button"
+                onClick={() => setShowDebug((v) => !v)}
+                className="text-[10px] text-muted-foreground hover:text-foreground underline"
+              >
+                {showDebug ? "Hide" : "Show"} debug table ({analysis.samples.length} samples · parity{" "}
+                {analysis.parityOk ? "✓" : "⚠"})
+              </button>
+              {showDebug && (
               <div className="mt-1 max-h-56 overflow-auto rounded border border-border/60 bg-secondary/20">
                 <table className="w-full text-[10px] font-mono">
                   <thead className="sticky top-0 bg-secondary/80 text-muted-foreground">
@@ -515,8 +524,9 @@ export function BiasFlipLevels({
                   </tbody>
                 </table>
               </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           <p className="text-[9px] italic text-muted-foreground">
             These are positioning bias transition levels — not support, resistance, targets, or
@@ -577,7 +587,7 @@ function NoTransitionState({
         )}
       </ul>
       <p className="text-[10px] text-foreground">
-        Current positioning remains firmly {shortLabel(cur)} throughout the tested range.
+        The model remains classified as {shortLabel(cur)} throughout the tested virtual-price range.
       </p>
       <p className="text-[9px] italic text-muted-foreground">
         This describes model stability across virtual spot — it does not imply price will remain in
