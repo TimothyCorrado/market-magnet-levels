@@ -142,6 +142,8 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
       priorIsDailyClose: false,
       latestDate: null,
       priorDate: null,
+      latestCapturedAt: null,
+      priorCapturedAt: null,
       comparisonMode: "none",
       comparisonLabel: "No historical snapshot available",
       matchDetails: [],
