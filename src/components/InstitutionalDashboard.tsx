@@ -360,22 +360,43 @@ export function InstitutionalDashboard({
 
   const dealerAll = useMemo(() => analyzeDealer(allChanges), [allChanges]);
 
+  // ── Shared bias state: OWNED HERE so both MarketBiasCards and BiasFlipLevels
+  // consume the exact same scope, rows, and computed bias at the live spot.
+  const [biasScope, setBiasScope] = useState<ExpScope>("intraday");
+  const scopedBiasChanges = useMemo(
+    () => scopeChanges(allChanges, biasScope),
+    [allChanges, biasScope],
+  );
+  const biasLive = useMemo(
+    () =>
+      computeMarketBias({
+        changes: scopedBiasChanges,
+        hasSpot: spot != null,
+        isStale: !hasPrior,
+      }),
+    [scopedBiasChanges, spot, hasPrior],
+  );
+
   return (
     <div className="space-y-2">
       <MarketBiasCards
-        allChanges={allChanges}
+        bias={biasLive}
         dealer={dealerAll}
-        hasSpot={spot != null}
-        isStale={!hasPrior}
+        scope={biasScope}
+        onScopeChange={setBiasScope}
         latestDate={latestDate}
       />
       <BiasFlipLevels
-        allChanges={allChanges}
+        scopedChanges={scopedBiasChanges}
+        baselineBias={biasLive}
+        scope={biasScope}
         spySpot={spySpot}
         spxSpot={spxSpot}
         hasSpot={spot != null}
         isStale={!hasPrior}
+        latestDate={latestDate}
       />
+
 
       {!hasPrior ? (
         /* ====== Compact merged Summary + Delta when no history at all ====== */
