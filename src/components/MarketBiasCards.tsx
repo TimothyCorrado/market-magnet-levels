@@ -81,7 +81,7 @@ function ContributorRow({ c }: { c: BiasContributor }) {
   );
 }
 
-export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate }: Props) {
+export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate, latestCapturedAt, priorCapturedAt }: Props) {
   const [showWhy, setShowWhy] = useState(false);
   const [showRegime, setShowRegime] = useState(false);
   const regime = describeGammaRegime(dealer);
