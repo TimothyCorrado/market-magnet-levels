@@ -55,14 +55,17 @@ export type GammaRegimeResult = {
   explanation: string;
 };
 
-/** SPY distance weight; for SPX we divide distance by 10 first. */
+/**
+ * Continuous SPY distance weight — exponential decay so nearby strikes bite
+ * gradually as spot moves. Half-life ≈ 2 SPY pts; floor 0.05 so far strikes
+ * don't fully vanish. Continuous curve is required so that virtual spot
+ * sweeps produce continuous score changes (a step curve pins strikes >7 pts
+ * away at a flat weight across the whole sweep and the ratio never moves).
+ */
 function distanceWeightSPY(distSpyPts: number): number {
   const a = Math.abs(distSpyPts);
-  if (a <= 1) return 1.0;
-  if (a <= 2) return 0.8;
-  if (a <= 4) return 0.55;
-  if (a <= 7) return 0.3;
-  return 0.1;
+  const w = Math.exp(-a / 2.0);
+  return Math.max(0.05, w);
 }
 
 function distanceWeightFor(symbol: string, distance: number): number {
