@@ -557,13 +557,24 @@ export function ExpirationBreakdown({
               className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1"
             >
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold">
-                  {r.symbol} · <span className="font-mono">{r.expiration}</span>
-                </span>
+                <div className="min-w-0">
+                  <div className="font-semibold">
+                    {r.symbol} · <span className="font-mono">{r.expiration}</span>
+                  </div>
+                  {r.currentSnapshotAt && (
+                    <div className="text-[10px] text-muted-foreground font-mono">
+                      Snapshot: {fmtCTTime(r.currentSnapshotAt)}
+                      {r.previousSnapshotAt && (
+                        <> · Prev: {fmtCTTime(r.previousSnapshotAt)}</>
+                      )}
+                    </div>
+                  )}
+                </div>
                 <span className={`rounded border border-border px-1.5 py-0.5 text-[10px] ${model.tone}`}>
                   {model.label}
                 </span>
               </div>
+
               <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
                 <div>
                   <div className="text-muted-foreground">Current OI</div>
