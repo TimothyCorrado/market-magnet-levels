@@ -171,7 +171,7 @@ export function BiasFlipLevels({ allChanges, spySpot, spxSpot, hasSpot, isStale 
           atPrice: s.price,
           distance: dist,
           sample: s,
-          reasons: transitionReasons(prev, s.result, "up"),
+          reasons: transitionReasons(prev.result, s.result, "up"),
           confidence: confidenceFor(s, dist, rangeMax),
         });
         prev = s;
