@@ -352,8 +352,17 @@ export function InstitutionalDashboard({
           ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
           : "border-border bg-secondary text-muted-foreground";
 
+  const dealerAll = useMemo(() => analyzeDealer(allChanges), [allChanges]);
+
   return (
     <div className="space-y-2">
+      <MarketBiasCards
+        allChanges={allChanges}
+        dealer={dealerAll}
+        hasSpot={spot != null}
+        isStale={!hasPrior}
+        latestDate={latestDate}
+      />
       {!hasPrior ? (
         /* ====== Compact merged Summary + Delta when no history at all ====== */
         <section className="rounded-lg border border-border bg-card px-3 py-2">
