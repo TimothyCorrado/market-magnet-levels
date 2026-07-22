@@ -41,6 +41,8 @@ import {
   type ExpScope,
 } from "@/lib/market-bias";
 import { ComparisonTimestamps } from "@/components/DataAge";
+import { fmtCTFull, fmtCTTime } from "@/lib/format-ct";
+
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
 type SpxConfirm = {
