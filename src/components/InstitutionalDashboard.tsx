@@ -40,6 +40,7 @@ import {
   scopeChanges,
   type ExpScope,
 } from "@/lib/market-bias";
+import { ComparisonTimestamps } from "@/components/DataAge";
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
 type SpxConfirm = {
