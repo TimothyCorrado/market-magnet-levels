@@ -171,6 +171,9 @@ export function buildPositioningChanges(
         distanceFromSpot: pair.spotToday != null ? k - pair.spotToday : null,
         interpretation: classify(dCall, dPut, dNet, k, pair.spotToday),
         absChange,
+        currentSnapshotAt: pair.currentSnapshotAt,
+        previousSnapshotAt: pair.previousSnapshotAt,
+
       });
     }
   }
