@@ -3,7 +3,7 @@
 // This is NOT support/resistance/target/prediction — only a transparency tool
 // showing where the current bias model would classify the market differently.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   computeMarketBias,
   type BiasClassification,
