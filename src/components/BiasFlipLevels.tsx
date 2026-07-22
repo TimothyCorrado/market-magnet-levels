@@ -204,6 +204,7 @@ export function BiasFlipLevels({
   hasSpot,
   isStale,
   latestDate,
+  latestCapturedAt,
 }: Props) {
   const primarySpot = spySpot;
   const rangeMax = 10;
@@ -259,7 +260,7 @@ export function BiasFlipLevels({
         </div>
         <div className="text-[9px] text-right font-mono text-muted-foreground leading-tight">
           <div>{scopeLabel(scope)}</div>
-          <div>Snap: {latestDate ?? "—"}</div>
+          <div>Snap: {latestCapturedAt ? fmtCTCompact(latestCapturedAt) : latestDate ?? "—"}</div>
         </div>
       </div>
 
