@@ -549,7 +549,7 @@ export function InstitutionalDashboard({
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 space-y-1">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
-                <ComparisonTimestamps priorIso={priorCapturedAt ?? priorDate} latestIso={latestCapturedAt ?? latestDate} compact />
+                <ComparisonTimestamps priorIso={priorCapturedAt ?? priorDate} latestIso={latestCapturedAt ?? latestDate} />
                 <p className="text-[10px] text-muted-foreground">
                   Comparison:{" "}
                   <span className={
