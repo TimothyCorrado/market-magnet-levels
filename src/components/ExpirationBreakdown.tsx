@@ -5,6 +5,8 @@
 import { useMemo, useState } from "react";
 import type { ChainSnapshotRow } from "@/lib/positioning.functions";
 import { ComparisonTimestamps } from "@/components/DataAge";
+import { fmtCTFull, fmtCTTime } from "@/lib/format-ct";
+
 
 type Props = {
   spyToday: ChainSnapshotRow[];
