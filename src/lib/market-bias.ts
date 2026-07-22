@@ -262,6 +262,7 @@ export function computeMarketBias({ changes, hasSpot, isStale }: BiasInputs): Ma
   return {
     classification,
     score,
+    bullRatio: +bullRatio.toFixed(4),
     confidence,
     agreementPct,
     bullTotal: +bullTotal.toFixed(2),
