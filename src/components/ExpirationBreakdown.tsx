@@ -88,18 +88,21 @@ function fmtSignedK(n: number): string {
   return `${n > 0 ? "+" : "−"}${s}`;
 }
 
+// Concentration labels — describe WHERE OI sits. Not directional.
+// Colors: Call-Heavy = blue/green, Put-Heavy = orange, Balanced = gray.
 function currentBalanceLabel(callShare: number): {
   label: string;
   tone: string;
 } {
   if (callShare >= 0.65)
-    return { label: "Strongly Call-Heavy", tone: "text-emerald-300" };
-  if (callShare >= 0.55) return { label: "Call-Heavy", tone: "text-emerald-200" };
-  if (callShare > 0.45) return { label: "Balanced", tone: "text-foreground" };
-  if (callShare > 0.35) return { label: "Put-Heavy", tone: "text-rose-200" };
-  return { label: "Strongly Put-Heavy", tone: "text-rose-300" };
+    return { label: "Strongly Call-Heavy", tone: "text-sky-300" };
+  if (callShare >= 0.55) return { label: "Call-Heavy", tone: "text-sky-200" };
+  if (callShare > 0.45) return { label: "Balanced", tone: "text-muted-foreground" };
+  if (callShare > 0.35) return { label: "Put-Heavy", tone: "text-amber-200" };
+  return { label: "Strongly Put-Heavy", tone: "text-amber-300" };
 }
 
+// Intraday flow labels — describe WHAT changed today. Not directional.
 function intradayFlowLabel(dc: number, dp: number): {
   label: string;
   tone: string;
@@ -110,39 +113,38 @@ function intradayFlowLabel(dc: number, dp: number): {
   if (total < 500) return { label: "Low Activity", tone: "text-muted-foreground" };
   const sameSignPos = dc > 0 && dp > 0;
   const sameSignNeg = dc < 0 && dp < 0;
-  // Opposite direction: build one side / removal other side
   if (dc > 0 && dp < 0 && adc >= 500 && adp >= 500)
-    return { label: "Call build / Put removal", tone: "text-emerald-300" };
+    return { label: "Calls Added Dominant", tone: "text-sky-300" };
   if (dc < 0 && dp > 0 && adc >= 500 && adp >= 500)
-    return { label: "Call removal / Put build", tone: "text-rose-300" };
+    return { label: "Puts Added Dominant", tone: "text-amber-300" };
   if (sameSignPos) {
     if (adc >= adp * 1.3)
-      return { label: "Calls Added Dominant", tone: "text-emerald-300" };
+      return { label: "Calls Added Dominant", tone: "text-sky-300" };
     if (adp >= adc * 1.3)
-      return { label: "Puts Added Dominant", tone: "text-rose-300" };
-    return { label: "Mixed / Balanced", tone: "text-muted-foreground" };
+      return { label: "Puts Added Dominant", tone: "text-amber-300" };
+    return { label: "Mixed", tone: "text-muted-foreground" };
   }
   if (sameSignNeg) {
     if (adc >= adp * 1.3)
-      return { label: "Calls Removed Dominant", tone: "text-amber-300" };
+      return { label: "Calls Removed Dominant", tone: "text-muted-foreground" };
     if (adp >= adc * 1.3)
-      return { label: "Puts Removed Dominant", tone: "text-amber-300" };
-    return { label: "Mixed / Balanced", tone: "text-muted-foreground" };
+      return { label: "Puts Removed Dominant", tone: "text-muted-foreground" };
+    return { label: "Mixed", tone: "text-muted-foreground" };
   }
-  // Single side only
   if (dc > 0 && dp === 0)
-    return { label: "Calls Added Dominant", tone: "text-emerald-300" };
+    return { label: "Calls Added Dominant", tone: "text-sky-300" };
   if (dp > 0 && dc === 0)
-    return { label: "Puts Added Dominant", tone: "text-rose-300" };
+    return { label: "Puts Added Dominant", tone: "text-amber-300" };
   if (dc < 0 && dp === 0)
-    return { label: "Calls Removed Dominant", tone: "text-amber-300" };
+    return { label: "Calls Removed Dominant", tone: "text-muted-foreground" };
   if (dp < 0 && dc === 0)
-    return { label: "Puts Removed Dominant", tone: "text-amber-300" };
-  return { label: "Mixed / Balanced", tone: "text-muted-foreground" };
+    return { label: "Puts Removed Dominant", tone: "text-muted-foreground" };
+  return { label: "Mixed", tone: "text-muted-foreground" };
 }
 
-// Directional model read — considers concentration, additions vs removals,
-// and net imbalance. Never says "bullish" purely because calls > puts.
+// Model Interpretation — describes the SHAPE of positioning, never claims
+// directional expectation. "Bullish"/"Bearish" wording is reserved for the
+// Positioning Bias engine and is not used here.
 function modelRead(a: ExpAgg): { label: string; tone: string } {
   const total = a.currentCallOI + a.currentPutOI;
   const callShare = total > 0 ? a.currentCallOI / total : 0.5;
@@ -154,51 +156,51 @@ function modelRead(a: ExpAgg): { label: string; tone: string } {
 
   // Low activity → concentration only informs a soft read.
   if (flowTotal < 500) {
-    if (callShare >= 0.6) return { label: "Neutral / mixed positioning", tone: "text-muted-foreground" };
-    if (callShare <= 0.4) return { label: "Neutral / mixed positioning", tone: "text-muted-foreground" };
-    return { label: "Neutral / mixed positioning", tone: "text-muted-foreground" };
+    if (callShare >= 0.6) return { label: "Call-heavy concentration", tone: "text-sky-300" };
+    if (callShare <= 0.4) return { label: "Put-heavy concentration", tone: "text-amber-300" };
+    return { label: "Neutral positioning", tone: "text-muted-foreground" };
   }
 
   // Opposite-direction flow
   if (dc > 0 && dp < 0 && adc >= 500 && adp >= 500)
-    return { label: "Upside exposure added", tone: "text-emerald-300" };
+    return { label: "Upside exposure increasing", tone: "text-sky-300" };
   if (dc < 0 && dp > 0 && adc >= 500 && adp >= 500)
-    return { label: "Downside protection added", tone: "text-rose-300" };
+    return { label: "Downside protection increasing", tone: "text-amber-300" };
 
   // Both removed
   if (dc < 0 && dp < 0 && flowTotal >= 1000)
-    return { label: "Positioning reduced", tone: "text-amber-300" };
+    return { label: "Positioning reduced", tone: "text-muted-foreground" };
 
   // Both added
   if (dc > 0 && dp > 0) {
     if (adc >= adp * 1.5 && adc >= 1000) {
       const strong = callShare >= 0.55;
       return {
-        label: strong ? "Bullish positioning" : "Slightly bullish positioning",
-        tone: "text-emerald-300",
+        label: strong ? "Aggressive upside positioning" : "Upside exposure increasing",
+        tone: "text-sky-300",
       };
     }
     if (adp >= adc * 1.5 && adp >= 1000) {
       const strong = callShare <= 0.45;
       return {
-        label: strong ? "Bearish positioning" : "Downside protection added",
-        tone: "text-rose-300",
+        label: strong ? "Defensive positioning" : "Downside protection increasing",
+        tone: "text-amber-300",
       };
     }
-    return { label: "Balanced / strangle-like", tone: "text-sky-300" };
+    return { label: "Balanced positioning", tone: "text-muted-foreground" };
   }
 
   // Only one side moved meaningfully
   if (dc > 0 && adc >= 1000)
-    return { label: "Slightly bullish positioning", tone: "text-emerald-300" };
+    return { label: "Upside exposure increasing", tone: "text-sky-300" };
   if (dp > 0 && adp >= 1000)
-    return { label: "Downside protection added", tone: "text-rose-300" };
+    return { label: "Downside protection increasing", tone: "text-amber-300" };
   if (dc < 0 && adc >= 1000)
-    return { label: "Positioning reduced", tone: "text-amber-300" };
+    return { label: "Positioning reduced", tone: "text-muted-foreground" };
   if (dp < 0 && adp >= 1000)
-    return { label: "Positioning reduced", tone: "text-amber-300" };
+    return { label: "Positioning reduced", tone: "text-muted-foreground" };
 
-  return { label: "Neutral / mixed positioning", tone: "text-muted-foreground" };
+  return { label: "Mixed positioning", tone: "text-muted-foreground" };
 }
 
 function confidenceLabel(a: ExpAgg): string {
@@ -230,8 +232,8 @@ function ShareBars({
         </span>
       </div>
       <div className="flex h-1.5 overflow-hidden rounded bg-secondary">
-        <div className="bg-emerald-500/70" style={{ width: `${callPct}%` }} />
-        <div className="bg-rose-500/70" style={{ width: `${putPct}%` }} />
+        <div className="bg-sky-500/70" style={{ width: `${callPct}%` }} />
+        <div className="bg-amber-500/70" style={{ width: `${putPct}%` }} />
       </div>
     </div>
   );
@@ -323,12 +325,20 @@ export function ExpirationBreakdown({
     <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold leading-tight">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
             Calls vs Puts by Expiration
+            <span
+              className="inline-flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-border text-[9px] font-bold text-muted-foreground"
+              title="Call/Put concentration describes where current open interest is located. It does not by itself indicate bullish or bearish expectations. Directional interpretation depends on strike location, additions versus removals, expiration, and the Positioning Bias model."
+              aria-label="About concentration labels"
+            >
+              i
+            </span>
           </h3>
           <p className="text-[10px] text-muted-foreground">
-            Total OI reflects positioning concentration; intraday change reflects new
-            activity. Directional read considers both, plus strike location and expiration.
+            Concentration = where OI sits. Intraday flow = what changed today.
+            Neither implies direction on its own — see the Positioning Bias card for
+            Bullish/Bearish classification.
           </p>
         </div>
         <div className="flex overflow-hidden rounded-md border border-border text-[10px]">
@@ -352,10 +362,10 @@ export function ExpirationBreakdown({
       <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">
-            All Selected Expirations
+            Positioning Summary — All Selected Expirations
           </span>
           <span className={`rounded border border-border px-1.5 py-0.5 text-[10px] font-semibold ${summaryModel.tone}`}>
-            {summaryModel.label}
+            Model Interpretation: {summaryModel.label}
           </span>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -423,9 +433,9 @@ export function ExpirationBreakdown({
               <th className="px-1.5 py-0.5 text-right">Put %</th>
               <th className="px-1.5 py-0.5 text-right">Δ Calls</th>
               <th className="px-1.5 py-0.5 text-right">Δ Puts</th>
-              <th className="px-1.5 py-0.5">Current Balance</th>
+              <th className="px-1.5 py-0.5">Concentration</th>
               <th className="px-1.5 py-0.5">Intraday Flow</th>
-              <th className="px-1.5 py-0.5">Model Read</th>
+              <th className="px-1.5 py-0.5">Model Interpretation</th>
               <th className="px-1.5 py-0.5">Conf</th>
             </tr>
           </thead>
@@ -456,9 +466,9 @@ export function ExpirationBreakdown({
                   <td
                     className={`px-1.5 py-0.5 text-right ${
                       r.intradayCallChange > 0
-                        ? "text-emerald-300"
+                        ? "text-sky-300"
                         : r.intradayCallChange < 0
-                          ? "text-rose-300"
+                          ? "text-muted-foreground"
                           : ""
                     }`}
                   >
@@ -467,9 +477,9 @@ export function ExpirationBreakdown({
                   <td
                     className={`px-1.5 py-0.5 text-right ${
                       r.intradayPutChange > 0
-                        ? "text-rose-300"
+                        ? "text-amber-300"
                         : r.intradayPutChange < 0
-                          ? "text-emerald-300"
+                          ? "text-muted-foreground"
                           : ""
                     }`}
                   >
@@ -528,7 +538,7 @@ export function ExpirationBreakdown({
                 label="Intraday flow (|Δ|)"
               />
               <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
-                <span className={bal.tone}>Balance: {bal.label}</span>
+                <span className={bal.tone}>Concentration: {bal.label}</span>
                 <span className={flow.tone}>Flow: {flow.label}</span>
                 <span className="text-muted-foreground">Conf: {confidenceLabel(r)}</span>
               </div>
