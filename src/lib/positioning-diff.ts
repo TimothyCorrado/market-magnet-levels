@@ -65,7 +65,10 @@ type Pair = {
   spotYesterday: number | null;
   todayMap: Map<number, SnapStrike>;
   priorMap: Map<number, SnapStrike>;
+  currentSnapshotAt: string | null;
+  previousSnapshotAt: string | null;
 };
+
 
 function indexStrikes(s: SnapStrike[]): Map<number, SnapStrike> {
   const m = new Map<number, SnapStrike>();
