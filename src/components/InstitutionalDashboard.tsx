@@ -32,6 +32,7 @@ import {
   fmtCompactSigned,
   perRowInterpretation,
 } from "@/lib/institutional-analysis";
+import { MarketBiasCards } from "@/components/MarketBiasCards";
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
 type SpxConfirm = {
