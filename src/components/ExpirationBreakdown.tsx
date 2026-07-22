@@ -325,12 +325,20 @@ export function ExpirationBreakdown({
     <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold leading-tight">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
             Calls vs Puts by Expiration
+            <span
+              className="inline-flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-border text-[9px] font-bold text-muted-foreground"
+              title="Call/Put concentration describes where current open interest is located. It does not by itself indicate bullish or bearish expectations. Directional interpretation depends on strike location, additions versus removals, expiration, and the Positioning Bias model."
+              aria-label="About concentration labels"
+            >
+              i
+            </span>
           </h3>
           <p className="text-[10px] text-muted-foreground">
-            Total OI reflects positioning concentration; intraday change reflects new
-            activity. Directional read considers both, plus strike location and expiration.
+            Concentration = where OI sits. Intraday flow = what changed today.
+            Neither implies direction on its own — see the Positioning Bias card for
+            Bullish/Bearish classification.
           </p>
         </div>
         <div className="flex overflow-hidden rounded-md border border-border text-[10px]">
