@@ -466,9 +466,9 @@ export function ExpirationBreakdown({
                   <td
                     className={`px-1.5 py-0.5 text-right ${
                       r.intradayCallChange > 0
-                        ? "text-emerald-300"
+                        ? "text-sky-300"
                         : r.intradayCallChange < 0
-                          ? "text-rose-300"
+                          ? "text-muted-foreground"
                           : ""
                     }`}
                   >
@@ -477,9 +477,9 @@ export function ExpirationBreakdown({
                   <td
                     className={`px-1.5 py-0.5 text-right ${
                       r.intradayPutChange > 0
-                        ? "text-rose-300"
+                        ? "text-amber-300"
                         : r.intradayPutChange < 0
-                          ? "text-emerald-300"
+                          ? "text-muted-foreground"
                           : ""
                     }`}
                   >
