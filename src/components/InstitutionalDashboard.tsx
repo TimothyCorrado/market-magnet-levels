@@ -363,6 +363,14 @@ export function InstitutionalDashboard({
         isStale={!hasPrior}
         latestDate={latestDate}
       />
+      <BiasFlipLevels
+        allChanges={allChanges}
+        spySpot={spySpot}
+        spxSpot={spxSpot}
+        hasSpot={spot != null}
+        isStale={!hasPrior}
+      />
+
       {!hasPrior ? (
         /* ====== Compact merged Summary + Delta when no history at all ====== */
         <section className="rounded-lg border border-border bg-card px-3 py-2">
