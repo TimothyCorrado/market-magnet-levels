@@ -349,8 +349,8 @@ export function BiasFlipLevels({
         </p>
       ) : (
         <>
-          {/* Parity guard — visible until MarketBiasCards and BiasFlipLevels agree. */}
-          {!analysis.parityOk && (
+          {/* Parity guard — dev only, tolerance-based. */}
+          {isDev && !analysis.parityOk && (
             <div className="rounded border border-amber-500/50 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-200 space-y-0.5">
               <div className="font-semibold uppercase tracking-wide">
                 ⚠ Bias parity mismatch (dev)
@@ -365,8 +365,8 @@ export function BiasFlipLevels({
                 bear {analysis.parityRecalc.bearTotal}
               </div>
               <div>
-                Inputs should be identical (same scope, rows, expiration). Check virtualize() or
-                scopeChanges().
+                Exceeds tolerance (score ≥1, class differs, or bull/bear &gt;1%). Check
+                virtualize() or scopeChanges().
               </div>
             </div>
           )}
