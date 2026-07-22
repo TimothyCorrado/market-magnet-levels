@@ -4,6 +4,7 @@
 
 import { useMemo, useState } from "react";
 import type { ChainSnapshotRow } from "@/lib/positioning.functions";
+import { ComparisonTimestamps } from "@/components/DataAge";
 
 type Props = {
   spyToday: ChainSnapshotRow[];
@@ -12,6 +13,8 @@ type Props = {
   spxPrior: ChainSnapshotRow[];
   spySpot: number | null;
   spxSpot: number | null;
+  latestCapturedAt?: string | null;
+  priorCapturedAt?: string | null;
 };
 
 type ExpFilter = "nearest" | "weekly" | "monthly" | "all";
@@ -244,6 +247,8 @@ export function ExpirationBreakdown({
   spyPrior,
   spxToday,
   spxPrior,
+  latestCapturedAt,
+  priorCapturedAt,
 }: Props) {
   const [filter, setFilter] = useState<ExpFilter>("nearest");
 
