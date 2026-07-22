@@ -433,9 +433,9 @@ export function ExpirationBreakdown({
               <th className="px-1.5 py-0.5 text-right">Put %</th>
               <th className="px-1.5 py-0.5 text-right">Δ Calls</th>
               <th className="px-1.5 py-0.5 text-right">Δ Puts</th>
-              <th className="px-1.5 py-0.5">Current Balance</th>
+              <th className="px-1.5 py-0.5">Concentration</th>
               <th className="px-1.5 py-0.5">Intraday Flow</th>
-              <th className="px-1.5 py-0.5">Model Read</th>
+              <th className="px-1.5 py-0.5">Model Interpretation</th>
               <th className="px-1.5 py-0.5">Conf</th>
             </tr>
           </thead>
