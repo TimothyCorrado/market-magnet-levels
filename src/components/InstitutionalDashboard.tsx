@@ -33,6 +33,7 @@ import {
   perRowInterpretation,
 } from "@/lib/institutional-analysis";
 import { MarketBiasCards } from "@/components/MarketBiasCards";
+import { BiasFlipLevels } from "@/components/BiasFlipLevels";
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
 type SpxConfirm = {
