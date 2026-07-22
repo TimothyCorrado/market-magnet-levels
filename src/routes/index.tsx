@@ -31,6 +31,8 @@ import { GammaPressureMap } from "@/components/GammaPressureMap";
 import { GammaMatrix } from "@/components/GammaMatrix";
 import { V2Dashboard } from "@/components/V2Dashboard";
 import { InstitutionalDashboard } from "@/components/InstitutionalDashboard";
+import { DataAgeIndicator } from "@/components/DataAge";
+import { fmtCTCompact } from "@/lib/format-ct";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
 import { KNOWN_FEATURES } from "@/lib/known-features";
 
@@ -2183,9 +2185,18 @@ function Dashboard() {
               SPX · SPY
             </span>
           </div>
-          <nav className="flex items-center gap-1 text-[11px]">
-            <Link to="/" className="rounded px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" activeOptions={{ exact: true }} activeProps={{ className: "rounded px-2 py-0.5 bg-muted text-foreground" }}>Dashboard</Link>
-          </nav>
+          <div className="flex items-center gap-2">
+            <DataAgeIndicator
+              iso={data?.cachedAt ?? null}
+              sources={[
+                { label: "SPY (Yahoo)", iso: data?.cachedAt ?? null },
+                { label: "SPX (CBOE)", iso: spxConfirm?.spxChain?.cachedAt ?? null },
+              ]}
+            />
+            <nav className="flex items-center gap-1 text-[11px]">
+              <Link to="/" className="rounded px-2 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground" activeOptions={{ exact: true }} activeProps={{ className: "rounded px-2 py-0.5 bg-muted text-foreground" }}>Dashboard</Link>
+            </nav>
+          </div>
         </div>
         <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-1 border-t border-border px-4 py-2 font-mono text-[11px] sm:grid-cols-4 lg:grid-cols-5">
           <HeaderKV
@@ -2216,7 +2227,7 @@ function Dashboard() {
           />
           <HeaderKV
             label="Last Update"
-            value={data?.cachedAt ? new Date(data.cachedAt).toLocaleTimeString() : "—"}
+            value={data?.cachedAt ? fmtCTCompact(data.cachedAt) : "—"}
           />
           <HeaderKV
             label="Expiration"

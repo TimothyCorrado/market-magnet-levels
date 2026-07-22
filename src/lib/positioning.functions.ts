@@ -96,6 +96,10 @@ export type PositioningDiffResult = {
   priorIsDailyClose: boolean;
   latestDate: string | null;
   priorDate: string | null;
+  /** ISO timestamp (UTC) of the most recent captured_at across today. */
+  latestCapturedAt: string | null;
+  /** ISO timestamp (UTC) of the most recent captured_at across the chosen prior rows. */
+  priorCapturedAt: string | null;
   comparisonMode: ComparisonMode;
   comparisonLabel: string;
   /** Per-today-expiration diagnostics. */
@@ -104,6 +108,7 @@ export type PositioningDiffResult = {
     matchKind: "exact" | "prior-day-cross-exp" | "latest-historical" | "none";
     priorExpiration: string | null;
     priorDate: string | null;
+    priorCapturedAt: string | null;
     priorIsDailyClose: boolean;
   }>;
 };
@@ -137,6 +142,8 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
       priorIsDailyClose: false,
       latestDate: null,
       priorDate: null,
+      latestCapturedAt: null,
+      priorCapturedAt: null,
       comparisonMode: "none",
       comparisonLabel: "No historical snapshot available",
       matchDetails: [],
@@ -191,6 +198,7 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
           matchKind: "exact",
           priorExpiration: pick.expiration,
           priorDate: pick.snap_date,
+          priorCapturedAt: pick.captured_at ?? null,
           priorIsDailyClose: pick.snap_type === "daily_close",
         });
         continue;
@@ -212,6 +220,7 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
           matchKind: "prior-day-cross-exp",
           priorExpiration: crossExpPick.expiration,
           priorDate: crossExpPick.snap_date,
+          priorCapturedAt: crossExpPick.captured_at ?? null,
           priorIsDailyClose: crossExpPick.snap_type === "daily_close",
         });
         continue;
@@ -222,6 +231,7 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
         matchKind: "none",
         priorExpiration: null,
         priorDate: null,
+        priorCapturedAt: null,
         priorIsDailyClose: false,
       });
     }
@@ -243,6 +253,15 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
       }
     }
 
+    const maxTs = (rows: ChainSnapshotRow[]): string | null => {
+      let best: string | null = null;
+      for (const r of rows) {
+        const ts = r.captured_at ?? null;
+        if (ts && (!best || ts > best)) best = ts;
+      }
+      return best;
+    };
+
     return {
       today,
       prior,
@@ -250,6 +269,8 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
       priorIsDailyClose: prior.length > 0 ? priorIsDailyCloseAgg : false,
       latestDate,
       priorDate: priorDateAgg,
+      latestCapturedAt: maxTs(today),
+      priorCapturedAt: maxTs(prior),
       comparisonMode,
       comparisonLabel,
       matchDetails,

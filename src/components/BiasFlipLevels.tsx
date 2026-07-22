@@ -15,6 +15,7 @@ import {
   type MarketBiasResult,
 } from "@/lib/market-bias";
 import type { PositioningChange } from "@/lib/positioning-diff";
+import { fmtCTCompact } from "@/lib/format-ct";
 
 type Props = {
   scopedChanges: PositioningChange[];
@@ -25,6 +26,7 @@ type Props = {
   hasSpot: boolean;
   isStale: boolean;
   latestDate: string | null;
+  latestCapturedAt?: string | null;
 };
 
 const CLASS_ORDER: BiasClassification[] = [
@@ -202,6 +204,7 @@ export function BiasFlipLevels({
   hasSpot,
   isStale,
   latestDate,
+  latestCapturedAt,
 }: Props) {
   const primarySpot = spySpot;
   const rangeMax = 10;
@@ -257,7 +260,7 @@ export function BiasFlipLevels({
         </div>
         <div className="text-[9px] text-right font-mono text-muted-foreground leading-tight">
           <div>{scopeLabel(scope)}</div>
-          <div>Snap: {latestDate ?? "—"}</div>
+          <div>Snap: {latestCapturedAt ? fmtCTCompact(latestCapturedAt) : latestDate ?? "—"}</div>
         </div>
       </div>
 

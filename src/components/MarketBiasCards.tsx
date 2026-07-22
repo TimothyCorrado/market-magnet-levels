@@ -16,6 +16,7 @@ import {
   type MarketBiasResult,
 } from "@/lib/market-bias";
 import type { DealerImpact } from "@/lib/institutional-analysis";
+import { fmtCTFull } from "@/lib/format-ct";
 
 type Props = {
   bias: MarketBiasResult;
@@ -23,6 +24,8 @@ type Props = {
   scope: ExpScope;
   onScopeChange: (s: ExpScope) => void;
   latestDate: string | null;
+  latestCapturedAt?: string | null;
+  priorCapturedAt?: string | null;
 };
 
 function classificationTone(c: BiasClassification): string {
@@ -78,7 +81,7 @@ function ContributorRow({ c }: { c: BiasContributor }) {
   );
 }
 
-export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate }: Props) {
+export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate, latestCapturedAt, priorCapturedAt }: Props) {
   const [showWhy, setShowWhy] = useState(false);
   const [showRegime, setShowRegime] = useState(false);
   const regime = describeGammaRegime(dealer);
@@ -187,7 +190,10 @@ export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate
                   ? `${dealer.largestNegGex.symbol} ${dealer.largestNegGex.strike} (largest −Δ Net GEX)`
                   : "—"}
               </div>
-              <div>Data timestamp: {latestDate ?? "—"}</div>
+              <div>Current snapshot: {latestCapturedAt ? fmtCTFull(latestCapturedAt) : latestDate ?? "—"}</div>
+              {priorCapturedAt && (
+                <div>Previous snapshot: {fmtCTFull(priorCapturedAt)}</div>
+              )}
               <div>
                 Weighted totals: bull {bias.bullTotal} · bear {bias.bearTotal} · agreement{" "}
                 {(bias.agreementPct * 100).toFixed(0)}% · usable nearby strikes {bias.usableStrikeCount}

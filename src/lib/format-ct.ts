@@ -34,15 +34,59 @@ export function fmtCT(iso: string | Date, withSeconds = false): string {
   return `${fmtCTDate(iso)} ${fmtCTTime(iso, withSeconds)}`;
 }
 
+/** "Jul 22, 2026 • 9:35:42 AM CT" */
+export function fmtCTFull(iso: string | Date | null | undefined): string {
+  if (!iso) return "—";
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  if (!isFinite(d.getTime())) return "—";
+  const { get } = partsFor(d, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  return `${get("month")} ${get("day")}, ${get("year")} • ${get("hour")}:${get("minute")}:${get("second")} ${get("dayPeriod")} CT`;
+}
+
+/** "Jul 22 • 9:35 AM CT" */
+export function fmtCTCompact(iso: string | Date | null | undefined): string {
+  if (!iso) return "—";
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  if (!isFinite(d.getTime())) return "—";
+  const { get } = partsFor(d, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  return `${get("month")} ${get("day")} • ${get("hour")}:${get("minute")} ${get("dayPeriod")} CT`;
+}
+
 export function fmtCTRelative(iso: string | Date | null | undefined): string {
   if (!iso) return "never";
   const d = typeof iso === "string" ? new Date(iso) : iso;
   const diffMs = Date.now() - d.getTime();
-  const min = Math.round(diffMs / 60000);
-  if (min < 1) return "just now";
-  if (min < 60) return `${min} min ago`;
+  const sec = Math.max(0, Math.round(diffMs / 1000));
+  if (sec < 45) return `${sec} second${sec === 1 ? "" : "s"} ago`;
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min} minute${min === 1 ? "" : "s"} ago`;
   const hr = Math.round(min / 60);
-  if (hr < 24) return `${hr} hr ago`;
+  if (hr < 24) return `${hr} hour${hr === 1 ? "" : "s"} ago`;
   const day = Math.round(hr / 24);
   return `${day} day${day === 1 ? "" : "s"} ago`;
+}
+
+/** Traffic-light tone for how fresh a data source is. */
+export function dataAgeTone(
+  iso: string | Date | null | undefined,
+): { tone: "green" | "yellow" | "red" | "gray"; dot: string; ageMs: number | null } {
+  if (!iso) return { tone: "gray", dot: "⚪", ageMs: null };
+  const d = typeof iso === "string" ? new Date(iso) : iso;
+  if (!isFinite(d.getTime())) return { tone: "gray", dot: "⚪", ageMs: null };
+  const ageMs = Date.now() - d.getTime();
+  if (ageMs < 5 * 60_000) return { tone: "green", dot: "🟢", ageMs };
+  if (ageMs < 15 * 60_000) return { tone: "yellow", dot: "🟡", ageMs };
+  return { tone: "red", dot: "🔴", ageMs };
 }

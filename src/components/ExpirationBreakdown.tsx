@@ -4,6 +4,7 @@
 
 import { useMemo, useState } from "react";
 import type { ChainSnapshotRow } from "@/lib/positioning.functions";
+import { ComparisonTimestamps } from "@/components/DataAge";
 
 type Props = {
   spyToday: ChainSnapshotRow[];
@@ -12,6 +13,8 @@ type Props = {
   spxPrior: ChainSnapshotRow[];
   spySpot: number | null;
   spxSpot: number | null;
+  latestCapturedAt?: string | null;
+  priorCapturedAt?: string | null;
 };
 
 type ExpFilter = "nearest" | "weekly" | "monthly" | "all";
@@ -244,6 +247,8 @@ export function ExpirationBreakdown({
   spyPrior,
   spxToday,
   spxPrior,
+  latestCapturedAt,
+  priorCapturedAt,
 }: Props) {
   const [filter, setFilter] = useState<ExpFilter>("nearest");
 
@@ -323,8 +328,8 @@ export function ExpirationBreakdown({
 
   return (
     <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 space-y-1">
           <h3 className="flex items-center gap-1.5 text-sm font-semibold leading-tight">
             Calls vs Puts by Expiration
             <span
@@ -340,6 +345,9 @@ export function ExpirationBreakdown({
             Neither implies direction on its own — see the Positioning Bias card for
             Bullish/Bearish classification.
           </p>
+          {(latestCapturedAt || priorCapturedAt) && (
+            <ComparisonTimestamps priorIso={priorCapturedAt} latestIso={latestCapturedAt} compact />
+          )}
         </div>
         <div className="flex overflow-hidden rounded-md border border-border text-[10px]">
           {(["nearest", "weekly", "monthly", "all"] as const).map((f) => (
