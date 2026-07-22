@@ -3,7 +3,7 @@
 // This is NOT support/resistance/target/prediction — only a transparency tool
 // showing where the current bias model would classify the market differently.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   computeMarketBias,
   type BiasClassification,
@@ -139,6 +139,7 @@ export function BiasFlipLevels({ allChanges, spySpot, spxSpot, hasSpot, isStale 
   const primarySpot = spySpot;
   const rangeMax = 10; // SPY points
   const step = 0.25;
+  const [showDebug, setShowDebug] = useState(false);
 
   const analysis = useMemo(() => {
     if (!hasSpot || primarySpot == null || allChanges.length === 0) return null;
@@ -198,7 +199,7 @@ export function BiasFlipLevels({ allChanges, spySpot, spxSpot, hasSpot, isStale 
       }
     }
 
-    return { baseline, transitions };
+    return { baseline, transitions, samples };
   }, [allChanges, primarySpot, spxSpot, hasSpot, isStale]);
 
   return (
@@ -307,6 +308,50 @@ export function BiasFlipLevels({ allChanges, spySpot, spxSpot, hasSpot, isStale 
                 ))}
             </ol>
           )}
+
+          <div className="pt-1 border-t border-border/40">
+            <button
+              type="button"
+              onClick={() => setShowDebug((v) => !v)}
+              className="text-[10px] text-muted-foreground hover:text-foreground underline"
+            >
+              {showDebug ? "Hide" : "Show"} debug table ({analysis.samples.length} samples)
+            </button>
+            {showDebug && (
+              <div className="mt-1 max-h-56 overflow-auto rounded border border-border/60 bg-secondary/20">
+                <table className="w-full text-[10px] font-mono">
+                  <thead className="sticky top-0 bg-secondary/80 text-muted-foreground">
+                    <tr>
+                      <th className="px-1.5 py-0.5 text-left">Virt Spot</th>
+                      <th className="px-1.5 py-0.5 text-right">Bull</th>
+                      <th className="px-1.5 py-0.5 text-right">Bear</th>
+                      <th className="px-1.5 py-0.5 text-right">Score</th>
+                      <th className="px-1.5 py-0.5 text-left">Class</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analysis.samples.map((s) => {
+                      const isZero = Math.abs(s.delta) < 1e-6;
+                      return (
+                        <tr
+                          key={s.delta}
+                          className={isZero ? "bg-primary/10 font-semibold" : ""}
+                        >
+                          <td className="px-1.5 py-0.5">{s.price.toFixed(2)}</td>
+                          <td className="px-1.5 py-0.5 text-right text-emerald-300">{s.result.bullTotal.toFixed(1)}</td>
+                          <td className="px-1.5 py-0.5 text-right text-rose-300">{s.result.bearTotal.toFixed(1)}</td>
+                          <td className="px-1.5 py-0.5 text-right">
+                            {s.result.insufficientReason ? "—" : s.result.score}
+                          </td>
+                          <td className="px-1.5 py-0.5">{shortLabel(s.result.classification)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
 
           <p className="text-[9px] italic text-muted-foreground">
             These are positioning bias transition levels — not support, resistance, targets, or predictions.
