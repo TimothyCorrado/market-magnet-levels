@@ -693,6 +693,21 @@ export function InstitutionalDashboard({
                     Showing top 50 of {filtered.length} changes
                   </div>
                 )}
+                {import.meta.env.DEV && filtered[0] && (
+                  <details className="mt-1 text-[10px] text-muted-foreground">
+                    <summary className="cursor-pointer">Dev: raw snapshot timestamps (top row)</summary>
+                    <pre className="mt-1 whitespace-pre-wrap font-mono text-[10px]">
+{JSON.stringify({
+  expirationDate: filtered[0].expiration,
+  rawPreviousSnapshotAt: filtered[0].previousSnapshotAt,
+  rawCurrentSnapshotAt: filtered[0].currentSnapshotAt,
+  formattedPreviousSnapshotAt: fmtCTFull(filtered[0].previousSnapshotAt),
+  formattedCurrentSnapshotAt: fmtCTFull(filtered[0].currentSnapshotAt),
+}, null, 2)}
+                    </pre>
+                  </details>
+                )}
+
               </div>
             )}
           </section>
