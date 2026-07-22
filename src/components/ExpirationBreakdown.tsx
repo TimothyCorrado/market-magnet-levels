@@ -494,7 +494,22 @@ export function ExpirationBreakdown({
                   className={`border-t border-border/40 font-mono ${highlight}`}
                 >
                   <td className="px-1.5 py-0.5 font-semibold">{r.symbol}</td>
-                  <td className="px-1.5 py-0.5">{r.expiration}</td>
+                  <td
+                    className="px-1.5 py-0.5 whitespace-nowrap"
+                    title={[
+                      `Expiration: ${r.expiration}`,
+                      `Previous snapshot: ${fmtCTFull(r.previousSnapshotAt)}`,
+                      `Current snapshot: ${fmtCTFull(r.currentSnapshotAt)}`,
+                    ].join("\n")}
+                  >
+                    {r.expiration}
+                    {r.currentSnapshotAt && (
+                      <span className="ml-1 text-[9px] text-muted-foreground">
+                        🕒 {fmtCTTime(r.currentSnapshotAt)}
+                      </span>
+                    )}
+                  </td>
+
                   <td className="px-1.5 py-0.5 text-right text-emerald-300">{fmtK(r.currentCallOI)}</td>
                   <td className="px-1.5 py-0.5 text-right text-rose-300">{fmtK(r.currentPutOI)}</td>
                   <td className="px-1.5 py-0.5 text-right text-emerald-300">{(callShare * 100).toFixed(0)}%</td>
