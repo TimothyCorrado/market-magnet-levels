@@ -41,6 +41,8 @@ import {
   type ExpScope,
 } from "@/lib/market-bias";
 import { ComparisonTimestamps } from "@/components/DataAge";
+import { fmtCTFull, fmtCTTime } from "@/lib/format-ct";
+
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
 type SpxConfirm = {
@@ -549,7 +551,7 @@ export function InstitutionalDashboard({
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 space-y-1">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
-                <ComparisonTimestamps priorIso={priorCapturedAt ?? priorDate} latestIso={latestCapturedAt ?? latestDate} compact />
+                <ComparisonTimestamps priorIso={priorCapturedAt ?? priorDate} latestIso={latestCapturedAt ?? latestDate} />
                 <p className="text-[10px] text-muted-foreground">
                   Comparison:{" "}
                   <span className={
@@ -635,7 +637,22 @@ export function InstitutionalDashboard({
                         >
                           <td className="px-1.5 py-0.5 font-semibold">{c.symbol}</td>
                           <td className="px-1.5 py-0.5">{c.strike}</td>
-                          <td className="px-1.5 py-0.5 text-muted-foreground">{c.expiration}</td>
+                          <td
+                            className="px-1.5 py-0.5 text-muted-foreground whitespace-nowrap"
+                            title={[
+                              `Expiration: ${c.expiration}`,
+                              `Previous snapshot: ${fmtCTFull(c.previousSnapshotAt)}`,
+                              `Current snapshot: ${fmtCTFull(c.currentSnapshotAt)}`,
+                            ].join("\n")}
+                          >
+                            {c.expiration}
+                            {c.currentSnapshotAt && (
+                              <span className="ml-1 text-[9px] text-foreground/70">
+                                🕒 {fmtCTTime(c.currentSnapshotAt)}
+                              </span>
+                            )}
+                          </td>
+
                           <td className="px-1.5 py-0.5 text-right text-muted-foreground">
                             {fmtInt(c.callOIYesterday)}
                           </td>
@@ -676,6 +693,21 @@ export function InstitutionalDashboard({
                     Showing top 50 of {filtered.length} changes
                   </div>
                 )}
+                {import.meta.env.DEV && filtered[0] && (
+                  <details className="mt-1 text-[10px] text-muted-foreground">
+                    <summary className="cursor-pointer">Dev: raw snapshot timestamps (top row)</summary>
+                    <pre className="mt-1 whitespace-pre-wrap font-mono text-[10px]">
+{JSON.stringify({
+  expirationDate: filtered[0].expiration,
+  rawPreviousSnapshotAt: filtered[0].previousSnapshotAt,
+  rawCurrentSnapshotAt: filtered[0].currentSnapshotAt,
+  formattedPreviousSnapshotAt: fmtCTFull(filtered[0].previousSnapshotAt),
+  formattedCurrentSnapshotAt: fmtCTFull(filtered[0].currentSnapshotAt),
+}, null, 2)}
+                    </pre>
+                  </details>
+                )}
+
               </div>
             )}
           </section>

@@ -5,6 +5,8 @@
 import { useMemo, useState } from "react";
 import type { ChainSnapshotRow } from "@/lib/positioning.functions";
 import { ComparisonTimestamps } from "@/components/DataAge";
+import { fmtCTFull, fmtCTTime } from "@/lib/format-ct";
+
 
 type Props = {
   spyToday: ChainSnapshotRow[];
@@ -27,7 +29,10 @@ type ExpAgg = {
   intradayCallChange: number;
   intradayPutChange: number;
   spot: number | null;
+  currentSnapshotAt: string | null;
+  previousSnapshotAt: string | null;
 };
+
 
 function classifyExpiration(exp: string): "0dte" | "weekly" | "monthly" {
   const [y, m, d] = exp.split("-").map(Number);
@@ -73,10 +78,13 @@ function aggregate(
       intradayCallChange: cco - pco,
       intradayPutChange: cpo - ppo,
       spot: t.spot,
+      currentSnapshotAt: t.captured_at ?? null,
+      previousSnapshotAt: p?.captured_at ?? null,
     });
   }
   return out;
 }
+
 
 function fmtK(n: number): string {
   const abs = Math.abs(n);
@@ -323,7 +331,10 @@ export function ExpirationBreakdown({
     intradayCallChange: summary.dCall,
     intradayPutChange: summary.dPut,
     spot: null,
+    currentSnapshotAt: null,
+    previousSnapshotAt: null,
   });
+
   const summaryBalance = currentBalanceLabel(summary.callShare);
 
   return (
@@ -360,8 +371,9 @@ export function ExpirationBreakdown({
             <span className="text-muted-foreground">— option type only, not direction</span>
           </div>
           {(latestCapturedAt || priorCapturedAt) && (
-            <ComparisonTimestamps priorIso={priorCapturedAt} latestIso={latestCapturedAt} compact />
+            <ComparisonTimestamps priorIso={priorCapturedAt} latestIso={latestCapturedAt} />
           )}
+
         </div>
         <div className="flex overflow-hidden rounded-md border border-border text-[10px]">
           {(["nearest", "weekly", "monthly", "all"] as const).map((f) => (
@@ -482,7 +494,22 @@ export function ExpirationBreakdown({
                   className={`border-t border-border/40 font-mono ${highlight}`}
                 >
                   <td className="px-1.5 py-0.5 font-semibold">{r.symbol}</td>
-                  <td className="px-1.5 py-0.5">{r.expiration}</td>
+                  <td
+                    className="px-1.5 py-0.5 whitespace-nowrap"
+                    title={[
+                      `Expiration: ${r.expiration}`,
+                      `Previous snapshot: ${fmtCTFull(r.previousSnapshotAt)}`,
+                      `Current snapshot: ${fmtCTFull(r.currentSnapshotAt)}`,
+                    ].join("\n")}
+                  >
+                    {r.expiration}
+                    {r.currentSnapshotAt && (
+                      <span className="ml-1 text-[9px] text-muted-foreground">
+                        🕒 {fmtCTTime(r.currentSnapshotAt)}
+                      </span>
+                    )}
+                  </td>
+
                   <td className="px-1.5 py-0.5 text-right text-emerald-300">{fmtK(r.currentCallOI)}</td>
                   <td className="px-1.5 py-0.5 text-right text-rose-300">{fmtK(r.currentPutOI)}</td>
                   <td className="px-1.5 py-0.5 text-right text-emerald-300">{(callShare * 100).toFixed(0)}%</td>
@@ -530,13 +557,24 @@ export function ExpirationBreakdown({
               className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1"
             >
               <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold">
-                  {r.symbol} · <span className="font-mono">{r.expiration}</span>
-                </span>
+                <div className="min-w-0">
+                  <div className="font-semibold">
+                    {r.symbol} · <span className="font-mono">{r.expiration}</span>
+                  </div>
+                  {r.currentSnapshotAt && (
+                    <div className="text-[10px] text-muted-foreground font-mono">
+                      Snapshot: {fmtCTTime(r.currentSnapshotAt)}
+                      {r.previousSnapshotAt && (
+                        <> · Prev: {fmtCTTime(r.previousSnapshotAt)}</>
+                      )}
+                    </div>
+                  )}
+                </div>
                 <span className={`rounded border border-border px-1.5 py-0.5 text-[10px] ${model.tone}`}>
                   {model.label}
                 </span>
               </div>
+
               <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
                 <div>
                   <div className="text-muted-foreground">Current OI</div>

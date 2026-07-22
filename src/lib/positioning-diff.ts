@@ -40,7 +40,12 @@ export type PositioningChange = {
   distanceFromSpot: number | null;
   interpretation: Interpretation;
   absChange: number;
+  /** ISO timestamp of the current snapshot used for this row (UTC). */
+  currentSnapshotAt: string | null;
+  /** ISO timestamp of the previous snapshot used for this row (UTC). */
+  previousSnapshotAt: string | null;
 };
+
 
 export type InstitutionalBias =
   | "Upside Positioning Added"
@@ -60,7 +65,10 @@ type Pair = {
   spotYesterday: number | null;
   todayMap: Map<number, SnapStrike>;
   priorMap: Map<number, SnapStrike>;
+  currentSnapshotAt: string | null;
+  previousSnapshotAt: string | null;
 };
+
 
 function indexStrikes(s: SnapStrike[]): Map<number, SnapStrike> {
   const m = new Map<number, SnapStrike>();
@@ -119,8 +127,11 @@ export function buildPositioningChanges(
       spotYesterday: p.spot,
       todayMap: indexStrikes(t.strikes ?? []),
       priorMap: indexStrikes(p.strikes ?? []),
+      currentSnapshotAt: t.captured_at ?? null,
+      previousSnapshotAt: p.captured_at ?? null,
     });
   }
+
 
   const out: PositioningChange[] = [];
   for (const pair of pairs) {
@@ -160,6 +171,9 @@ export function buildPositioningChanges(
         distanceFromSpot: pair.spotToday != null ? k - pair.spotToday : null,
         interpretation: classify(dCall, dPut, dNet, k, pair.spotToday),
         absChange,
+        currentSnapshotAt: pair.currentSnapshotAt,
+        previousSnapshotAt: pair.previousSnapshotAt,
+
       });
     }
   }
