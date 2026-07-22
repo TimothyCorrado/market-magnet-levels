@@ -129,9 +129,9 @@ function intradayFlowLabel(dc: number, dp: number): {
   }
   if (sameSignNeg) {
     if (adc >= adp * 1.3)
-      return { label: "Calls Removed Dominant", tone: "text-muted-foreground" };
+      return { label: "Calls Removed Dominant", tone: "text-emerald-300" };
     if (adp >= adc * 1.3)
-      return { label: "Puts Removed Dominant", tone: "text-muted-foreground" };
+      return { label: "Puts Removed Dominant", tone: "text-rose-300" };
     return { label: "Mixed", tone: "text-muted-foreground" };
   }
   if (dc > 0 && dp === 0)
@@ -139,9 +139,9 @@ function intradayFlowLabel(dc: number, dp: number): {
   if (dp > 0 && dc === 0)
     return { label: "Puts Added Dominant", tone: "text-rose-300" };
   if (dc < 0 && dp === 0)
-    return { label: "Calls Removed Dominant", tone: "text-muted-foreground" };
-  if (dp < 0 && dc === 0)
-    return { label: "Puts Removed Dominant", tone: "text-muted-foreground" };
+    return { label: "Calls Removed Dominant", tone: "text-emerald-300" };
+  if (dp < 0 && dp === 0)
+    return { label: "Puts Removed Dominant", tone: "text-rose-300" };
   return { label: "Mixed", tone: "text-muted-foreground" };
 }
 
@@ -487,22 +487,14 @@ export function ExpirationBreakdown({
                   </td>
                   <td
                     className={`px-1.5 py-0.5 text-right ${
-                      r.intradayCallChange > 0
-                        ? "text-emerald-300"
-                        : r.intradayCallChange < 0
-                          ? "text-muted-foreground"
-                          : ""
+                      r.intradayCallChange !== 0 ? "text-emerald-300" : ""
                     }`}
                   >
                     {fmtSignedK(r.intradayCallChange)}
                   </td>
                   <td
                     className={`px-1.5 py-0.5 text-right ${
-                      r.intradayPutChange > 0
-                        ? "text-rose-300"
-                        : r.intradayPutChange < 0
-                          ? "text-muted-foreground"
-                          : ""
+                      r.intradayPutChange !== 0 ? "text-rose-300" : ""
                     }`}
                   >
                     {fmtSignedK(r.intradayPutChange)}
