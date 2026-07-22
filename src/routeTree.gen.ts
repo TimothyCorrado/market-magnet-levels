@@ -13,11 +13,13 @@ import { Route as SnapshotAuditRouteImport } from './routes/snapshot-audit'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as DiagnosticsRouteImport } from './routes/diagnostics'
 import { Route as DevRouteImport } from './routes/dev'
+import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AiReviewRouteImport } from './routes/ai-review'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as Char91DotmcpChar93ListToolsRouteImport } from './routes/[.mcp]/list-tools'
 import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
+import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 import { Route as ApiPublicHooksSnapshotCollectRouteImport } from './routes/api/public/hooks/snapshot-collect'
 
 const SnapshotAuditRoute = SnapshotAuditRouteImport.update({
@@ -38,6 +40,11 @@ const DiagnosticsRoute = DiagnosticsRouteImport.update({
 const DevRoute = DevRouteImport.update({
   id: '/dev',
   path: '/dev',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AiReviewRoute = AiReviewRouteImport.update({
@@ -68,6 +75,11 @@ const Char91DotmcpChar93InvokeToolToolRoute =
     path: '/.mcp/invoke-tool/$tool',
     getParentRoute: () => rootRouteImport,
   } as any)
+const DotlovableOauthConsentRoute = DotlovableOauthConsentRouteImport.update({
+  id: '/.lovable/oauth/consent',
+  path: '/.lovable/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicHooksSnapshotCollectRoute =
   ApiPublicHooksSnapshotCollectRouteImport.update({
     id: '/api/public/hooks/snapshot-collect',
@@ -78,24 +90,28 @@ const ApiPublicHooksSnapshotCollectRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/ai-review': typeof AiReviewRoute
+  '/auth': typeof AuthRoute
   '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/mcp': typeof McpRoute
   '/snapshot-audit': typeof SnapshotAuditRoute
   '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/public/hooks/snapshot-collect': typeof ApiPublicHooksSnapshotCollectRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/ai-review': typeof AiReviewRoute
+  '/auth': typeof AuthRoute
   '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/mcp': typeof McpRoute
   '/snapshot-audit': typeof SnapshotAuditRoute
   '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/public/hooks/snapshot-collect': typeof ApiPublicHooksSnapshotCollectRoute
 }
@@ -103,12 +119,14 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/ai-review': typeof AiReviewRoute
+  '/auth': typeof AuthRoute
   '/dev': typeof DevRoute
   '/diagnostics': typeof DiagnosticsRoute
   '/mcp': typeof McpRoute
   '/snapshot-audit': typeof SnapshotAuditRoute
   '/.mcp/list-tools': typeof Char91DotmcpChar93ListToolsRoute
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
   '/api/public/hooks/snapshot-collect': typeof ApiPublicHooksSnapshotCollectRoute
 }
@@ -117,36 +135,42 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/ai-review'
+    | '/auth'
     | '/dev'
     | '/diagnostics'
     | '/mcp'
     | '/snapshot-audit'
     | '/.mcp/list-tools'
     | '/.well-known/oauth-protected-resource'
+    | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
     | '/api/public/hooks/snapshot-collect'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/ai-review'
+    | '/auth'
     | '/dev'
     | '/diagnostics'
     | '/mcp'
     | '/snapshot-audit'
     | '/.mcp/list-tools'
     | '/.well-known/oauth-protected-resource'
+    | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
     | '/api/public/hooks/snapshot-collect'
   id:
     | '__root__'
     | '/'
     | '/ai-review'
+    | '/auth'
     | '/dev'
     | '/diagnostics'
     | '/mcp'
     | '/snapshot-audit'
     | '/.mcp/list-tools'
     | '/.well-known/oauth-protected-resource'
+    | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
     | '/api/public/hooks/snapshot-collect'
   fileRoutesById: FileRoutesById
@@ -154,12 +178,14 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AiReviewRoute: typeof AiReviewRoute
+  AuthRoute: typeof AuthRoute
   DevRoute: typeof DevRoute
   DiagnosticsRoute: typeof DiagnosticsRoute
   McpRoute: typeof McpRoute
   SnapshotAuditRoute: typeof SnapshotAuditRoute
   Char91DotmcpChar93ListToolsRoute: typeof Char91DotmcpChar93ListToolsRoute
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
+  DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
   ApiPublicHooksSnapshotCollectRoute: typeof ApiPublicHooksSnapshotCollectRoute
 }
@@ -192,6 +218,13 @@ declare module '@tanstack/react-router' {
       path: '/dev'
       fullPath: '/dev'
       preLoaderRoute: typeof DevRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/ai-review': {
@@ -229,6 +262,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotmcpChar93InvokeToolToolRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.lovable/oauth/consent': {
+      id: '/.lovable/oauth/consent'
+      path: '/.lovable/oauth/consent'
+      fullPath: '/.lovable/oauth/consent'
+      preLoaderRoute: typeof DotlovableOauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/snapshot-collect': {
       id: '/api/public/hooks/snapshot-collect'
       path: '/api/public/hooks/snapshot-collect'
@@ -242,6 +282,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AiReviewRoute: AiReviewRoute,
+  AuthRoute: AuthRoute,
   DevRoute: DevRoute,
   DiagnosticsRoute: DiagnosticsRoute,
   McpRoute: McpRoute,
@@ -249,6 +290,7 @@ const rootRouteChildren: RootRouteChildren = {
   Char91DotmcpChar93ListToolsRoute: Char91DotmcpChar93ListToolsRoute,
   Char91DotwellKnownChar93OauthProtectedResourceRoute:
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
+  DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
   ApiPublicHooksSnapshotCollectRoute: ApiPublicHooksSnapshotCollectRoute,
 }
