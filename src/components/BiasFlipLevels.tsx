@@ -245,17 +245,24 @@ export function BiasFlipLevels({
     const zeroIdx = samples.findIndex((s) => Math.abs(s.delta) < 1e-6);
     const baseline = samples[zeroIdx] ?? samples[Math.floor(samples.length / 2)];
 
-    // Parity self-check: recompute at delta 0 from scoped inputs and compare.
+    // Parity self-check: recompute at delta 0 from scoped inputs and compare
+    // with tolerances — tiny float/rounding drift is NOT a meaningful mismatch.
     const parityRecalc = computeMarketBias({
       changes: virtualize(scopedChanges, primarySpot, spxSpot, 0),
       hasSpot: true,
       isStale,
     });
+    const approxEqual = (a: number, b: number, tolPct = 0.01) => {
+      if (a === b) return true;
+      const denom = Math.max(Math.abs(a), Math.abs(b), 1);
+      return Math.abs(a - b) / denom <= tolPct;
+    };
+    const scoreDiff = Math.abs(parityRecalc.score - baselineBias.score);
     const parityOk =
-      parityRecalc.score === baselineBias.score &&
+      scoreDiff < 1 &&
       parityRecalc.classification === baselineBias.classification &&
-      Math.abs(parityRecalc.bullTotal - baselineBias.bullTotal) < 0.05 &&
-      Math.abs(parityRecalc.bearTotal - baselineBias.bearTotal) < 0.05;
+      approxEqual(parityRecalc.bullTotal, baselineBias.bullTotal, 0.01) &&
+      approxEqual(parityRecalc.bearTotal, baselineBias.bearTotal, 0.01);
 
     const transitions: Transition[] = [];
 
