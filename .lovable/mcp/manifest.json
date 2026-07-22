@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "sdk_version": "0.24.0",
+  "path": "/mcp",
+  "auth": {
+    "type": "none"
+  },
+  "mcp": {
+    "server": {
+      "name": "institutional-positioning-mcp",
+      "version": "0.1.0",
+      "title": "Institutional Positioning"
+    },
+    "tools": [
+      {
+        "name": "get_spx_positioning",
+        "title": "Get SPX institutional positioning",
+        "description": "Fetch the current SPX option chain from CBOE for a given expiration and return institutional positioning: OI-based Call Wall, Put Wall, and Magnet (highest call OI, highest put OI, highest total OI), plus the Gamma Wall (largest |Net GEX|) and the Gamma Flip strike (cumulative-net-GEX zero crossing closest to spot). Data is 15-minute delayed.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "expiration": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "Expiration date in YYYY-MM-DD. Omit for the nearest SPX expiration."
+            },
+            "window_pct": {
+              "type": "number",
+              "minimum": 0.005,
+              "maximum": 0.2,
+              "description": "Active-window half-width around spot (fraction, e.g. 0.02 = ±2%). Default 0.02."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_spy_positioning",
+        "title": "Get SPY institutional positioning",
+        "description": "Fetch the current SPY option chain from Yahoo Finance for a given expiration and return OI-based Call Wall, Put Wall, and Magnet, plus the Gamma Wall and Gamma Flip strike.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": true
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "expiration": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "description": "Expiration date in YYYY-MM-DD. Omit for the nearest SPY expiration."
+            },
+            "window_pct": {
+              "type": "number",
+              "minimum": 0.005,
+              "maximum": 0.2,
+              "description": "Active-window half-width around spot (fraction, e.g. 0.02 = ±2%). Default 0.02."
+            }
+          },
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      },
+      {
+        "name": "get_positioning_delta",
+        "title": "Get institutional positioning delta",
+        "description": "Compare today's most recent SPX or SPY chain snapshot to the most recent prior-day snapshot. Returns per-strike changes in call OI, put OI, and net GEX, restricted to strikes within window_pct of spot. Falls back through exact-expiration → prior trading day → latest historical snapshot. Requires prior snapshots to exist in the database.",
+        "annotations": {
+          "readOnlyHint": true,
+          "idempotentHint": true,
+          "openWorldHint": false
+        },
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "symbol": {
+              "type": "string",
+              "enum": [
+                "SPX",
+                "SPY"
+              ],
+              "description": "Symbol to compare."
+            },
+            "window_pct": {
+              "type": "number",
+              "minimum": 0.005,
+              "maximum": 0.2,
+              "description": "Half-width around spot for the strikes returned (fraction, default 0.02 = ±2%)."
+            },
+            "max_rows": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "description": "Cap on returned strike rows. Default 40."
+            }
+          },
+          "required": [
+            "symbol"
+          ],
+          "additionalProperties": false,
+          "$schema": "http://json-schema.org/draft-07/schema#"
+        },
+        "outputSchema": null
+      }
+    ]
+  }
+}
