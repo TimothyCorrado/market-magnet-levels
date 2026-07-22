@@ -201,14 +201,15 @@ export function computeMarketBias({ changes, hasSpot, isStale }: BiasInputs): Ma
   else if (usableNearby.size < 5) insufficientReason = `Only ${usableNearby.size} usable nearby strikes`;
   else if (changes.length === 0) insufficientReason = "No positioning changes";
 
-  // Score 0-100, centered at 50
+  // Score derived directly from Bull Ratio = Bull / (Bull + Bear).
+  // Ratio 0.5 → score 50 (balanced); 1.0 → 100 (all bull); 0.0 → 0 (all bear).
+  const bullRatio = total > 0 ? bullTotal / total : 0.5;
   let score = 50;
   if (total > 0) {
-    score = 50 + 50 * ((bullTotal - bearTotal) / total);
-    score = Math.max(0, Math.min(100, Math.round(score)));
+    score = Math.max(0, Math.min(100, Math.round(100 * bullRatio)));
   }
 
-  // Neutral collapse when sides are close (< ~10% edge)
+  // Neutral collapse when sides are close (< ~10% edge from parity)
   const edge = total > 0 ? Math.abs(bullTotal - bearTotal) / total : 0;
   let classification: BiasClassification;
   if (insufficientReason) classification = "Neutral / No Clear Bias";
