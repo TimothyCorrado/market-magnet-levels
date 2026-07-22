@@ -34,6 +34,11 @@ import {
 } from "@/lib/institutional-analysis";
 import { MarketBiasCards } from "@/components/MarketBiasCards";
 import { BiasFlipLevels } from "@/components/BiasFlipLevels";
+import {
+  computeMarketBias,
+  scopeChanges,
+  type ExpScope,
+} from "@/lib/market-bias";
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
 type SpxConfirm = {
