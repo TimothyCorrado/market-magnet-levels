@@ -32,6 +32,7 @@ import { GammaMatrix } from "@/components/GammaMatrix";
 import { V2Dashboard } from "@/components/V2Dashboard";
 import { InstitutionalDashboard } from "@/components/InstitutionalDashboard";
 import { DataAgeIndicator } from "@/components/DataAge";
+import { fmtCTCompact } from "@/lib/format-ct";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
 import { KNOWN_FEATURES } from "@/lib/known-features";
 
@@ -2226,7 +2227,7 @@ function Dashboard() {
           />
           <HeaderKV
             label="Last Update"
-            value={data?.cachedAt ? new Date(data.cachedAt).toLocaleTimeString() : "—"}
+            value={data?.cachedAt ? fmtCTCompact(data.cachedAt) : "—"}
           />
           <HeaderKV
             label="Expiration"
