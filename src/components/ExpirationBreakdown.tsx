@@ -143,8 +143,9 @@ function intradayFlowLabel(dc: number, dp: number): {
   return { label: "Mixed / Balanced", tone: "text-muted-foreground" };
 }
 
-// Directional model read — considers concentration, additions vs removals,
-// and net imbalance. Never says "bullish" purely because calls > puts.
+// Model Interpretation — describes the SHAPE of positioning, never claims
+// directional expectation. "Bullish"/"Bearish" wording is reserved for the
+// Positioning Bias engine and is not used here.
 function modelRead(a: ExpAgg): { label: string; tone: string } {
   const total = a.currentCallOI + a.currentPutOI;
   const callShare = total > 0 ? a.currentCallOI / total : 0.5;
@@ -156,51 +157,51 @@ function modelRead(a: ExpAgg): { label: string; tone: string } {
 
   // Low activity → concentration only informs a soft read.
   if (flowTotal < 500) {
-    if (callShare >= 0.6) return { label: "Neutral / mixed positioning", tone: "text-muted-foreground" };
-    if (callShare <= 0.4) return { label: "Neutral / mixed positioning", tone: "text-muted-foreground" };
-    return { label: "Neutral / mixed positioning", tone: "text-muted-foreground" };
+    if (callShare >= 0.6) return { label: "Call-heavy concentration", tone: "text-sky-300" };
+    if (callShare <= 0.4) return { label: "Put-heavy concentration", tone: "text-amber-300" };
+    return { label: "Neutral positioning", tone: "text-muted-foreground" };
   }
 
   // Opposite-direction flow
   if (dc > 0 && dp < 0 && adc >= 500 && adp >= 500)
-    return { label: "Upside exposure added", tone: "text-emerald-300" };
+    return { label: "Upside exposure increasing", tone: "text-sky-300" };
   if (dc < 0 && dp > 0 && adc >= 500 && adp >= 500)
-    return { label: "Downside protection added", tone: "text-rose-300" };
+    return { label: "Downside protection increasing", tone: "text-amber-300" };
 
   // Both removed
   if (dc < 0 && dp < 0 && flowTotal >= 1000)
-    return { label: "Positioning reduced", tone: "text-amber-300" };
+    return { label: "Positioning reduced", tone: "text-muted-foreground" };
 
   // Both added
   if (dc > 0 && dp > 0) {
     if (adc >= adp * 1.5 && adc >= 1000) {
       const strong = callShare >= 0.55;
       return {
-        label: strong ? "Bullish positioning" : "Slightly bullish positioning",
-        tone: "text-emerald-300",
+        label: strong ? "Aggressive upside positioning" : "Upside exposure increasing",
+        tone: "text-sky-300",
       };
     }
     if (adp >= adc * 1.5 && adp >= 1000) {
       const strong = callShare <= 0.45;
       return {
-        label: strong ? "Bearish positioning" : "Downside protection added",
-        tone: "text-rose-300",
+        label: strong ? "Defensive positioning" : "Downside protection increasing",
+        tone: "text-amber-300",
       };
     }
-    return { label: "Balanced / strangle-like", tone: "text-sky-300" };
+    return { label: "Balanced positioning", tone: "text-muted-foreground" };
   }
 
   // Only one side moved meaningfully
   if (dc > 0 && adc >= 1000)
-    return { label: "Slightly bullish positioning", tone: "text-emerald-300" };
+    return { label: "Upside exposure increasing", tone: "text-sky-300" };
   if (dp > 0 && adp >= 1000)
-    return { label: "Downside protection added", tone: "text-rose-300" };
+    return { label: "Downside protection increasing", tone: "text-amber-300" };
   if (dc < 0 && adc >= 1000)
-    return { label: "Positioning reduced", tone: "text-amber-300" };
+    return { label: "Positioning reduced", tone: "text-muted-foreground" };
   if (dp < 0 && adp >= 1000)
-    return { label: "Positioning reduced", tone: "text-amber-300" };
+    return { label: "Positioning reduced", tone: "text-muted-foreground" };
 
-  return { label: "Neutral / mixed positioning", tone: "text-muted-foreground" };
+  return { label: "Mixed positioning", tone: "text-muted-foreground" };
 }
 
 function confidenceLabel(a: ExpAgg): string {
