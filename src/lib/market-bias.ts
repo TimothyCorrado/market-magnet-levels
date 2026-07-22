@@ -151,6 +151,44 @@ export type BiasInputs = {
   isStale: boolean;
 };
 
+// ============================================================================
+// Shared scoping helpers — both the Positioning Bias card and Bias Flip Levels
+// MUST route through these so their inputs are byte-identical at the live spot.
+// ============================================================================
+
+export type ExpScope = "intraday" | "weekly" | "monthly";
+
+export function classifyExp(exp: string): ExpScope {
+  const [y, m, d] = exp.split("-").map(Number);
+  if (!y || !m || !d) return "weekly";
+  const expDate = new Date(Date.UTC(y, m - 1, d));
+  const now = new Date();
+  const dte = Math.round(
+    (expDate.getTime() -
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) /
+      86_400_000,
+  );
+  if (dte <= 1) return "intraday";
+  if (d >= 15 && d <= 21 && expDate.getUTCDay() === 5) return "monthly";
+  return "weekly";
+}
+
+/** Filter positioning changes for a given expiration scope. */
+export function scopeChanges(
+  allChanges: PositioningChange[],
+  scope: ExpScope,
+): PositioningChange[] {
+  if (scope === "intraday") {
+    const bySym = new Map<string, string>();
+    for (const c of allChanges) {
+      const cur = bySym.get(c.symbol);
+      if (!cur || c.expiration < cur) bySym.set(c.symbol, c.expiration);
+    }
+    return allChanges.filter((c) => bySym.get(c.symbol) === c.expiration);
+  }
+  return allChanges.filter((c) => classifyExp(c.expiration) === scope);
+}
+
 export function computeMarketBias({ changes, hasSpot, isStale }: BiasInputs): MarketBiasResult {
   const expWeights = buildExpirationWeights(changes);
   const contributors: BiasContributor[] = [];
