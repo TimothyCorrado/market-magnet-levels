@@ -27,7 +27,10 @@ type ExpAgg = {
   intradayCallChange: number;
   intradayPutChange: number;
   spot: number | null;
+  currentSnapshotAt: string | null;
+  previousSnapshotAt: string | null;
 };
+
 
 function classifyExpiration(exp: string): "0dte" | "weekly" | "monthly" {
   const [y, m, d] = exp.split("-").map(Number);
