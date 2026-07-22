@@ -513,8 +513,19 @@ export function InstitutionalDashboard({
             )}
           </section>
 
+          {/* ============== Calls vs Puts by Expiration ============== */}
+          <ExpirationBreakdown
+            spyToday={spyDiff.data?.today ?? []}
+            spyPrior={spyDiff.data?.prior ?? []}
+            spxToday={spxDiff.data?.today ?? []}
+            spxPrior={spxDiff.data?.prior ?? []}
+            spySpot={spySpot}
+            spxSpot={spxSpot}
+          />
+
           {/* ============== Institutional Positioning Delta ============== */}
           <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
