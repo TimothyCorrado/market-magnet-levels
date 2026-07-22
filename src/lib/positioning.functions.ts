@@ -96,6 +96,10 @@ export type PositioningDiffResult = {
   priorIsDailyClose: boolean;
   latestDate: string | null;
   priorDate: string | null;
+  /** ISO timestamp (UTC) of the most recent captured_at across today. */
+  latestCapturedAt: string | null;
+  /** ISO timestamp (UTC) of the most recent captured_at across the chosen prior rows. */
+  priorCapturedAt: string | null;
   comparisonMode: ComparisonMode;
   comparisonLabel: string;
   /** Per-today-expiration diagnostics. */
@@ -104,6 +108,7 @@ export type PositioningDiffResult = {
     matchKind: "exact" | "prior-day-cross-exp" | "latest-historical" | "none";
     priorExpiration: string | null;
     priorDate: string | null;
+    priorCapturedAt: string | null;
     priorIsDailyClose: boolean;
   }>;
 };
