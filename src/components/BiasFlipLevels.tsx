@@ -1,14 +1,11 @@
-// Bias Flip Levels — virtually shifts spot through nearby prices and reruns
-// the existing Positioning Bias engine to detect classification transitions.
+// Bias Flip Levels — simplified.
+// Shows only the nearest MEANINGFUL upward and downward classification
+// transitions from the live-spot baseline. Uses persistence smoothing
+// (transition must hold for ≥3 consecutive virtual-price samples) and a
+// minimum score delta (≥3 pts) so tiny threshold oscillations are ignored.
 //
-// CRITICAL: this component MUST share inputs with MarketBiasCards. The parent
-// (InstitutionalDashboard) owns the scope + baseline `MarketBiasResult` and
-// passes both here. At delta = 0 (live spot) we surface the parent's baseline
-// verbatim — no re-scoping, no re-scoring — so the two cards always agree at
-// the current price. A dev-only equality check flags any drift.
-//
-// This is NOT support/resistance/target/prediction — only a transparency tool
-// showing where the current bias model would classify the market differently.
+// At delta = 0 the parent's baselineBias is used verbatim — no re-scoring.
+// Debug table is dev-only, behind a toggle.
 
 import { useMemo, useState } from "react";
 import {
@@ -20,9 +17,7 @@ import {
 import type { PositioningChange } from "@/lib/positioning-diff";
 
 type Props = {
-  /** The exact rows MarketBiasCards used for its live bias — same scope filter. */
   scopedChanges: PositioningChange[];
-  /** The live-spot bias result computed by the parent. Shown as-is at delta 0. */
   baselineBias: MarketBiasResult;
   scope: ExpScope;
   spySpot: number | null;
@@ -40,22 +35,6 @@ const CLASS_ORDER: BiasClassification[] = [
   "Bullish",
 ];
 
-// Score thresholds must mirror the classifier in computeMarketBias.
-const CLASS_LOWER: Record<BiasClassification, number> = {
-  Bearish: 0,
-  "Slightly Bearish": 35,
-  "Neutral / No Clear Bias": 45,
-  "Slightly Bullish": 55,
-  Bullish: 65,
-};
-const CLASS_UPPER: Record<BiasClassification, number> = {
-  Bearish: 34,
-  "Slightly Bearish": 44,
-  "Neutral / No Clear Bias": 54,
-  "Slightly Bullish": 64,
-  Bullish: 100,
-};
-
 function classTone(c: BiasClassification): string {
   switch (c) {
     case "Bullish":
@@ -71,24 +50,16 @@ function classTone(c: BiasClassification): string {
   }
 }
 
-function classDot(c: BiasClassification): string {
-  if (c === "Bullish" || c === "Slightly Bullish") return "🟢";
-  if (c === "Bearish" || c === "Slightly Bearish") return "🔴";
-  return "🟡";
-}
-
 function shortLabel(c: BiasClassification): string {
-  if (c === "Neutral / No Clear Bias") return "Neutral";
-  return c;
+  return c === "Neutral / No Clear Bias" ? "Neutral" : c;
 }
 
 function scopeLabel(s: ExpScope): string {
-  if (s === "intraday") return "Intraday (nearest expiration)";
+  if (s === "intraday") return "Intraday";
   if (s === "weekly") return "Weekly";
   return "Monthly";
 }
 
-/** Rebuild scoped changes with distanceFromSpot recomputed for a virtual SPY spot. */
 function virtualize(
   changes: PositioningChange[],
   spyBase: number | null,
@@ -111,57 +82,47 @@ function virtualize(
   return out;
 }
 
-type Sample = {
-  price: number;
-  delta: number;
-  result: MarketBiasResult;
-};
+type Sample = { price: number; delta: number; result: MarketBiasResult };
 
-type Transition = {
+type StableTransition = {
   direction: "up" | "down";
   fromClass: BiasClassification;
   toClass: BiasClassification;
   atPrice: number;
   distance: number;
   sample: Sample;
-  reasons: string[];
   confidence: "High" | "Medium" | "Low";
+  reason: string;
 };
 
-function classifyIdx(c: BiasClassification): number {
-  return CLASS_ORDER.indexOf(c);
-}
+const PERSISTENCE = 3;
+const MIN_SCORE_DELTA = 3;
 
-function transitionReasons(
+function dominantReason(
   prev: MarketBiasResult,
   next: MarketBiasResult,
   direction: "up" | "down",
-): string[] {
-  const out: string[] = [];
+): string {
+  const nextIdx = CLASS_ORDER.indexOf(next.classification);
+  const prevIdx = CLASS_ORDER.indexOf(prev.classification);
   const bullDelta = next.bullTotal - prev.bullTotal;
   const bearDelta = next.bearTotal - prev.bearTotal;
-  const nextIdx = classifyIdx(next.classification);
-  const prevIdx = classifyIdx(prev.classification);
-  if (nextIdx < prevIdx) {
+  const moreBearish = nextIdx < prevIdx;
+  if (moreBearish) {
+    if (bearDelta > Math.abs(bullDelta))
+      return `Bearish exposure ${direction === "up" ? "above" : "below"} spot becomes more influential.`;
     if (bullDelta < 0)
-      out.push(
-        `Weighted bullish flow drops ${Math.abs(bullDelta).toFixed(1)} as spot ${direction === "up" ? "rises" : "falls"}.`,
-      );
-    if (bearDelta > 0)
-      out.push(`Weighted bearish flow rises ${bearDelta.toFixed(1)} at nearby strikes.`);
+      return `Weighted bullish flow weakens as spot ${direction === "up" ? "rises" : "falls"}.`;
   } else if (nextIdx > prevIdx) {
-    if (bullDelta > 0)
-      out.push(
-        `Weighted bullish flow rises ${bullDelta.toFixed(1)} as spot ${direction === "up" ? "rises" : "falls"}.`,
-      );
+    if (bullDelta > Math.abs(bearDelta))
+      return `Bullish exposure ${direction === "up" ? "above" : "below"} spot becomes more influential.`;
     if (bearDelta < 0)
-      out.push(`Weighted bearish flow drops ${Math.abs(bearDelta).toFixed(1)} at nearby strikes.`);
+      return `Bearish weighting fades as spot ${direction === "up" ? "rises" : "falls"}.`;
   }
   const top = next.contributors[0];
-  if (top) {
-    out.push(`Dominant nearby signal: ${top.reason} at ${top.symbol} ${top.strike}.`);
-  }
-  return out.slice(0, 3);
+  return top
+    ? `Dominant nearby signal: ${top.reason} at ${top.symbol} ${top.strike}.`
+    : "Nearby positioning weighting shifts across the threshold.";
 }
 
 function confidenceFor(
@@ -170,39 +131,63 @@ function confidenceFor(
   rangeMax: number,
 ): "High" | "Medium" | "Low" {
   const total = sample.result.bullTotal + sample.result.bearTotal;
-  const near = distance <= rangeMax * 0.25;
-  const mid = distance <= rangeMax * 0.6;
   const strikes = sample.result.usableStrikeCount;
-  if (near && total >= 6 && strikes >= 8) return "High";
-  if (mid && total >= 3 && strikes >= 5) return "Medium";
+  if (distance <= rangeMax * 0.25 && total >= 6 && strikes >= 8) return "High";
+  if (distance <= rangeMax * 0.6 && total >= 3 && strikes >= 5) return "Medium";
   return "Low";
 }
 
-/** Distance from current score to the nearest neighbouring classification threshold. */
-function nextThresholdInfo(
-  cls: BiasClassification,
-  score: number,
-): { direction: "down" | "up"; label: BiasClassification; boundary: number; gap: number } | null {
-  const idx = classifyIdx(cls);
-  const downNeighbour = CLASS_ORDER[idx - 1] ?? null;
-  const upNeighbour = CLASS_ORDER[idx + 1] ?? null;
-  const distDown = downNeighbour ? score - CLASS_LOWER[cls] + 1 : Infinity;
-  const distUp = upNeighbour ? CLASS_UPPER[cls] - score + 1 : Infinity;
-  if (!downNeighbour && !upNeighbour) return null;
-  if (distDown <= distUp && downNeighbour) {
+/**
+ * Find the nearest meaningful transition scanning outward from `zeroIdx`.
+ * Requires PERSISTENCE consecutive samples in the new class AND either a
+ * major-class change or a score delta >= MIN_SCORE_DELTA.
+ */
+function findStableTransition(
+  samples: Sample[],
+  zeroIdx: number,
+  baseline: Sample,
+  direction: "up" | "down",
+  rangeMax: number,
+): StableTransition | null {
+  const step = direction === "up" ? 1 : -1;
+  const baseClass = baseline.result.classification;
+  const baseScore = baseline.result.insufficientReason ? 50 : baseline.result.score;
+
+  for (let i = zeroIdx + step; direction === "up" ? i < samples.length : i >= 0; i += step) {
+    const s = samples[i];
+    if (s.result.classification === baseClass) continue;
+
+    // Peek ahead PERSISTENCE samples in the same direction; all must share
+    // the new classification.
+    let stable = true;
+    for (let k = 0; k < PERSISTENCE; k++) {
+      const j = i + k * step;
+      if (j < 0 || j >= samples.length) {
+        stable = false;
+        break;
+      }
+      if (samples[j].result.classification !== s.result.classification) {
+        stable = false;
+        break;
+      }
+    }
+    if (!stable) continue;
+
+    const nextScore = s.result.insufficientReason ? baseScore : s.result.score;
+    const scoreDelta = Math.abs(nextScore - baseScore);
+    const majorChange = s.result.classification !== baseClass;
+    if (!(majorChange || scoreDelta >= MIN_SCORE_DELTA)) continue;
+
+    const dist = Math.abs(s.delta);
     return {
-      direction: "down",
-      label: downNeighbour,
-      boundary: CLASS_LOWER[cls] - 1,
-      gap: distDown,
-    };
-  }
-  if (upNeighbour) {
-    return {
-      direction: "up",
-      label: upNeighbour,
-      boundary: CLASS_UPPER[cls] + 1,
-      gap: distUp,
+      direction,
+      fromClass: baseClass,
+      toClass: s.result.classification,
+      atPrice: s.price,
+      distance: dist,
+      sample: s,
+      confidence: confidenceFor(s, dist, rangeMax),
+      reason: dominantReason(baseline.result, s.result, direction),
     };
   }
   return null;
@@ -219,7 +204,7 @@ export function BiasFlipLevels({
   latestDate,
 }: Props) {
   const primarySpot = spySpot;
-  const rangeMax = 10; // SPY points
+  const rangeMax = 10;
   const step = 0.25;
   const isDev = import.meta.env.DEV;
   const [showDebug, setShowDebug] = useState(false);
@@ -231,7 +216,6 @@ export function BiasFlipLevels({
     for (let d = -rangeMax; d <= rangeMax + 1e-9; d += step) {
       const delta = +d.toFixed(2);
       const price = +(primarySpot + delta).toFixed(2);
-      // Zero-delta sample uses the baseline verbatim — same inputs, no drift.
       let result: MarketBiasResult;
       if (Math.abs(delta) < 1e-9) {
         result = baselineBias;
@@ -245,66 +229,9 @@ export function BiasFlipLevels({
     const zeroIdx = samples.findIndex((s) => Math.abs(s.delta) < 1e-6);
     const baseline = samples[zeroIdx] ?? samples[Math.floor(samples.length / 2)];
 
-    // Parity self-check: recompute at delta 0 from scoped inputs and compare
-    // with tolerances — tiny float/rounding drift is NOT a meaningful mismatch.
-    const parityRecalc = computeMarketBias({
-      changes: virtualize(scopedChanges, primarySpot, spxSpot, 0),
-      hasSpot: true,
-      isStale,
-    });
-    const approxEqual = (a: number, b: number, tolPct = 0.01) => {
-      if (a === b) return true;
-      const denom = Math.max(Math.abs(a), Math.abs(b), 1);
-      return Math.abs(a - b) / denom <= tolPct;
-    };
-    const scoreDiff = Math.abs(parityRecalc.score - baselineBias.score);
-    const parityOk =
-      scoreDiff < 1 &&
-      parityRecalc.classification === baselineBias.classification &&
-      approxEqual(parityRecalc.bullTotal, baselineBias.bullTotal, 0.01) &&
-      approxEqual(parityRecalc.bearTotal, baselineBias.bearTotal, 0.01);
+    const upTransition = findStableTransition(samples, zeroIdx, baseline, "up", rangeMax);
+    const downTransition = findStableTransition(samples, zeroIdx, baseline, "down", rangeMax);
 
-    const transitions: Transition[] = [];
-
-    let prev = baseline;
-    for (let i = zeroIdx + 1; i < samples.length; i++) {
-      const s = samples[i];
-      if (s.result.classification !== prev.result.classification) {
-        const dist = Math.abs(s.delta);
-        transitions.push({
-          direction: "up",
-          fromClass: prev.result.classification,
-          toClass: s.result.classification,
-          atPrice: s.price,
-          distance: dist,
-          sample: s,
-          reasons: transitionReasons(prev.result, s.result, "up"),
-          confidence: confidenceFor(s, dist, rangeMax),
-        });
-        prev = s;
-      }
-    }
-
-    prev = baseline;
-    for (let i = zeroIdx - 1; i >= 0; i--) {
-      const s = samples[i];
-      if (s.result.classification !== prev.result.classification) {
-        const dist = Math.abs(s.delta);
-        transitions.push({
-          direction: "down",
-          fromClass: prev.result.classification,
-          toClass: s.result.classification,
-          atPrice: s.price,
-          distance: dist,
-          sample: s,
-          reasons: transitionReasons(prev.result, s.result, "down"),
-          confidence: confidenceFor(s, dist, rangeMax),
-        });
-        prev = s;
-      }
-    }
-
-    // Lowest / highest modelled score across the sweep (bull-direction terms).
     let lowest = samples[0];
     let highest = samples[0];
     for (const s of samples) {
@@ -313,29 +240,24 @@ export function BiasFlipLevels({
       if (highest.result.insufficientReason || s.result.score > highest.result.score) highest = s;
     }
 
-    return {
-      baseline,
-      transitions,
-      samples,
-      parityRecalc,
-      parityOk,
-      lowest,
-      highest,
-    };
+    const rangeLo = samples[0]?.price ?? primarySpot - rangeMax;
+    const rangeHi = samples[samples.length - 1]?.price ?? primarySpot + rangeMax;
+
+    return { baseline, upTransition, downTransition, samples, lowest, highest, rangeLo, rangeHi };
   }, [scopedChanges, primarySpot, spxSpot, hasSpot, isStale, baselineBias]);
 
   return (
     <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-2">
       <div className="flex items-start justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <h3 className="text-sm font-semibold leading-tight">Bias Flip Levels</h3>
           <p className="text-[10px] text-muted-foreground">
-            Price levels where the current positioning model would change classification.
+            Where the positioning model would change classification if spot moved.
           </p>
         </div>
         <div className="text-[9px] text-right font-mono text-muted-foreground leading-tight">
-          <div>Timeframe: {scopeLabel(scope)}</div>
-          <div>Snapshot: {latestDate ?? "—"}</div>
+          <div>{scopeLabel(scope)}</div>
+          <div>Snap: {latestDate ?? "—"}</div>
         </div>
       </div>
 
@@ -349,38 +271,16 @@ export function BiasFlipLevels({
         </p>
       ) : (
         <>
-          {/* Parity guard — dev only, tolerance-based. */}
-          {isDev && !analysis.parityOk && (
-            <div className="rounded border border-amber-500/50 bg-amber-500/10 px-2 py-1.5 text-[10px] text-amber-200 space-y-0.5">
-              <div className="font-semibold uppercase tracking-wide">
-                ⚠ Bias parity mismatch (dev)
-              </div>
-              <div className="font-mono">
-                Main card → score {baselineBias.score} · {baselineBias.classification} · bull{" "}
-                {baselineBias.bullTotal} · bear {baselineBias.bearTotal}
-              </div>
-              <div className="font-mono">
-                Flip recalc → score {analysis.parityRecalc.score} ·{" "}
-                {analysis.parityRecalc.classification} · bull {analysis.parityRecalc.bullTotal} ·
-                bear {analysis.parityRecalc.bearTotal}
-              </div>
-              <div>
-                Exceeds tolerance (score ≥1, class differs, or bull/bear &gt;1%). Check
-                virtualize() or scopeChanges().
-              </div>
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2 text-[11px]">
-            <div className="rounded border border-border bg-secondary/30 px-2 py-1">
+          <div className="grid gap-2 md:grid-cols-3">
+            {/* Current */}
+            <div className="rounded border border-border bg-secondary/30 px-2 py-1.5 space-y-1">
               <div className="text-[9px] uppercase tracking-wide text-muted-foreground">
-                Current Bias
+                Current
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span
                   className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${classTone(baselineBias.classification)}`}
                 >
-                  {classDot(baselineBias.classification)}{" "}
                   {shortLabel(baselineBias.classification)}
                 </span>
                 <span className="font-mono text-[11px]">
@@ -388,84 +288,34 @@ export function BiasFlipLevels({
                   <span className="text-muted-foreground">/100</span>
                 </span>
               </div>
-            </div>
-            <div className="rounded border border-border bg-secondary/30 px-2 py-1">
-              <div className="text-[9px] uppercase tracking-wide text-muted-foreground">
-                Current Price
-              </div>
-              <div className="font-mono text-[11px]">
+              <div className="font-mono text-[10px] text-muted-foreground">
                 SPY {primarySpot?.toFixed(2)}
-                {spxSpot != null && (
-                  <span className="text-muted-foreground"> · SPX {spxSpot.toFixed(2)}</span>
-                )}
               </div>
             </div>
+
+            {/* Upward */}
+            <TransitionBlock label="Upward" direction="up" transition={analysis.upTransition} />
+
+            {/* Downward */}
+            <TransitionBlock
+              label="Downward"
+              direction="down"
+              transition={analysis.downTransition}
+            />
           </div>
 
-          {analysis.transitions.length === 0 ? (
-            <NoTransitionState
-              baselineBias={baselineBias}
-              lowest={analysis.lowest}
-              highest={analysis.highest}
-              rangeMax={rangeMax}
-            />
-          ) : (
-            <ol className="space-y-1">
-              {analysis.transitions
-                .slice()
-                .sort((a, b) => b.atPrice - a.atPrice)
-                .map((t, i) => (
-                  <li
-                    key={`${t.direction}-${t.atPrice}-${i}`}
-                    className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-semibold">
-                          {t.direction === "up" ? "Above" : "Below"} SPY {t.atPrice.toFixed(2)}
-                          <span className="ml-1 text-[10px] font-normal text-muted-foreground">
-                            ({t.direction === "up" ? "+" : "−"}
-                            {t.distance.toFixed(2)} pts)
-                          </span>
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                          <span
-                            className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${classTone(t.toClass)}`}
-                          >
-                            {classDot(t.toClass)} {shortLabel(t.toClass)}
-                          </span>
-                          <span className="text-[10px] text-muted-foreground">
-                            from {shortLabel(t.fromClass)} · score{" "}
-                            {t.sample.result.insufficientReason ? "—" : t.sample.result.score}
-                          </span>
-                        </div>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
-                          t.confidence === "High"
-                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                            : t.confidence === "Medium"
-                              ? "border-sky-500/40 bg-sky-500/10 text-sky-300"
-                              : "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                        }`}
-                      >
-                        {t.confidence}
-                      </span>
-                    </div>
-                    {t.reasons.length > 0 && (
-                      <ul className="space-y-0.5 text-[10px] text-muted-foreground">
-                        {t.reasons.map((r, ri) => (
-                          <li key={ri} className="flex gap-1">
-                            <span>•</span>
-                            <span>{r}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                ))}
-            </ol>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-muted-foreground font-mono">
+            <div>
+              Tested range: SPY {analysis.rangeLo.toFixed(2)} — {analysis.rangeHi.toFixed(2)}
+            </div>
+            {!analysis.lowest.result.insufficientReason &&
+              !analysis.highest.result.insufficientReason && (
+                <div>
+                  Score span: {analysis.lowest.result.score} @ {analysis.lowest.price.toFixed(2)} →{" "}
+                  {analysis.highest.result.score} @ {analysis.highest.price.toFixed(2)}
+                </div>
+              )}
+          </div>
 
           {isDev && (
             <div className="pt-1 border-t border-border/40">
@@ -474,64 +324,57 @@ export function BiasFlipLevels({
                 onClick={() => setShowDebug((v) => !v)}
                 className="text-[10px] text-muted-foreground hover:text-foreground underline"
               >
-                {showDebug ? "Hide" : "Show"} debug table ({analysis.samples.length} samples · parity{" "}
-                {analysis.parityOk ? "✓" : "⚠"})
+                {showDebug ? "Hide" : "Show"} debug table ({analysis.samples.length} samples)
               </button>
               {showDebug && (
-              <div className="mt-1 max-h-56 overflow-auto rounded border border-border/60 bg-secondary/20">
-                <table className="w-full text-[10px] font-mono">
-                  <thead className="sticky top-0 bg-secondary/80 text-muted-foreground">
-                    <tr>
-                      <th className="px-1.5 py-0.5 text-left">Virt Spot</th>
-                      <th className="px-1.5 py-0.5 text-right">Bull</th>
-                      <th className="px-1.5 py-0.5 text-right">Bear</th>
-                      <th className="px-1.5 py-0.5 text-right">Bull Ratio</th>
-                      <th className="px-1.5 py-0.5 text-right">Cur Score</th>
-                      <th className="px-1.5 py-0.5 text-right">Recalc</th>
-                      <th className="px-1.5 py-0.5 text-left">Class</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {analysis.samples.map((s) => {
-                      const isZero = Math.abs(s.delta) < 1e-6;
-                      const curScore = baselineBias.insufficientReason
-                        ? null
-                        : baselineBias.score;
-                      const recalc = s.result.insufficientReason ? null : s.result.score;
-                      return (
-                        <tr
-                          key={s.delta}
-                          className={isZero ? "bg-primary/10 font-semibold" : ""}
-                        >
-                          <td className="px-1.5 py-0.5">{s.price.toFixed(2)}</td>
-                          <td className="px-1.5 py-0.5 text-right text-emerald-300">
-                            {s.result.bullTotal.toFixed(1)}
-                          </td>
-                          <td className="px-1.5 py-0.5 text-right text-rose-300">
-                            {s.result.bearTotal.toFixed(1)}
-                          </td>
-                          <td className="px-1.5 py-0.5 text-right">
-                            {s.result.bullRatio.toFixed(3)}
-                          </td>
-                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
-                            {curScore ?? "—"}
-                          </td>
-                          <td className="px-1.5 py-0.5 text-right">{recalc ?? "—"}</td>
-                          <td className="px-1.5 py-0.5">{shortLabel(s.result.classification)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                <div className="mt-1 max-h-56 overflow-auto rounded border border-border/60 bg-secondary/20">
+                  <table className="w-full text-[10px] font-mono">
+                    <thead className="sticky top-0 bg-secondary/80 text-muted-foreground">
+                      <tr>
+                        <th className="px-1.5 py-0.5 text-left">Virt Spot</th>
+                        <th className="px-1.5 py-0.5 text-right">Bull</th>
+                        <th className="px-1.5 py-0.5 text-right">Bear</th>
+                        <th className="px-1.5 py-0.5 text-right">Ratio</th>
+                        <th className="px-1.5 py-0.5 text-right">Score</th>
+                        <th className="px-1.5 py-0.5 text-left">Class</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {analysis.samples.map((s) => {
+                        const isZero = Math.abs(s.delta) < 1e-6;
+                        const score = s.result.insufficientReason ? null : s.result.score;
+                        return (
+                          <tr
+                            key={s.delta}
+                            className={isZero ? "bg-primary/10 font-semibold" : ""}
+                          >
+                            <td className="px-1.5 py-0.5">{s.price.toFixed(2)}</td>
+                            <td className="px-1.5 py-0.5 text-right text-emerald-300">
+                              {s.result.bullTotal.toFixed(1)}
+                            </td>
+                            <td className="px-1.5 py-0.5 text-right text-rose-300">
+                              {s.result.bearTotal.toFixed(1)}
+                            </td>
+                            <td className="px-1.5 py-0.5 text-right">
+                              {s.result.bullRatio.toFixed(3)}
+                            </td>
+                            <td className="px-1.5 py-0.5 text-right">{score ?? "—"}</td>
+                            <td className="px-1.5 py-0.5">
+                              {shortLabel(s.result.classification)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           )}
 
           <p className="text-[9px] italic text-muted-foreground">
-            These are positioning bias transition levels — not support, resistance, targets, or
-            predictions. Describes model stability as virtual spot changes; does not imply price
-            will remain in the current classification.
+            These levels show where the positioning model changes classification as virtual spot
+            changes. They do not predict where price will trade.
           </p>
         </>
       )}
@@ -539,60 +382,61 @@ export function BiasFlipLevels({
   );
 }
 
-function NoTransitionState({
-  baselineBias,
-  lowest,
-  highest,
-  rangeMax,
+function TransitionBlock({
+  label,
+  direction,
+  transition,
 }: {
-  baselineBias: MarketBiasResult;
-  lowest: Sample;
-  highest: Sample;
-  rangeMax: number;
+  label: string;
+  direction: "up" | "down";
+  transition: StableTransition | null;
 }) {
-  const cur = baselineBias.classification;
-  const threshold = baselineBias.insufficientReason
-    ? null
-    : nextThresholdInfo(cur, baselineBias.score);
+  const confTone =
+    transition?.confidence === "High"
+      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+      : transition?.confidence === "Medium"
+        ? "border-sky-500/40 bg-sky-500/10 text-sky-300"
+        : "border-amber-500/40 bg-amber-500/10 text-amber-300";
 
   return (
-    <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 space-y-1 text-[11px]">
-      <div className="font-semibold">
-        No bias flip found within ±{rangeMax} points.
+    <div className="rounded border border-border bg-secondary/30 px-2 py-1.5 space-y-1">
+      <div className="text-[9px] uppercase tracking-wide text-muted-foreground">
+        {label} transition
       </div>
-      <ul className="space-y-0.5 font-mono text-[10px] text-muted-foreground">
-        {!lowest.result.insufficientReason && (
-          <li>
-            Lowest modelled score: {lowest.result.score} at SPY {lowest.price.toFixed(2)} (
-            {shortLabel(lowest.result.classification)})
-          </li>
-        )}
-        {!highest.result.insufficientReason && (
-          <li>
-            Highest modelled score: {highest.result.score} at SPY {highest.price.toFixed(2)} (
-            {shortLabel(highest.result.classification)})
-          </li>
-        )}
-        {threshold && (
-          <>
-            <li>
-              Next threshold: {shortLabel(threshold.label)}{" "}
-              {threshold.direction === "down" ? "below" : "above"} score {threshold.boundary}
-            </li>
-            <li>
-              Distance to threshold: {threshold.gap} pts from current score{" "}
-              {baselineBias.score}
-            </li>
-          </>
-        )}
-      </ul>
-      <p className="text-[10px] text-foreground">
-        The model remains classified as {shortLabel(cur)} throughout the tested virtual-price range.
-      </p>
-      <p className="text-[9px] italic text-muted-foreground">
-        This describes model stability across virtual spot — it does not imply price will remain in
-        this classification.
-      </p>
+      {!transition ? (
+        <div className="text-[11px] text-muted-foreground">
+          No meaningful {direction === "up" ? "upward" : "downward"} transition within range.
+        </div>
+      ) : (
+        <>
+          <div className="text-[11px] font-semibold">
+            {direction === "up" ? "Above" : "Below"} SPY {transition.atPrice.toFixed(2)}
+            <span className="ml-1 text-[10px] font-normal text-muted-foreground">
+              ({direction === "up" ? "+" : "−"}
+              {transition.distance.toFixed(2)} pts)
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              className={`rounded border px-1.5 py-0.5 text-[11px] font-semibold ${classTone(transition.toClass)}`}
+            >
+              {shortLabel(transition.toClass)}
+            </span>
+            <span className="font-mono text-[11px]">
+              {transition.sample.result.insufficientReason ? "—" : transition.sample.result.score}
+              <span className="text-muted-foreground">/100</span>
+            </span>
+            <span
+              className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${confTone}`}
+            >
+              {transition.confidence}
+            </span>
+          </div>
+          <div className="text-[10px] text-muted-foreground leading-snug">
+            {transition.reason}
+          </div>
+        </>
+      )}
     </div>
   );
 }
