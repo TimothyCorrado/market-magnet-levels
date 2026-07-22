@@ -325,13 +325,19 @@ export function BiasFlipLevels({ allChanges, spySpot, spxSpot, hasSpot, isStale 
                       <th className="px-1.5 py-0.5 text-left">Virt Spot</th>
                       <th className="px-1.5 py-0.5 text-right">Bull</th>
                       <th className="px-1.5 py-0.5 text-right">Bear</th>
-                      <th className="px-1.5 py-0.5 text-right">Score</th>
+                      <th className="px-1.5 py-0.5 text-right">Bull Ratio</th>
+                      <th className="px-1.5 py-0.5 text-right">Cur Score</th>
+                      <th className="px-1.5 py-0.5 text-right">Recalc</th>
                       <th className="px-1.5 py-0.5 text-left">Class</th>
                     </tr>
                   </thead>
                   <tbody>
                     {analysis.samples.map((s) => {
                       const isZero = Math.abs(s.delta) < 1e-6;
+                      const curScore = analysis.baseline.result.insufficientReason
+                        ? null
+                        : analysis.baseline.result.score;
+                      const recalc = s.result.insufficientReason ? null : s.result.score;
                       return (
                         <tr
                           key={s.delta}
@@ -340,9 +346,11 @@ export function BiasFlipLevels({ allChanges, spySpot, spxSpot, hasSpot, isStale 
                           <td className="px-1.5 py-0.5">{s.price.toFixed(2)}</td>
                           <td className="px-1.5 py-0.5 text-right text-emerald-300">{s.result.bullTotal.toFixed(1)}</td>
                           <td className="px-1.5 py-0.5 text-right text-rose-300">{s.result.bearTotal.toFixed(1)}</td>
-                          <td className="px-1.5 py-0.5 text-right">
-                            {s.result.insufficientReason ? "—" : s.result.score}
+                          <td className="px-1.5 py-0.5 text-right">{s.result.bullRatio.toFixed(3)}</td>
+                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
+                            {curScore ?? "—"}
                           </td>
+                          <td className="px-1.5 py-0.5 text-right">{recalc ?? "—"}</td>
                           <td className="px-1.5 py-0.5">{shortLabel(s.result.classification)}</td>
                         </tr>
                       );
