@@ -401,6 +401,8 @@ export function InstitutionalDashboard({
         scope={biasScope}
         onScopeChange={setBiasScope}
         latestDate={latestDate}
+        latestCapturedAt={latestCapturedAt}
+        priorCapturedAt={priorCapturedAt}
       />
       <BiasFlipLevels
         scopedChanges={scopedBiasChanges}
@@ -411,6 +413,7 @@ export function InstitutionalDashboard({
         hasSpot={spot != null}
         isStale={!hasPrior}
         latestDate={latestDate}
+        latestCapturedAt={latestCapturedAt}
       />
 
 
@@ -434,11 +437,11 @@ export function InstitutionalDashboard({
           {/* ============== Institutional Positioning Summary ============== */}
           <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
+              <div className="min-w-0 space-y-1">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Summary</h3>
+                <ComparisonTimestamps priorIso={priorCapturedAt ?? priorDate} latestIso={latestCapturedAt ?? latestDate} />
                 <p className="text-[10px] text-muted-foreground/90">
-                  Comparing: <span className="font-mono">{priorDate ?? "—"}</span> →{" "}
-                  <span className="font-mono">{latestDate ?? "—"}</span> · SPY + SPX ·{" "}
+                  SPY + SPX ·{" "}
                   <span className={
                     comparisonMode === "exact" ? "text-emerald-300"
                     : comparisonMode === "prior-day-cross-exp" ? "text-sky-300"
@@ -536,14 +539,17 @@ export function InstitutionalDashboard({
             spxPrior={spxDiff.data?.prior ?? []}
             spySpot={spySpot}
             spxSpot={spxSpot}
+            latestCapturedAt={latestCapturedAt}
+            priorCapturedAt={priorCapturedAt}
           />
 
           {/* ============== Institutional Positioning Delta ============== */}
           <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 space-y-1">
                 <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
+                <ComparisonTimestamps priorIso={priorCapturedAt ?? priorDate} latestIso={latestCapturedAt ?? latestDate} compact />
                 <p className="text-[10px] text-muted-foreground">
                   Comparison:{" "}
                   <span className={
@@ -551,9 +557,6 @@ export function InstitutionalDashboard({
                     : comparisonMode === "prior-day-cross-exp" ? "text-sky-300"
                     : "text-amber-300"
                   }>{comparisonLabel}</span>
-                  {priorDate && latestDate ? (
-                    <> · <span className="font-mono">{priorDate}</span> → <span className="font-mono">{latestDate}</span></>
-                  ) : null}
                   {" · "}Ranked by largest absolute OI change ·{" "}
                   {deltaScope === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Full Chain"}
                 </p>
