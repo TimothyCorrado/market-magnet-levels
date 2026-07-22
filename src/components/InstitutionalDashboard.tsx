@@ -637,7 +637,22 @@ export function InstitutionalDashboard({
                         >
                           <td className="px-1.5 py-0.5 font-semibold">{c.symbol}</td>
                           <td className="px-1.5 py-0.5">{c.strike}</td>
-                          <td className="px-1.5 py-0.5 text-muted-foreground">{c.expiration}</td>
+                          <td
+                            className="px-1.5 py-0.5 text-muted-foreground whitespace-nowrap"
+                            title={[
+                              `Expiration: ${c.expiration}`,
+                              `Previous snapshot: ${fmtCTFull(c.previousSnapshotAt)}`,
+                              `Current snapshot: ${fmtCTFull(c.currentSnapshotAt)}`,
+                            ].join("\n")}
+                          >
+                            {c.expiration}
+                            {c.currentSnapshotAt && (
+                              <span className="ml-1 text-[9px] text-foreground/70">
+                                🕒 {fmtCTTime(c.currentSnapshotAt)}
+                              </span>
+                            )}
+                          </td>
+
                           <td className="px-1.5 py-0.5 text-right text-muted-foreground">
                             {fmtInt(c.callOIYesterday)}
                           </td>
