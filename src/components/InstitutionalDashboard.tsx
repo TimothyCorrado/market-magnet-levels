@@ -248,6 +248,20 @@ export function InstitutionalDashboard({
     (spxDiff.data?.priorIsDailyClose ?? false);
   const latestDate = spyDiff.data?.latestDate ?? spxDiff.data?.latestDate ?? null;
   const priorDate = spyDiff.data?.priorDate ?? spxDiff.data?.priorDate ?? null;
+  const latestCapturedAt = (() => {
+    const a = spyDiff.data?.latestCapturedAt ?? null;
+    const b = spxDiff.data?.latestCapturedAt ?? null;
+    if (!a) return b;
+    if (!b) return a;
+    return a > b ? a : b;
+  })();
+  const priorCapturedAt = (() => {
+    const a = spyDiff.data?.priorCapturedAt ?? null;
+    const b = spxDiff.data?.priorCapturedAt ?? null;
+    if (!a) return b;
+    if (!b) return a;
+    return a > b ? a : b;
+  })();
   // Overall comparison mode across SPY + SPX. Prefer exact if either has it,
   // else prior-day-cross-exp, else latest-historical, else none.
   const modeRank = { exact: 3, "prior-day-cross-exp": 2, "latest-historical": 1, none: 0 } as const;
