@@ -329,7 +329,10 @@ export function ExpirationBreakdown({
     intradayCallChange: summary.dCall,
     intradayPutChange: summary.dPut,
     spot: null,
+    currentSnapshotAt: null,
+    previousSnapshotAt: null,
   });
+
   const summaryBalance = currentBalanceLabel(summary.callShare);
 
   return (
