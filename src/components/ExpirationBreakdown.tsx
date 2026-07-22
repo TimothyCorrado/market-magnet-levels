@@ -538,7 +538,7 @@ export function ExpirationBreakdown({
                 label="Intraday flow (|Δ|)"
               />
               <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
-                <span className={bal.tone}>Balance: {bal.label}</span>
+                <span className={bal.tone}>Concentration: {bal.label}</span>
                 <span className={flow.tone}>Flow: {flow.label}</span>
                 <span className="text-muted-foreground">Conf: {confidenceLabel(r)}</span>
               </div>
