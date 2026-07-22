@@ -37,6 +37,7 @@ export type BiasContributor = {
 export type MarketBiasResult = {
   classification: BiasClassification;
   score: number; // 0-100
+  bullRatio: number; // Bull / (Bull + Bear), 0..1 (0.5 when balanced)
   confidence: BiasConfidence;
   agreementPct: number; // 0-1
   bullTotal: number;
