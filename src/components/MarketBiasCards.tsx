@@ -80,20 +80,17 @@ function ContributorRow({ c }: { c: BiasContributor }) {
 
 export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate }: Props) {
   const [showWhy, setShowWhy] = useState(false);
+  const [showRegime, setShowRegime] = useState(false);
   const regime = describeGammaRegime(dealer);
   const scoreDisplay = bias.insufficientReason ? "—" : bias.score;
+  const topReasons = bias.reasons.slice(0, 3);
 
   return (
     <div className="grid gap-2 md:grid-cols-2">
       {/* ============== Positioning Bias ============== */}
       <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold leading-tight">Positioning Bias</h3>
-            <p className="text-[10px] text-muted-foreground">
-              OI-driven, distance-weighted · never uses Net GEX for direction
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold leading-tight">Positioning Bias</h3>
           <div className="flex overflow-hidden rounded-md border border-border text-[10px]">
             {(["intraday", "weekly", "monthly"] as const).map((s) => (
               <button
@@ -118,7 +115,7 @@ export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate
             {bias.classification}
           </span>
           <span className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[11px] font-mono">
-            Score {scoreDisplay}
+            {scoreDisplay}
             <span className="text-muted-foreground">/100</span>
           </span>
           <span
@@ -128,7 +125,6 @@ export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate
           </span>
         </div>
 
-        {/* Score bar (suppressed if insufficient) */}
         {!bias.insufficientReason && (
           <div className="relative h-1.5 w-full overflow-hidden rounded bg-secondary">
             <div className="absolute inset-y-0 left-1/2 w-px bg-border" />
@@ -139,14 +135,16 @@ export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate
           </div>
         )}
 
-        <ul className="space-y-0.5 text-[11px] text-foreground">
-          {bias.reasons.map((r, i) => (
-            <li key={i} className="flex gap-1.5">
-              <span className="text-muted-foreground">•</span>
-              <span>{r}</span>
-            </li>
-          ))}
-        </ul>
+        {topReasons.length > 0 && (
+          <ul className="space-y-0.5 text-[11px] text-foreground">
+            {topReasons.map((r, i) => (
+              <li key={i} className="flex gap-1.5">
+                <span className="text-muted-foreground">•</span>
+                <span>{r}</span>
+              </li>
+            ))}
+          </ul>
+        )}
 
         <button
           onClick={() => setShowWhy((v) => !v)}
@@ -175,6 +173,9 @@ export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate
             </div>
             <div className="space-y-0.5 border-t border-border/40 pt-1 font-mono text-[10px] text-muted-foreground">
               <div>
+                OI-driven, distance-weighted · never uses Net GEX for direction
+              </div>
+              <div>
                 Most important nearby strike:{" "}
                 {bias.mostImportantStrike
                   ? `${bias.mostImportantStrike.symbol} ${bias.mostImportantStrike.strike} (${bias.mostImportantStrike.reason})`
@@ -194,34 +195,40 @@ export function MarketBiasCards({ bias, dealer, scope, onScopeChange, latestDate
               <div>
                 Factors: baseSignal × distanceWeight × magnitudeWeight × expirationWeight
               </div>
+              <div className="italic">
+                Positioning bias suggests — not guaranteed direction, support, or resistance.
+              </div>
             </div>
           </div>
         )}
-
-        <p className="text-[9px] italic text-muted-foreground">
-          Positioning bias suggests — not guaranteed direction, support, or resistance.
-        </p>
       </section>
 
       {/* ============== Gamma Regime ============== */}
       <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold leading-tight">Gamma Regime</h3>
-            <p className="text-[10px] text-muted-foreground">
-              Volatility character · independent of direction
-            </p>
-          </div>
+          <h3 className="text-sm font-semibold leading-tight">Gamma Regime</h3>
           <span
             className={`rounded border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${regimeTone(regime.label)}`}
           >
             {regime.label}
           </span>
         </div>
-        <p className="text-[11px] leading-relaxed text-foreground">{regime.explanation}</p>
-        <p className="text-[9px] italic text-muted-foreground">
-          A stabilizing regime is not inherently bullish; a volatility-supportive regime is not inherently bearish.
-        </p>
+        <p className="text-[11px] leading-snug text-foreground">{regime.explanation}</p>
+        <button
+          onClick={() => setShowRegime((v) => !v)}
+          className="text-[10px] font-semibold uppercase tracking-wide text-primary hover:underline"
+        >
+          {showRegime ? "Hide details" : "Why?"}
+        </button>
+        {showRegime && (
+          <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1.5 text-[10px] text-muted-foreground space-y-1">
+            <p>Volatility character · independent of direction.</p>
+            <p className="italic">
+              A stabilizing regime is not inherently bullish; a volatility-supportive regime is not
+              inherently bearish.
+            </p>
+          </div>
+        )}
       </section>
     </div>
   );
