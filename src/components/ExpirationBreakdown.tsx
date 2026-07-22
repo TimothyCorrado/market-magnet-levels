@@ -92,7 +92,7 @@ function fmtSignedK(n: number): string {
 }
 
 // Concentration labels — describe WHERE OI sits. Not directional.
-// Colors: Call-Heavy = blue/green, Put-Heavy = orange, Balanced = gray.
+// Colors follow the option-type convention: Calls = green, Puts = red.
 function currentBalanceLabel(callShare: number): {
   label: string;
   tone: string;
@@ -345,6 +345,20 @@ export function ExpirationBreakdown({
             Neither implies direction on its own — see the Positioning Bias card for
             Bullish/Bearish classification.
           </p>
+          <div
+            className="flex flex-wrap items-center gap-2 text-[10px]"
+            title="Colors in this section identify option type only. They do not imply bullish or bearish market direction. Directional interpretation is provided by the Positioning Bias model."
+          >
+            <span className="inline-flex items-center gap-1 text-emerald-300">
+              <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" aria-hidden />
+              Calls
+            </span>
+            <span className="inline-flex items-center gap-1 text-rose-300">
+              <span className="inline-block h-2 w-2 rounded-full bg-rose-500" aria-hidden />
+              Puts
+            </span>
+            <span className="text-muted-foreground">— option type only, not direction</span>
+          </div>
           {(latestCapturedAt || priorCapturedAt) && (
             <ComparisonTimestamps priorIso={priorCapturedAt} latestIso={latestCapturedAt} compact />
           )}
