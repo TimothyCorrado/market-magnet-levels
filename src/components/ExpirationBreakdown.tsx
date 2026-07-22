@@ -483,10 +483,10 @@ export function ExpirationBreakdown({
                 >
                   <td className="px-1.5 py-0.5 font-semibold">{r.symbol}</td>
                   <td className="px-1.5 py-0.5">{r.expiration}</td>
-                  <td className="px-1.5 py-0.5 text-right">{fmtK(r.currentCallOI)}</td>
-                  <td className="px-1.5 py-0.5 text-right">{fmtK(r.currentPutOI)}</td>
-                  <td className="px-1.5 py-0.5 text-right">{(callShare * 100).toFixed(0)}%</td>
-                  <td className="px-1.5 py-0.5 text-right">
+                  <td className="px-1.5 py-0.5 text-right text-emerald-300">{fmtK(r.currentCallOI)}</td>
+                  <td className="px-1.5 py-0.5 text-right text-rose-300">{fmtK(r.currentPutOI)}</td>
+                  <td className="px-1.5 py-0.5 text-right text-emerald-300">{(callShare * 100).toFixed(0)}%</td>
+                  <td className="px-1.5 py-0.5 text-right text-rose-300">
                     {((1 - callShare) * 100).toFixed(0)}%
                   </td>
                   <td
@@ -540,12 +540,18 @@ export function ExpirationBreakdown({
               <div className="grid grid-cols-2 gap-2 text-[10px] font-mono">
                 <div>
                   <div className="text-muted-foreground">Current OI</div>
-                  <div>C {fmtK(r.currentCallOI)} · P {fmtK(r.currentPutOI)}</div>
+                  <div>
+                    <span className="text-emerald-300">C {fmtK(r.currentCallOI)}</span>
+                    <span className="text-muted-foreground"> · </span>
+                    <span className="text-rose-300">P {fmtK(r.currentPutOI)}</span>
+                  </div>
                 </div>
                 <div>
                   <div className="text-muted-foreground">Intraday Δ</div>
                   <div>
-                    C {fmtSignedK(r.intradayCallChange)} · P {fmtSignedK(r.intradayPutChange)}
+                    <span className="text-emerald-300">C {fmtSignedK(r.intradayCallChange)}</span>
+                    <span className="text-muted-foreground"> · </span>
+                    <span className="text-rose-300">P {fmtSignedK(r.intradayPutChange)}</span>
                   </div>
                 </div>
               </div>
