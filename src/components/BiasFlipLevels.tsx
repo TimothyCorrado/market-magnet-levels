@@ -221,7 +221,8 @@ export function BiasFlipLevels({
   const primarySpot = spySpot;
   const rangeMax = 10; // SPY points
   const step = 0.25;
-  const [showDebug, setShowDebug] = useState(true); // ON until parity confirmed
+  const isDev = import.meta.env.DEV;
+  const [showDebug, setShowDebug] = useState(false);
 
   const analysis = useMemo(() => {
     if (!hasSpot || primarySpot == null || scopedChanges.length === 0) return null;
