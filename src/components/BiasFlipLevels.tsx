@@ -198,7 +198,7 @@ export function BiasFlipLevels({ allChanges, spySpot, spxSpot, hasSpot, isStale 
       }
     }
 
-    return { baseline, transitions };
+    return { baseline, transitions, samples };
   }, [allChanges, primarySpot, spxSpot, hasSpot, isStale]);
 
   return (
