@@ -76,10 +76,13 @@ function aggregate(
       intradayCallChange: cco - pco,
       intradayPutChange: cpo - ppo,
       spot: t.spot,
+      currentSnapshotAt: t.captured_at ?? null,
+      previousSnapshotAt: p?.captured_at ?? null,
     });
   }
   return out;
 }
+
 
 function fmtK(n: number): string {
   const abs = Math.abs(n);
