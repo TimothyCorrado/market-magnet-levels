@@ -40,7 +40,12 @@ export type PositioningChange = {
   distanceFromSpot: number | null;
   interpretation: Interpretation;
   absChange: number;
+  /** ISO timestamp of the current snapshot used for this row (UTC). */
+  currentSnapshotAt: string | null;
+  /** ISO timestamp of the previous snapshot used for this row (UTC). */
+  previousSnapshotAt: string | null;
 };
+
 
 export type InstitutionalBias =
   | "Upside Positioning Added"
