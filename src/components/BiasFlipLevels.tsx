@@ -587,7 +587,7 @@ function NoTransitionState({
         )}
       </ul>
       <p className="text-[10px] text-foreground">
-        Current positioning remains firmly {shortLabel(cur)} throughout the tested range.
+        The model remains classified as {shortLabel(cur)} throughout the tested virtual-price range.
       </p>
       <p className="text-[9px] italic text-muted-foreground">
         This describes model stability across virtual spot — it does not imply price will remain in
