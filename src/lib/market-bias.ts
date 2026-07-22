@@ -37,6 +37,7 @@ export type BiasContributor = {
 export type MarketBiasResult = {
   classification: BiasClassification;
   score: number; // 0-100
+  bullRatio: number; // Bull / (Bull + Bear), 0..1 (0.5 when balanced)
   confidence: BiasConfidence;
   agreementPct: number; // 0-1
   bullTotal: number;
@@ -55,14 +56,17 @@ export type GammaRegimeResult = {
   explanation: string;
 };
 
-/** SPY distance weight; for SPX we divide distance by 10 first. */
+/**
+ * Continuous SPY distance weight — exponential decay so nearby strikes bite
+ * gradually as spot moves. Half-life ≈ 2 SPY pts; floor 0.05 so far strikes
+ * don't fully vanish. Continuous curve is required so that virtual spot
+ * sweeps produce continuous score changes (a step curve pins strikes >7 pts
+ * away at a flat weight across the whole sweep and the ratio never moves).
+ */
 function distanceWeightSPY(distSpyPts: number): number {
   const a = Math.abs(distSpyPts);
-  if (a <= 1) return 1.0;
-  if (a <= 2) return 0.8;
-  if (a <= 4) return 0.55;
-  if (a <= 7) return 0.3;
-  return 0.1;
+  const w = Math.exp(-a / 2.0);
+  return Math.max(0.05, w);
 }
 
 function distanceWeightFor(symbol: string, distance: number): number {
@@ -197,14 +201,15 @@ export function computeMarketBias({ changes, hasSpot, isStale }: BiasInputs): Ma
   else if (usableNearby.size < 5) insufficientReason = `Only ${usableNearby.size} usable nearby strikes`;
   else if (changes.length === 0) insufficientReason = "No positioning changes";
 
-  // Score 0-100, centered at 50
+  // Score derived directly from Bull Ratio = Bull / (Bull + Bear).
+  // Ratio 0.5 → score 50 (balanced); 1.0 → 100 (all bull); 0.0 → 0 (all bear).
+  const bullRatio = total > 0 ? bullTotal / total : 0.5;
   let score = 50;
   if (total > 0) {
-    score = 50 + 50 * ((bullTotal - bearTotal) / total);
-    score = Math.max(0, Math.min(100, Math.round(score)));
+    score = Math.max(0, Math.min(100, Math.round(100 * bullRatio)));
   }
 
-  // Neutral collapse when sides are close (< ~10% edge)
+  // Neutral collapse when sides are close (< ~10% edge from parity)
   const edge = total > 0 ? Math.abs(bullTotal - bearTotal) / total : 0;
   let classification: BiasClassification;
   if (insufficientReason) classification = "Neutral / No Clear Bias";
@@ -257,6 +262,7 @@ export function computeMarketBias({ changes, hasSpot, isStale }: BiasInputs): Ma
   return {
     classification,
     score,
+    bullRatio: +bullRatio.toFixed(4),
     confidence,
     agreementPct,
     bullTotal: +bullTotal.toFixed(2),
