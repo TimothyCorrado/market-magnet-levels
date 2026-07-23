@@ -116,6 +116,24 @@ export function buildPositioningChanges(
   const priorByKey = new Map<string, ChainSnapshotRow>();
   for (const p of prior) priorByKey.set(`${p.symbol}|${p.expiration}`, p);
 
+  // Snapshots are stored per (symbol, expiration) but a single collection run
+  // captures all expirations for a symbol within seconds. Treat the max
+  // captured_at across a symbol's rows as THE snapshot timestamp for that
+  // symbol's comparison, so every row in the delta table for a given symbol
+  // shows the same snapshot time instead of leaking per-expiration insert times.
+  const maxTsBySymbol = (rows: ChainSnapshotRow[]) => {
+    const m = new Map<string, string>();
+    for (const r of rows) {
+      const ts = r.captured_at ?? null;
+      if (!ts) continue;
+      const cur = m.get(r.symbol);
+      if (!cur || ts > cur) m.set(r.symbol, ts);
+    }
+    return m;
+  };
+  const todayTsBySym = maxTsBySymbol(today);
+  const priorTsBySym = maxTsBySymbol(prior);
+
   const pairs: Pair[] = [];
   for (const t of today) {
     const p = priorByKey.get(`${t.symbol}|${t.expiration}`);
@@ -127,8 +145,8 @@ export function buildPositioningChanges(
       spotYesterday: p.spot,
       todayMap: indexStrikes(t.strikes ?? []),
       priorMap: indexStrikes(p.strikes ?? []),
-      currentSnapshotAt: t.captured_at ?? null,
-      previousSnapshotAt: p.captured_at ?? null,
+      currentSnapshotAt: todayTsBySym.get(t.symbol) ?? t.captured_at ?? null,
+      previousSnapshotAt: priorTsBySym.get(p.symbol) ?? p.captured_at ?? null,
     });
   }
 

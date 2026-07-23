@@ -55,6 +55,23 @@ function aggregate(
 ): ExpAgg[] {
   const priorKey = new Map<string, ChainSnapshotRow>();
   for (const p of prior) priorKey.set(`${p.symbol}|${p.expiration}`, p);
+
+  // Use one snapshot timestamp per symbol (max captured_at across that
+  // symbol's rows) so every expiration card for a symbol reports the same
+  // snapshot time.
+  const maxTsBySym = (rows: ChainSnapshotRow[]) => {
+    const m = new Map<string, string>();
+    for (const r of rows) {
+      const ts = r.captured_at ?? null;
+      if (!ts) continue;
+      const cur = m.get(r.symbol);
+      if (!cur || ts > cur) m.set(r.symbol, ts);
+    }
+    return m;
+  };
+  const todayTs = maxTsBySym(today);
+  const priorTs = maxTsBySym(prior);
+
   const out: ExpAgg[] = [];
   for (const t of today) {
     const p = priorKey.get(`${t.symbol}|${t.expiration}`);
@@ -78,8 +95,8 @@ function aggregate(
       intradayCallChange: cco - pco,
       intradayPutChange: cpo - ppo,
       spot: t.spot,
-      currentSnapshotAt: t.captured_at ?? null,
-      previousSnapshotAt: p?.captured_at ?? null,
+      currentSnapshotAt: todayTs.get(t.symbol) ?? t.captured_at ?? null,
+      previousSnapshotAt: p ? priorTs.get(p.symbol) ?? p.captured_at ?? null : null,
     });
   }
   return out;
