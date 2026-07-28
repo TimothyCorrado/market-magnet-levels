@@ -119,15 +119,23 @@ export type Catalyst = {
   at: Date;
   /** CT civil date of the event. */
   date: Civil;
-  /** true → show "After Close (~3:00 PM CT)". */
+  /** true → show "A/C ~3:05 PM CT". */
   afterClose: boolean;
   /** the schedule is a published estimate rather than a confirmed timestamp */
   estimated: boolean;
+  /** true → the release time is the official published schedule (macro data). */
+  official: boolean;
+  /** how long the event is considered "live" (minutes). */
+  durationMin: number;
+  /** shown as the default (market-moving) set rather than behind "Show all". */
+  core: boolean;
+  source: string;
   description: string;
   spyMove: string;
   qqqMove: string;
   assets: string[];
 };
+
 
 type Meta = {
   category: CatalystCategory;
@@ -332,6 +340,52 @@ const EARNINGS: {
 const RELEASE_HOUR = 8;
 const RELEASE_MIN = 30;
 const CLOSE_HOUR = 15;
+const CLOSE_MIN = 5;
+
+/** Kinds that materially move SPY / SPX / XSP / QQQ / ES / MES — the default view. */
+const CORE_KINDS: CatalystKind[] = [
+  "fomc",
+  "powell",
+  "fed_minutes",
+  "fed_speaker",
+  "cpi",
+  "ppi",
+  "core_pce",
+  "nfp",
+  "adp",
+  "claims",
+  "gdp",
+  "ism_mfg",
+  "ism_svc",
+  "retail_sales",
+  "jolts",
+  "consumer_confidence",
+  "auction_10y",
+  "auction_30y",
+  "earnings_mega",
+  "earnings_large",
+];
+
+const SOURCE_BY_CATEGORY: Record<CatalystCategory, string> = {
+  "Federal Reserve": "Federal Reserve published calendar",
+  Inflation: "BLS / BEA release schedule",
+  Employment: "BLS / ADP release schedule",
+  Economy: "BEA / Census / ISM release schedule",
+  Housing: "Census / NAR release schedule",
+  Treasury: "US Treasury auction schedule",
+  Earnings: "Company investor-relations calendar",
+};
+
+/** Minutes an event is treated as "live" / in-progress. */
+const DURATION_BY_CATEGORY: Record<CatalystCategory, number> = {
+  "Federal Reserve": 45,
+  Inflation: 15,
+  Employment: 15,
+  Economy: 15,
+  Housing: 15,
+  Treasury: 20,
+  Earnings: 30,
+};
 
 function make(
   kind: CatalystKind,
@@ -342,22 +396,32 @@ function make(
   opts: { afterClose?: boolean; estimated?: boolean; impact?: 1 | 2 | 3 | 4 | 5 } = {},
 ): Catalyst {
   const meta = CATALYST_META[kind] as Meta;
+  const isEarnings = meta.category === "Earnings";
+  // Macro releases publish an official scheduled time; earnings are estimated
+  // unless a company has confirmed an exact timestamp.
+  const estimated = opts.estimated ?? isEarnings;
+  const impact = opts.impact ?? meta.impact;
   return {
     id: `${kind}:${civilKey(date)}:${title}`,
     kind,
     title,
     category: meta.category,
-    impact: opts.impact ?? meta.impact,
+    impact,
     at: ctInstant(date, hour, minute),
     date,
     afterClose: opts.afterClose ?? false,
-    estimated: opts.estimated ?? true,
+    estimated,
+    official: !estimated,
+    durationMin: DURATION_BY_CATEGORY[meta.category],
+    core: CORE_KINDS.includes(kind) && !(kind === "consumer_confidence" && impact < 3),
+    source: SOURCE_BY_CATEGORY[meta.category],
     description: meta.description,
     spyMove: meta.spyMove,
     qqqMove: meta.qqqMove,
     assets: meta.assets ?? INDEX_ASSETS,
   };
 }
+
 
 function monthEvents(y: number, m: number): Catalyst[] {
   const out: Catalyst[] = [];
@@ -414,7 +478,7 @@ function monthEvents(y: number, m: number): Catalyst[] {
       out.push(
         e.beforeOpen
           ? make(e.kind, e.name, date, 7, 0)
-          : make(e.kind, e.name, date, CLOSE_HOUR, 0, { afterClose: true }),
+          : make(e.kind, e.name, date, CLOSE_HOUR, CLOSE_MIN, { afterClose: true }),
       );
     }
   }
@@ -451,66 +515,209 @@ function isTier1(c: Catalyst): boolean {
   return TIER1.includes(c.kind) || c.kind === "earnings_mega";
 }
 
-export function computeCatalystRisk(events: Catalyst[], now: Date = new Date()): CatalystRisk {
+export type CatalystRiskResult = {
+  risk: CatalystRisk;
+  /** Short "why" bullets, most important first. */
+  reasons: string[];
+};
+
+const dayLabel = (c: Catalyst, todayKey: string, tomorrowKey: string): string =>
+  civilKey(c.date) === todayKey ? "today" : civilKey(c.date) === tomorrowKey ? "tomorrow" : fmtCatalystDow(c);
+
+export function computeCatalystRisk(
+  events: Catalyst[],
+  now: Date = new Date(),
+): CatalystRiskResult {
+  const t = now.getTime();
+  const ahead = (h: number) => events.filter((e) => e.at.getTime() >= t && e.at.getTime() - t <= h * 3600_000);
+  const within24 = ahead(24);
+  const within48 = ahead(48);
+  const todayKey = civilKey(ctToday(now));
+  const tomorrowKey = civilKey(addDays(ctToday(now), 1));
+
+  const reasons: string[] = [];
+  const push = (s: string) => {
+    if (!reasons.includes(s)) reasons.push(s);
+  };
+
+  // Clustering: two or more top-tier catalysts on the same CT trading day.
+  const byDay = new Map<string, Catalyst[]>();
+  for (const e of within24.filter(isTier1)) {
+    if (e.kind === "powell") continue; // always paired with FOMC — count once
+    const k = civilKey(e.date);
+    byDay.set(k, [...(byDay.get(k) ?? []), e]);
+  }
+  const cluster = [...byDay.values()].find((list) => list.length >= 2);
+
+  for (const e of within24.filter(isTier1).slice(0, 3)) {
+    push(`${e.title} ${dayLabel(e, todayKey, tomorrowKey)}`);
+  }
+
+  let risk: CatalystRisk;
+  if (cluster) {
+    risk = "Extreme";
+    const earnings = cluster.filter((e) => e.category === "Earnings");
+    if (earnings.length >= 2) {
+      reasons.unshift(`${earnings.length} major earnings ${dayLabel(earnings[0], todayKey, tomorrowKey)}`);
+    } else {
+      reasons.unshift(
+        `${cluster.length} top-tier catalysts ${dayLabel(cluster[0], todayKey, tomorrowKey)}`,
+      );
+    }
+  } else if (within24.some(isTier1)) {
+    risk = "Very High";
+  } else if (within24.some((e) => e.impact >= 4)) {
+    risk = "High";
+    const e = within24.find((x) => x.impact >= 4)!;
+    push(`${e.title} ${dayLabel(e, todayKey, tomorrowKey)}`);
+  } else if (within24.some((e) => e.impact === 3) || within48.some((e) => e.impact >= 4)) {
+    risk = "Moderate";
+    const e = within24.find((x) => x.impact === 3) ?? within48.find((x) => x.impact >= 4)!;
+    push(`${e.title} ${dayLabel(e, todayKey, tomorrowKey)}`);
+  } else {
+    risk = "Low";
+    push("No major events within 48 hours");
+  }
+
+  return { risk, reasons: reasons.slice(0, 4) };
+}
+
+/* ──────────────────────── expected volatility ──────────────────────────── */
+
+export type ExpectedVolatility = {
+  /** 1–5 stars for the combined 24h event environment. */
+  spy: number;
+  qqq: number;
+  spyRange: string;
+  qqqRange: string;
+  drivers: string[];
+};
+
+/**
+ * Estimate the volatility environment for the next 24h. Historical event-day
+ * ranges are educational estimates, never predictions, and are never summed —
+ * the dominant event sets the base and clustering adds at most one star.
+ */
+export function computeExpectedVolatility(
+  events: Catalyst[],
+  now: Date = new Date(),
+): ExpectedVolatility {
   const t = now.getTime();
   const within24 = events.filter((e) => e.at.getTime() >= t && e.at.getTime() - t <= 24 * 3600_000);
-  const within48 = events.filter((e) => e.at.getTime() >= t && e.at.getTime() - t <= 48 * 3600_000);
-
-  // Two or more major catalysts landing on the same CT trading day → Extreme.
-  const byDay = new Map<string, number>();
-  for (const e of within24.filter(isTier1)) {
-    // Powell always accompanies FOMC; count the pair once.
-    if (e.kind === "powell") continue;
-    byDay.set(civilKey(e.date), (byDay.get(civilKey(e.date)) ?? 0) + 1);
+  if (within24.length === 0) {
+    return { spy: 1, qqq: 1, spyRange: "0.3–0.6%", qqqRange: "0.4–0.8%", drivers: ["No scheduled catalysts"] };
   }
-  if ([...byDay.values()].some((n) => n >= 2)) return "Extreme";
-  if (within24.some(isTier1)) return "Very High";
-  if (within24.some((e) => e.impact >= 4)) return "High";
-  if (within24.some((e) => e.impact === 3)) return "Moderate";
-  if (within48.some((e) => e.impact >= 4)) return "Moderate";
-  return "Low";
+  const sorted = [...within24].sort((a, b) => b.impact - a.impact);
+  const lead = sorted[0];
+  const majors = within24.filter((e) => e.impact >= 4 && e.kind !== "powell").length;
+  const bump = majors >= 2 ? 1 : 0;
+  const techTilt = within24.some((e) => e.category === "Earnings" && e.impact >= 4) ? 1 : 0;
+
+  const spy = Math.max(1, Math.min(5, lead.impact + bump));
+  const qqq = Math.max(1, Math.min(5, lead.impact + bump + techTilt));
+
+  return {
+    spy,
+    qqq,
+    spyRange: lead.spyMove,
+    qqqRange: lead.qqqMove,
+    drivers: sorted.slice(0, 3).map((e) => e.title),
+  };
 }
 
 /* ─────────────────────────────── selection ─────────────────────────────── */
 
+export type CatalystStatus = "upcoming" | "live" | "completed";
+
+export function catalystStatus(c: Catalyst, now: Date = new Date()): CatalystStatus {
+  const t = now.getTime();
+  const start = c.at.getTime();
+  if (t < start) return "upcoming";
+  if (t < start + c.durationMin * 60_000) return "live";
+  return "completed";
+}
+
 export type CatalystView = {
   risk: CatalystRisk;
+  riskReasons: string[];
+  volatility: ExpectedVolatility;
   todayUpcoming: Catalyst[];
   todayCompleted: Catalyst[];
   upcoming: Catalyst[];
+  /** number of non-core events hidden by the default market-moving filter */
+  hiddenCount: number;
+  lastUpdated: Date;
 };
 
-export function buildCatalystView(now: Date = new Date(), all?: Catalyst[]): CatalystView {
-  const events = all ?? buildCatalystCalendar(now);
+export function buildCatalystView(
+  now: Date = new Date(),
+  opts: { showAll?: boolean; all?: Catalyst[] } = {},
+): CatalystView {
+  const every = opts.all ?? buildCatalystCalendar(now);
+  const events = opts.showAll ? every : every.filter((e) => e.core);
   const today = civilKey(ctToday(now));
   const t = now.getTime();
 
   const todays = events.filter((e) => civilKey(e.date) === today);
-  const todayUpcoming = todays.filter((e) => e.at.getTime() >= t).sort((a, b) => a.at.getTime() - b.at.getTime());
-  const todayCompleted = todays.filter((e) => e.at.getTime() < t).sort((a, b) => b.at.getTime() - a.at.getTime());
+  // "live" events stay in the Today list (rendered as Now) until they complete.
+  const todayUpcoming = todays
+    .filter((e) => catalystStatus(e, now) !== "completed")
+    .sort((a, b) => a.at.getTime() - b.at.getTime() || b.impact - a.impact);
+  const todayCompleted = todays
+    .filter((e) => catalystStatus(e, now) === "completed")
+    .sort((a, b) => b.at.getTime() - a.at.getTime());
 
-  const future = events.filter((e) => civilKey(e.date) !== today && e.at.getTime() > t && e.impact >= 4);
-  // Next five highest-impact events, kept in chronological order.
-  const upcoming = future
-    .slice(0, 40)
-    .sort((a, b) => b.impact - a.impact || a.at.getTime() - b.at.getTime())
-    .slice(0, 5)
-    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  const shownToday = new Set(todays.map((e) => e.id));
+  // Strictly future events on later CT days — never stale earnings, never
+  // duplicates of what Today already shows.
+  const minImpact = opts.showAll ? 1 : 4;
+  const upcoming = events
+    .filter(
+      (e) =>
+        civilKey(e.date) !== today &&
+        e.at.getTime() > t &&
+        e.impact >= minImpact &&
+        !shownToday.has(e.id),
+    )
+    .sort((a, b) => a.at.getTime() - b.at.getTime() || b.impact - a.impact)
+    .slice(0, 5);
 
-  return { risk: computeCatalystRisk(events, now), todayUpcoming, todayCompleted, upcoming };
+  const { risk, reasons } = computeCatalystRisk(events, now);
+
+  return {
+    risk,
+    riskReasons: reasons,
+    volatility: computeExpectedVolatility(events, now),
+    todayUpcoming,
+    todayCompleted,
+    upcoming,
+    hiddenCount: every.filter((e) => !e.core && e.at.getTime() >= t).length,
+    lastUpdated: now,
+  };
 }
+
 
 /* ─────────────────────────────── formatting ────────────────────────────── */
 
-export function fmtCatalystTime(c: Catalyst): string {
-  if (c.afterClose) return "After Close (~3:00 PM CT)";
-  const parts = new Intl.DateTimeFormat("en-US", {
+function clockCT(at: Date): string {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: CT,
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
-  }).format(c.at);
-  return `${parts} CT`;
+  }).format(at);
+}
+
+/** Compact row label, e.g. "1:00 PM CT" or "A/C ~3:05 PM". */
+export function fmtCatalystTime(c: Catalyst): string {
+  if (c.afterClose) return `A/C ~${clockCT(c.at)}`;
+  return `${clockCT(c.at)} CT`;
+}
+
+/** Long, explicit label used inside tooltips. */
+export function fmtCatalystTimeLong(c: Catalyst): string {
+  if (c.afterClose) return `After Close (Estimated) ~${clockCT(c.at)} CT`;
+  return `${clockCT(c.at)} CT${c.official ? " (official)" : " (estimated)"}`;
 }
 
 export function fmtCatalystDow(c: Catalyst): string {
@@ -518,15 +725,17 @@ export function fmtCatalystDow(c: Catalyst): string {
 }
 
 export function countdown(c: Catalyst, now: Date = new Date()): string {
-  const ms = c.at.getTime() - now.getTime();
-  if (ms <= 0) return "now";
-  const mins = Math.floor(ms / 60_000);
+  const status = catalystStatus(c, now);
+  if (status === "live") return "Now";
+  if (status === "completed") return "Completed";
+  const mins = Math.floor((c.at.getTime() - now.getTime()) / 60_000);
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
   if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
-  return `${m}m`;
+  return `${Math.max(m, 0)}m`;
 }
+
 
 export function impactStars(n: number): string {
   return "★".repeat(n) + "☆".repeat(5 - n);
