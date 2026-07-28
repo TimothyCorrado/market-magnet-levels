@@ -272,7 +272,9 @@ export function MarketCatalystsCard() {
   );
 
   const timing = useMemo(
-    () => computeTradeTiming(view.allEvents, { symbol: "SPY", dte, strategy }, now),
+    // SPX is the app's primary index product and has a supported overnight
+    // (Cboe global trading hours) session, so timing is not capped at 3:00 PM CT.
+    () => computeTradeTiming(view.allEvents, { symbol: "SPX", dte, strategy }, now),
     [view.allEvents, dte, strategy, now],
   );
 
