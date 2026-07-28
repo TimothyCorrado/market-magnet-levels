@@ -163,7 +163,9 @@ export async function fetchMarketNews(): Promise<NewsItem[]> {
     seen.add(key);
     items.push(item);
   }
-  // Newest first, but keep only genuinely high-impact stories.
-  items.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
-  return items.slice(0, 12);
+  // Keep the highest-impact stories, then present them newest first.
+  items.sort((a, b) => b.score - a.score || b.publishedAt.localeCompare(a.publishedAt));
+  const top = items.slice(0, 6);
+  top.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  return top;
 }
