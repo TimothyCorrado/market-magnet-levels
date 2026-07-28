@@ -379,6 +379,8 @@ export const TIMING_DISCLAIMER =
 export type TradeTiming = {
   state: TimingState;
   reason: string;
+  /** Optional list of distinct review windows (e.g. regular + extended session). */
+  windows?: string[];
   /** e.g. "Tomorrow after 1:35 PM CT" */
   nextReview: string;
   nextReviewNote?: string;
