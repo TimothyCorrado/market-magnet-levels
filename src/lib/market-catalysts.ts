@@ -608,15 +608,18 @@ export function computeCatalystRisk(
   let risk: CatalystRisk;
   if (cluster) {
     risk = "Extreme";
+    const when = dayLabel(cluster[0], todayKey, tomorrowKey);
     const earnings = cluster.filter((e) => e.category === "Earnings");
-    if (earnings.length >= 2) {
-      reasons.unshift(`${earnings.length} major earnings ${dayLabel(earnings[0], todayKey, tomorrowKey)}`);
+    const macro = cluster.filter((e) => e.category !== "Earnings");
+    if (macro.length > 0 && earnings.length > 0) {
+      reasons.unshift(`${macro[0].title} and major earnings ${when}`);
+    } else if (earnings.length >= 2) {
+      reasons.unshift(`${earnings.length} major earnings ${when}`);
     } else {
-      reasons.unshift(
-        `${cluster.length} top-tier catalysts ${dayLabel(cluster[0], todayKey, tomorrowKey)}`,
-      );
+      reasons.unshift(`${cluster.length} top-tier catalysts ${when}`);
     }
   } else if (within24.some(isTier1)) {
+
     risk = "Very High";
   } else if (within24.some((e) => e.impact >= 4)) {
     risk = "High";
