@@ -920,7 +920,9 @@ export function buildCatalystView(
   return {
     risk,
     riskReasons: reasons,
+    environment: computeMarketEnvironment(events, now),
     volatility: computeExpectedVolatility(events, now),
+
     todayUpcoming,
     todayCompleted,
     upcoming,
