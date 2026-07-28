@@ -9,6 +9,9 @@
 // ALL wall-clock times are America/Chicago (CT) and DST is resolved through
 // Intl, never hardcoded offsets.
 
+import type { EarningsRecord, EarningsTimeStatus } from "./earnings-types";
+import { isMegaCap } from "./earnings-types";
+
 const CT = "America/Chicago";
 
 /* ────────────────────────────── time helpers ───────────────────────────── */
@@ -405,6 +408,7 @@ function make(
     impact,
     at: ctInstant(date, hour, minute),
     date,
+    dateISO: civilKey(date),
     afterClose: opts.afterClose ?? false,
     estimated,
     official: !estimated,
