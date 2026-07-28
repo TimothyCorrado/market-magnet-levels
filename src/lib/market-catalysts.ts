@@ -699,15 +699,25 @@ export function buildCatalystView(
 
 /* ─────────────────────────────── formatting ────────────────────────────── */
 
-export function fmtCatalystTime(c: Catalyst): string {
-  if (c.afterClose) return "After Close (~3:00 PM CT)";
-  const parts = new Intl.DateTimeFormat("en-US", {
+function clockCT(at: Date): string {
+  return new Intl.DateTimeFormat("en-US", {
     timeZone: CT,
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
-  }).format(c.at);
-  return `${parts} CT`;
+  }).format(at);
+}
+
+/** Compact row label, e.g. "1:00 PM CT" or "A/C ~3:05 PM". */
+export function fmtCatalystTime(c: Catalyst): string {
+  if (c.afterClose) return `A/C ~${clockCT(c.at)}`;
+  return `${clockCT(c.at)} CT`;
+}
+
+/** Long, explicit label used inside tooltips. */
+export function fmtCatalystTimeLong(c: Catalyst): string {
+  if (c.afterClose) return `After Close (Estimated) ~${clockCT(c.at)} CT`;
+  return `${clockCT(c.at)} CT${c.official ? " (official)" : " (estimated)"}`;
 }
 
 export function fmtCatalystDow(c: Catalyst): string {
@@ -715,15 +725,17 @@ export function fmtCatalystDow(c: Catalyst): string {
 }
 
 export function countdown(c: Catalyst, now: Date = new Date()): string {
-  const ms = c.at.getTime() - now.getTime();
-  if (ms <= 0) return "now";
-  const mins = Math.floor(ms / 60_000);
+  const status = catalystStatus(c, now);
+  if (status === "live") return "Now";
+  if (status === "completed") return "Completed";
+  const mins = Math.floor((c.at.getTime() - now.getTime()) / 60_000);
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
   if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
-  return `${m}m`;
+  return `${Math.max(m, 0)}m`;
 }
+
 
 export function impactStars(n: number): string {
   return "★".repeat(n) + "☆".repeat(5 - n);
