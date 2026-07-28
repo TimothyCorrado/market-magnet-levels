@@ -845,6 +845,8 @@ export type CatalystView = {
   environment: MarketEnvironment;
 
   volatility: ExpectedVolatility;
+  /** every event in scope (post-filter) — used by the Trade Timing engine */
+  allEvents: Catalyst[];
   todayUpcoming: Catalyst[];
   todayCompleted: Catalyst[];
   upcoming: Catalyst[];
@@ -922,6 +924,7 @@ export function buildCatalystView(
     riskReasons: reasons,
     environment: computeMarketEnvironment(events, now),
     volatility: computeExpectedVolatility(events, now),
+    allEvents: events,
 
     todayUpcoming,
     todayCompleted,
