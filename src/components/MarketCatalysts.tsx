@@ -6,6 +6,8 @@ import {
   buildCatalystView,
   catalystStatus,
   countdown,
+  ENVIRONMENT_ICON,
+  ENVIRONMENT_TOOLTIP,
   fmtCatalystDow,
   fmtCatalystTime,
   fmtCatalystTimeLong,
@@ -15,7 +17,9 @@ import {
   RISK_ICON,
   type Catalyst,
   type CatalystRisk,
+  type MarketEnvironmentLevel,
 } from "@/lib/market-catalysts";
+
 import { fmtCTFull } from "@/lib/format-ct";
 import { earningsToCatalysts } from "@/lib/market-catalysts";
 import { getEarningsCalendar } from "@/lib/earnings.functions";
