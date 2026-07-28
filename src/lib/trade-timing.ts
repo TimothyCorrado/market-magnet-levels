@@ -472,21 +472,34 @@ export function computeTradeTiming(
     missing.push("Underlying data feed is more than 15 minutes old");
   if (!Number.isFinite(inputs.dte)) missing.push("Expiration / DTE not selected");
 
-  const extendedOptions = OPTIONS_EXTENDED_HOURS[inputs.symbol];
-  const extendedHours = extendedOptions
-    ? "Extended-hours option sessions may be available depending on exchange session and brokerage support. Lower liquidity and wider spreads may apply; limit orders are strongly preferred and stop orders may not behave as expected."
-    : `${inputs.symbol} options trade during the regular session only. Shares and ES/MES futures may react outside those hours, but this contract cannot be traded through a standard brokerage session while the options market is closed.`;
+  const ext = extendedSession(inputs.symbol, now);
+  const extendedHours = ext.supported
+    ? `${inputs.symbol} has a supported extended session — ${ext.label}. ${
+        ext.open ? "That session is open now." : `Next window: ${ext.nextOpen.toLowerCase()}.`
+      } ${ext.caveat}`
+    : `${inputs.symbol} options quote during the regular session (8:30 AM–3:00 PM CT). ${ext.caveat}`;
 
   const afterCloseEarnings = future.filter(
     (e) => e.kind === "earnings_mega" && e.at.getTime() - t <= 26 * 3600_000,
   );
+  const earningsNames = afterCloseEarnings.map((e) => e.title.replace(/ Earnings$/, ""));
   const overnightRisk =
     afterCloseEarnings.length >= 2
-      ? `${afterCloseEarnings.map((e) => e.title.replace(/ Earnings$/, "")).join(" and ")} report around the same window. Simultaneous earnings may reinforce or offset one another — their index effects are not additive. A position opened beforehand may gap before it can be adjusted.`
+      ? `${earningsNames.join(" and ")} report around the same window. Simultaneous earnings may reinforce or offset one another — their index effects are not additive.${
+          ext.supported
+            ? " Extended-hours access allows a review as the reaction appears, though overnight spreads may be wider."
+            : " A position opened beforehand may gap before it can be adjusted."
+        }`
       : afterCloseEarnings.length === 1
-        ? `${afterCloseEarnings[0].title.replace(/ Earnings$/, "")} may move ${inputs.symbol} after the options session closes. A position opened beforehand may experience an overnight gap before it can be adjusted.`
+        ? `${earningsNames[0]} may move ${inputs.symbol} after the regular close.${
+            ext.supported
+              ? " The reaction may be reviewed during the supported extended session, with thinner liquidity and wider spreads."
+              : " A position opened beforehand may experience an overnight gap before it can be adjusted."
+          }`
         : hrs != null && hrs <= 24 && !session.regularHours
-          ? "Scheduled catalysts fall outside the regular options session, so gap risk cannot be actively managed overnight."
+          ? ext.supported
+            ? "Scheduled catalysts fall outside regular hours, but the supported extended session allows monitoring at reduced liquidity."
+            : "Scheduled catalysts fall outside the regular options session, so gap risk cannot be actively managed overnight."
           : "No unusual overnight gap catalysts identified within the next session.";
 
   const ivRisk =
@@ -497,16 +510,17 @@ export function computeTradeTiming(
       : "No elevated event-premium distortion identified in the near term.";
 
   const liquidity = `${session.liquidityLabel} — ${session.liquidityNote}${
-    inputs.spreadPct != null ? ` Observed spread ≈ ${inputs.spreadPct.toFixed(1)}%.` : ""
-  }`;
+    ext.open ? ` ${ext.label} is open; expect wider spreads than regular hours.` : ""
+  }${inputs.spreadPct != null ? ` Observed spread ≈ ${inputs.spreadPct.toFixed(1)}%.` : ""}`;
 
   /* ── unavailable ── */
-  if (missing.length > 0 || session.phase === "Closed") {
-    if (session.phase === "Closed") missing.unshift("Market is closed for the selected product");
+  const hardClosed = session.phase === "Closed" && !ext.open;
+  if (missing.length > 0 || hardClosed) {
+    if (hardClosed) missing.unshift("No supported session is open for the selected product");
     return {
       state: "Timing Assessment Unavailable",
       reason: `A timing read is not available: ${missing[0].toLowerCase()}.`,
-      nextReview: "Next regular session, 8:30 AM–3:00 PM CT",
+      nextReview: ext.supported ? ext.nextOpen : "Next regular session, 8:30 AM–3:00 PM CT",
       theta,
       session,
       score: null,
@@ -522,6 +536,7 @@ export function computeTradeTiming(
       liquidity,
     };
   }
+
 
   /* ── state selection ── */
   let state: TimingState;
