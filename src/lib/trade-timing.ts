@@ -169,7 +169,7 @@ export type StrategyType = "long_premium" | "short_premium";
 
 export type TradeTimingInputs = {
   /** Selected underlying for the timing read. */
-  symbol: "SPY" | "SPX" | "QQQ" | "XSP";
+  symbol: "SPY" | "SPX" | "QQQ" | "XSP" | "ES" | "MES";
   /** Days to expiration of the selected contract. */
   dte: number;
   strategy: StrategyType;
@@ -181,13 +181,90 @@ export type TradeTimingInputs = {
   dataAgeMs?: number;
 };
 
-/** Options on these products trade during the regular session only. */
-const OPTIONS_EXTENDED_HOURS: Record<TradeTimingInputs["symbol"], boolean> = {
-  SPY: false,
-  QQQ: false,
-  SPX: false, // Cboe global-trading-hours availability is broker-dependent
-  XSP: false,
+/* ───────────────── extended / global trading sessions ───────────────────── */
+
+export type ExtendedSession = {
+  /** The product has a supported session beyond regular US equity hours. */
+  supported: boolean;
+  /** That extended session is open right now. */
+  open: boolean;
+  /** Short label for the extended window, e.g. "Cboe global trading hours". */
+  label: string;
+  /** When the extended window next opens / reopens, in plain CT language. */
+  nextOpen: string;
+  /** Educational caveat shown whenever extended access is referenced. */
+  caveat: string;
 };
+
+/**
+ * Product-specific session map. America/Chicago wall clock, DST-resolved
+ * because ctMinutes()/ctToday() both read through Intl in the CT zone.
+ *
+ * SPX / XSP — Cboe global trading hours run overnight Sun–Fri, roughly
+ *   7:00 PM CT to 8:15 AM CT, alongside the regular 8:30 AM–3:15 PM session.
+ * ES / MES  — CME Globex runs Sun 5:00 PM CT to Fri 4:00 PM CT with a daily
+ *   maintenance break from 4:00 PM to 5:00 PM CT.
+ * SPY / QQQ — listed options remain a regular-session product.
+ */
+function extendedSession(
+  symbol: TradeTimingInputs["symbol"],
+  now: Date,
+): ExtendedSession {
+  const c = ctToday(now);
+  const min = ctMinutes(now);
+  const day = dow(c); // 0 Sun … 6 Sat
+
+  if (symbol === "ES" || symbol === "MES") {
+    // Open: Sun ≥17:00 through Fri 16:00, minus the 16:00–17:00 break.
+    const inBreak = day >= 1 && day <= 5 && min >= 16 * 60 && min < 17 * 60;
+    const open =
+      (day === 0 && min >= 17 * 60) ||
+      (day >= 1 && day <= 4 && !inBreak) ||
+      (day === 5 && min < 16 * 60);
+    return {
+      supported: true,
+      open,
+      label: "CME Globex extended futures session",
+      nextOpen: inBreak
+        ? "After the 5:00 PM CT maintenance break ends"
+        : day === 6 || (day === 5 && min >= 16 * 60)
+          ? "Sunday 5:00 PM CT, when Globex reopens"
+          : "Tonight, once the overnight Globex session resumes",
+      caveat:
+        "Globex trades nearly 24 hours with a 4:00–5:00 PM CT maintenance break. Overnight liquidity may be thinner and bid/ask spreads may be wider.",
+    };
+  }
+
+  if (symbol === "SPX" || symbol === "XSP") {
+    // Cboe global trading hours: Sun 7:00 PM CT → Fri 8:15 AM CT, overnight only.
+    const overnight = min >= 19 * 60 || min < 8 * 60 + 15;
+    const open =
+      (day === 0 && min >= 19 * 60) ||
+      (day >= 1 && day <= 4 && overnight) ||
+      (day === 5 && min < 8 * 60 + 15);
+    return {
+      supported: true,
+      open,
+      label: "Cboe global trading hours (overnight index session)",
+      nextOpen:
+        day === 6 || (day === 5 && min >= 8 * 60 + 15)
+          ? "Sunday 7:00 PM CT, when the global session reopens"
+          : "Tonight after 7:00 PM CT, when the global session opens",
+      caveat:
+        "Cboe global trading hours are broker-dependent. Overnight liquidity may be thinner and bid/ask spreads may be wider, so limit orders are strongly preferred.",
+    };
+  }
+
+  return {
+    supported: false,
+    open: false,
+    label: "Regular-session product",
+    nextOpen: "Next regular session, 8:30 AM–3:00 PM CT",
+    caveat:
+      "Listed options on this product quote during the regular session; shares and futures may still react outside those hours.",
+  };
+}
+
 
 /* ─────────────────────────────── theta ──────────────────────────────────── */
 
@@ -260,6 +337,7 @@ export type TimingState =
   | "Avoid Pre-Event Entry"
   | "Elevated Overnight Risk"
   | "Extended-Hours Only"
+  | "Multiple Review Windows"
   | "Underlying Moving — Options Session Closed"
   | "Theta Risk Increasing"
   | "No Clear Timing Advantage"
@@ -273,6 +351,7 @@ export const TIMING_ICON: Record<TimingState, string> = {
   "Avoid Pre-Event Entry": "🔴",
   "Elevated Overnight Risk": "🔴",
   "Extended-Hours Only": "🌙",
+  "Multiple Review Windows": "🟡",
   "Underlying Moving — Options Session Closed": "🌙",
   "Theta Risk Increasing": "⏳",
   "No Clear Timing Advantage": "⚪",
@@ -287,6 +366,7 @@ export const TIMING_TONE: Record<TimingState, string> = {
   "Avoid Pre-Event Entry": "text-rose-300",
   "Elevated Overnight Risk": "text-rose-300",
   "Extended-Hours Only": "text-sky-300",
+  "Multiple Review Windows": "text-amber-300",
   "Underlying Moving — Options Session Closed": "text-sky-300",
   "Theta Risk Increasing": "text-amber-300",
   "No Clear Timing Advantage": "text-muted-foreground",
@@ -299,6 +379,8 @@ export const TIMING_DISCLAIMER =
 export type TradeTiming = {
   state: TimingState;
   reason: string;
+  /** Optional list of distinct review windows (e.g. regular + extended session). */
+  windows?: string[];
   /** e.g. "Tomorrow after 1:35 PM CT" */
   nextReview: string;
   nextReviewNote?: string;
@@ -395,21 +477,34 @@ export function computeTradeTiming(
     missing.push("Underlying data feed is more than 15 minutes old");
   if (!Number.isFinite(inputs.dte)) missing.push("Expiration / DTE not selected");
 
-  const extendedOptions = OPTIONS_EXTENDED_HOURS[inputs.symbol];
-  const extendedHours = extendedOptions
-    ? "Extended-hours option sessions may be available depending on exchange session and brokerage support. Lower liquidity and wider spreads may apply; limit orders are strongly preferred and stop orders may not behave as expected."
-    : `${inputs.symbol} options trade during the regular session only. Shares and ES/MES futures may react outside those hours, but this contract cannot be traded through a standard brokerage session while the options market is closed.`;
+  const ext = extendedSession(inputs.symbol, now);
+  const extendedHours = ext.supported
+    ? `${inputs.symbol} has a supported extended session — ${ext.label}. ${
+        ext.open ? "That session is open now." : `Next window: ${ext.nextOpen.toLowerCase()}.`
+      } ${ext.caveat}`
+    : `${inputs.symbol} options quote during the regular session (8:30 AM–3:00 PM CT). ${ext.caveat}`;
 
   const afterCloseEarnings = future.filter(
     (e) => e.kind === "earnings_mega" && e.at.getTime() - t <= 26 * 3600_000,
   );
+  const earningsNames = afterCloseEarnings.map((e) => e.title.replace(/ Earnings$/, ""));
   const overnightRisk =
     afterCloseEarnings.length >= 2
-      ? `${afterCloseEarnings.map((e) => e.title.replace(/ Earnings$/, "")).join(" and ")} report around the same window. Simultaneous earnings may reinforce or offset one another — their index effects are not additive. A position opened beforehand may gap before it can be adjusted.`
+      ? `${earningsNames.join(" and ")} report around the same window. Simultaneous earnings may reinforce or offset one another — their index effects are not additive.${
+          ext.supported
+            ? " Extended-hours access allows a review as the reaction appears, though overnight spreads may be wider."
+            : " A position opened beforehand may gap before it can be adjusted."
+        }`
       : afterCloseEarnings.length === 1
-        ? `${afterCloseEarnings[0].title.replace(/ Earnings$/, "")} may move ${inputs.symbol} after the options session closes. A position opened beforehand may experience an overnight gap before it can be adjusted.`
+        ? `${earningsNames[0]} may move ${inputs.symbol} after the regular close.${
+            ext.supported
+              ? " The reaction may be reviewed during the supported extended session, with thinner liquidity and wider spreads."
+              : " A position opened beforehand may experience an overnight gap before it can be adjusted."
+          }`
         : hrs != null && hrs <= 24 && !session.regularHours
-          ? "Scheduled catalysts fall outside the regular options session, so gap risk cannot be actively managed overnight."
+          ? ext.supported
+            ? "Scheduled catalysts fall outside regular hours, but the supported extended session allows monitoring at reduced liquidity."
+            : "Scheduled catalysts fall outside the regular options session, so gap risk cannot be actively managed overnight."
           : "No unusual overnight gap catalysts identified within the next session.";
 
   const ivRisk =
@@ -420,16 +515,17 @@ export function computeTradeTiming(
       : "No elevated event-premium distortion identified in the near term.";
 
   const liquidity = `${session.liquidityLabel} — ${session.liquidityNote}${
-    inputs.spreadPct != null ? ` Observed spread ≈ ${inputs.spreadPct.toFixed(1)}%.` : ""
-  }`;
+    ext.open ? ` ${ext.label} is open; expect wider spreads than regular hours.` : ""
+  }${inputs.spreadPct != null ? ` Observed spread ≈ ${inputs.spreadPct.toFixed(1)}%.` : ""}`;
 
   /* ── unavailable ── */
-  if (missing.length > 0 || session.phase === "Closed") {
-    if (session.phase === "Closed") missing.unshift("Market is closed for the selected product");
+  const hardClosed = session.phase === "Closed" && !ext.open;
+  if (missing.length > 0 || hardClosed) {
+    if (hardClosed) missing.unshift("No supported session is open for the selected product");
     return {
       state: "Timing Assessment Unavailable",
       reason: `A timing read is not available: ${missing[0].toLowerCase()}.`,
-      nextReview: "Next regular session, 8:30 AM–3:00 PM CT",
+      nextReview: ext.supported ? ext.nextOpen : "Next regular session, 8:30 AM–3:00 PM CT",
       theta,
       session,
       score: null,
@@ -446,11 +542,13 @@ export function computeTradeTiming(
     };
   }
 
+
   /* ── state selection ── */
   let state: TimingState;
   let reason: string;
   let nextReview: string;
   let nextReviewNote: string | undefined;
+  let windows: string[] = [];
 
   const catalystName = nextCatalyst?.title ?? "the next catalyst";
 
@@ -492,21 +590,60 @@ export function computeTradeTiming(
     negatives.push("Top-tier catalyst within the next trading day");
     if (inputs.strategy === "long_premium") negatives.push("IV-crush exposure into the event");
   } else if (recentTier1 && t - recentTier1.at.getTime() <= 6 * 3600_000 && session.regularHours) {
-    state = session.liquidityScore >= 0.9 ? "Favorable Evaluation Window" : "No Clear Timing Advantage";
-    reason =
-      state === "Favorable Evaluation Window"
-        ? `${recentTier1.title} has cleared and liquidity is in a historically cleaner window. Conditions may be more suitable for evaluating an entry.`
-        : `${recentTier1.title} has cleared, but the current session window offers no clear mechanical timing advantage.`;
-    nextReview = "9:00–11:00 AM CT next session";
-    positives.push("Major catalyst already passed");
+    const laterEarnings = afterCloseEarnings[0];
+    if (laterEarnings && ext.supported) {
+      state = "Multiple Review Windows";
+      reason = `${recentTier1.title} has cleared, and ${earningsNames[0]} reports after the regular close. Two separate windows may be reviewed rather than waiting for tomorrow's open.`;
+      windows = [
+        `After the ${recentTier1.title} reaction develops during regular hours`,
+        `Tonight during ${ext.label} once the earnings reaction appears in index pricing`,
+      ];
+      nextReview = "Today during regular hours, then tonight after the extended session opens";
+      nextReviewNote = ext.caveat;
+      positives.push("Major catalyst already passed");
+      negatives.push("Overnight spreads may be wider");
+    } else {
+      state = session.liquidityScore >= 0.9 ? "Favorable Evaluation Window" : "No Clear Timing Advantage";
+      reason =
+        state === "Favorable Evaluation Window"
+          ? `${recentTier1.title} has cleared and liquidity is in a historically cleaner window. Conditions may be more suitable for evaluating an entry.`
+          : `${recentTier1.title} has cleared, but the current session window offers no clear mechanical timing advantage.`;
+      nextReview = "9:00–11:00 AM CT next session";
+      positives.push("Major catalyst already passed");
+    }
+  } else if (session.regularHours && afterCloseEarnings.length > 0 && ext.supported) {
+    state = "Multiple Review Windows";
+    reason = `${earningsNames.join(" and ")} report after the regular close. Extended-hours review is available, so evaluation is not limited to tomorrow's regular open.`;
+    windows = [
+      "During the remaining regular session, before the earnings window",
+      `Tonight during ${ext.label} after the reaction begins to appear in index pricing`,
+    ];
+    nextReview = "Tonight after the supported extended session opens";
+    nextReviewNote = ext.caveat;
+    negatives.push("Overnight liquidity and spreads less favorable");
   } else if (!session.regularHours) {
-    state = extendedOptions ? "Extended-Hours Only" : "Underlying Moving — Options Session Closed";
-    reason = extendedOptions
-      ? "The regular options session is closed. Any extended-hours evaluation should assume lower liquidity, wider spreads, and limit orders only."
-      : `${inputs.symbol} shares or futures may react outside regular hours, but this selected option cannot currently be traded through the configured brokerage session.`;
-    nextReview = "Tomorrow 9:00–11:00 AM CT";
-    nextReviewNote = "Liquidity may improve once the regular session has settled.";
-    negatives.push("Outside regular option trading hours");
+    if (ext.open) {
+      state = "Extended-Hours Only";
+      reason = `${ext.label} is open, so ${inputs.symbol} may be evaluated now. Overnight liquidity may be thinner and bid/ask spreads wider, so conditions are tradable rather than favorable.`;
+      nextReview = afterCloseEarnings.length
+        ? "After the overnight session opens and initial price discovery develops"
+        : "During the overnight session once price discovery develops, then at the regular open";
+      nextReviewNote = ext.caveat;
+      negatives.push("Thinner overnight liquidity", "Wider extended-hours spreads");
+    } else if (ext.supported) {
+      state = "Extended-Hours Only";
+      reason = `The regular session is closed, but ${inputs.symbol} has a supported extended session. ${ext.nextOpen}.`;
+      nextReview = ext.nextOpen;
+      nextReviewNote = ext.caveat;
+      negatives.push("Extended session not yet open");
+    } else {
+      state = "Underlying Moving — Options Session Closed";
+      reason = `${inputs.symbol} options quote during the regular session. Shares and index futures may still react outside those hours.`;
+      nextReview = "Next regular session, 9:00–11:00 AM CT";
+      nextReviewNote = "Liquidity may improve once the regular session has settled.";
+      negatives.push("Outside this product's supported trading hours");
+    }
+
   } else if (inputs.dte <= 1) {
     state = "Theta Risk Increasing";
     reason = `0–1 DTE contracts carry extreme theta and gamma sensitivity. No period today should be treated as low risk, and premium may erode quickly during quiet stretches.`;
@@ -552,13 +689,19 @@ export function computeTradeTiming(
   score -= theta.drag * (inputs.strategy === "long_premium" ? 22 : 12);
   if (inputs.dte <= 1) score -= 10;
   if (inputs.spreadPct != null) score += inputs.spreadPct <= 1.5 ? 6 : inputs.spreadPct <= 4 ? 0 : -10;
-  if (!session.regularHours) score -= 20;
+  // Outside regular hours: a supported extended session softens, but never
+  // removes, the mechanical penalty for thinner liquidity and wider spreads.
+  if (!session.regularHours) score -= ext.open ? 12 : 20;
   score = Math.max(0, Math.min(100, Math.round(score)));
 
   if (session.liquidityScore >= 0.9) positives.push("Tight, active regular-hours liquidity");
   if (inputs.dte >= 7) positives.push("Sufficient DTE to reduce decay urgency");
+  if (ext.open && !session.regularHours) positives.push(`${ext.label} available`);
   if (theta.band === "High" || theta.band === "Extreme") negatives.push(`Theta ${theta.band.toLowerCase()}`);
-  if (!session.regularHours) negatives.push("Overnight adjustment limitations");
+  if (!session.regularHours)
+    negatives.push(
+      ext.open ? "Thinner overnight liquidity and wider spreads" : "Overnight adjustment limitations",
+    );
 
   // A "Favorable" label must never survive weak mechanics.
   if (state === "Favorable Evaluation Window" && score < 60) state = "No Clear Timing Advantage";
@@ -566,6 +709,7 @@ export function computeTradeTiming(
   return {
     state,
     reason,
+    windows,
     nextReview,
     nextReviewNote,
     theta,
@@ -582,6 +726,7 @@ export function computeTradeTiming(
     ivRisk,
     liquidity,
   };
+
 }
 
 function isTier1Next(c: Catalyst | null): boolean {

@@ -124,6 +124,14 @@ function TimingTooltip({ timing, now }: { timing: TradeTiming; now: Date }) {
         {TIMING_ICON[timing.state]} {timing.state}
       </div>
       <div className="mt-0.5 text-muted-foreground">{timing.reason}</div>
+      {timing.windows && timing.windows.length > 0 && (
+        <ul className="mt-0.5 space-y-0.5 text-muted-foreground">
+          {timing.windows.map((w) => (
+            <li key={w}>• {w}</li>
+          ))}
+        </ul>
+      )}
+
 
       <div className="mt-1.5 font-medium text-foreground">Next Major Catalyst</div>
       <div className="text-muted-foreground">
@@ -272,7 +280,9 @@ export function MarketCatalystsCard() {
   );
 
   const timing = useMemo(
-    () => computeTradeTiming(view.allEvents, { symbol: "SPY", dte, strategy }, now),
+    // SPX is the app's primary index product and has a supported overnight
+    // (Cboe global trading hours) session, so timing is not capped at 3:00 PM CT.
+    () => computeTradeTiming(view.allEvents, { symbol: "SPX", dte, strategy }, now),
     [view.allEvents, dte, strategy, now],
   );
 
@@ -360,6 +370,14 @@ export function MarketCatalystsCard() {
         <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted-foreground">
           {timing.reason}
         </div>
+        {timing.windows && timing.windows.length > 0 && (
+          <ul className="mt-0.5 space-y-0.5 text-[9px] leading-snug text-muted-foreground">
+            {timing.windows.map((w) => (
+              <li key={w}>• {w}</li>
+            ))}
+          </ul>
+        )}
+
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[9px] text-muted-foreground">
           <span>
             <span className="uppercase tracking-wide">Next Review:</span>{" "}
