@@ -50,12 +50,13 @@ const RULES: Rule[] = [
   { tag: "Tariffs", weight: 55, re: /\b(tariffs?|trade (deal|war|policy)|import duties|export (ban|restriction|control)s?|sanctions)\b/i },
   { tag: "White House", weight: 40, re: /\b(white house|president trump|the president|executive order|congress passes|shutdown)\b/i },
   // Geopolitics
-  { tag: "Geopolitics", weight: 40, re: /\b(war|missile|strike on|opec|oil prices? (surge|plunge)|china retaliat|taiwan|middle east)\b/i },
+  { tag: "Geopolitics", weight: 45, re: /\b(wars?|missile|strike on|military|opec|oil prices? (surge|plunge)|china retaliat|taiwan|middle east|ukraine|russia|iran|israel)\b/i },
   // Mega-cap / AI / semis
   { tag: "Mega-cap", weight: 45, re: /\b(nvidia|microsoft|apple|amazon|meta platforms|\bmeta\b|alphabet|google|tesla|broadcom|\bamd\b)\b/i },
-  { tag: "AI / Semis", weight: 40, re: /\b(ai chips?|artificial intelligence|semiconductor|chipmakers?|data ?center capex)\b/i },
+  { tag: "AI / Semis", weight: 40, re: /\b(ai chips?|artificial intelligence|semiconductor|chip (stocks?|sell-?off|breakthrough)|chipmakers?|data ?center capex)\b/i },
   // Index-level moves
-  { tag: "Index", weight: 35, re: /\b(s&p 500|nasdaq|dow jones|stocks? (rally|slide|slump|jump|fall|drop)|wall street)\b/i },
+  { tag: "Index", weight: 40, re: /\b(s&p 500|nasdaq|dow jones|(stock|equity|index) futures|stocks? (rally|slide|slump|jump|fall|drop|sink|surge)|sell-?off|wall street)\b/i },
+
 ];
 
 const EARNINGS_RE = /\b(earnings|quarterly results|guidance|revenue beat|revenue miss|reports q[1-4])\b/i;
