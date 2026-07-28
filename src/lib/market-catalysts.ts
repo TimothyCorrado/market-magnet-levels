@@ -119,15 +119,23 @@ export type Catalyst = {
   at: Date;
   /** CT civil date of the event. */
   date: Civil;
-  /** true → show "After Close (~3:00 PM CT)". */
+  /** true → show "A/C ~3:05 PM CT". */
   afterClose: boolean;
   /** the schedule is a published estimate rather than a confirmed timestamp */
   estimated: boolean;
+  /** true → the release time is the official published schedule (macro data). */
+  official: boolean;
+  /** how long the event is considered "live" (minutes). */
+  durationMin: number;
+  /** shown as the default (market-moving) set rather than behind "Show all". */
+  core: boolean;
+  source: string;
   description: string;
   spyMove: string;
   qqqMove: string;
   assets: string[];
 };
+
 
 type Meta = {
   category: CatalystCategory;
