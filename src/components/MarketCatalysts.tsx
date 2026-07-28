@@ -20,6 +20,17 @@ import {
   type MarketEnvironmentLevel,
 } from "@/lib/market-catalysts";
 
+import {
+  computeTradeTiming,
+  fmtClockCT,
+  TIMING_DISCLAIMER,
+  TIMING_ICON,
+  TIMING_TONE,
+  untilLabel,
+  type StrategyType,
+  type TradeTiming,
+} from "@/lib/trade-timing";
+
 import { fmtCTFull } from "@/lib/format-ct";
 import { earningsToCatalysts } from "@/lib/market-catalysts";
 import { getEarningsCalendar } from "@/lib/earnings.functions";
@@ -106,6 +117,72 @@ function Tooltip({ c, updated }: { c: Catalyst; updated: Date }) {
   );
 }
 
+function TimingTooltip({ timing, now }: { timing: TradeTiming; now: Date }) {
+  return (
+    <div className="pointer-events-none absolute left-0 top-full z-30 mt-1 hidden w-80 rounded-md border border-border bg-popover p-2 text-[10px] leading-relaxed text-popover-foreground shadow-lg group-hover:block">
+      <div className="text-[11px] font-semibold text-foreground">
+        {TIMING_ICON[timing.state]} {timing.state}
+      </div>
+      <div className="mt-0.5 text-muted-foreground">{timing.reason}</div>
+
+      <div className="mt-1.5 font-medium text-foreground">Next Major Catalyst</div>
+      <div className="text-muted-foreground">
+        {timing.nextCatalyst
+          ? `${timing.nextCatalyst.title} · ${fmtClockCT(timing.nextCatalyst.at)} · ${untilLabel(timing.nextCatalyst.at, now)}`
+          : "None scheduled nearby"}
+      </div>
+
+      <div className="mt-1.5 font-medium text-foreground">Session &amp; Liquidity</div>
+      <div className="text-muted-foreground">{timing.liquidity}</div>
+
+      <div className="mt-1.5 font-medium text-foreground">
+        Theta — {timing.theta.band} ({timing.theta.label})
+      </div>
+      <div className="text-muted-foreground">{timing.theta.note}</div>
+      <div className="mt-0.5 italic text-muted-foreground">
+        Decay is not perfectly constant; it varies with time of day, weekends, holidays, and event pricing.
+      </div>
+
+      <div className="mt-1.5 font-medium text-foreground">Extended-Hours Availability</div>
+      <div className="text-muted-foreground">{timing.extendedHours}</div>
+
+      <div className="mt-1.5 font-medium text-foreground">Overnight Gap Risk</div>
+      <div className="text-muted-foreground">{timing.overnightRisk}</div>
+
+      <div className="mt-1.5 font-medium text-foreground">Implied-Volatility Risk</div>
+      <div className="text-muted-foreground">{timing.ivRisk}</div>
+
+      {timing.score != null && (
+        <>
+          <div className="mt-1.5 font-medium text-foreground">
+            Timing Quality {timing.score}/100 — {timing.scoreLabel}
+          </div>
+          {timing.positives.length > 0 && (
+            <div className="text-emerald-300">+ {timing.positives.join(" · ")}</div>
+          )}
+          {timing.negatives.length > 0 && (
+            <div className="text-rose-300">− {timing.negatives.join(" · ")}</div>
+          )}
+          <div className="italic text-muted-foreground">
+            Market-mechanics score only. It is never combined with directional probability.
+          </div>
+        </>
+      )}
+
+      {timing.missing.length > 0 && (
+        <div className="mt-1.5 text-amber-300">Missing / unreliable: {timing.missing.join(" · ")}</div>
+      )}
+
+      <div className="mt-1.5 text-muted-foreground">
+        Suggested next review: <span className="text-foreground">{timing.nextReview}</span>
+        {timing.nextReviewNote ? ` — ${timing.nextReviewNote}` : ""}
+      </div>
+      <div className="text-muted-foreground">Data last updated: {fmtCTFull(now)}</div>
+      <div className="mt-1 text-[9px] italic text-muted-foreground">{TIMING_DISCLAIMER}</div>
+    </div>
+  );
+}
+
 function Row({ c, now }: { c: Catalyst; now: Date }) {
   const status = catalystStatus(c, now);
   const soon = status === "upcoming" && c.at.getTime() - now.getTime() <= 3600_000;
@@ -149,6 +226,8 @@ export function MarketCatalystsCard() {
   const [now, setNow] = useState(() => new Date());
   const [showDone, setShowDone] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [dte, setDte] = useState(5);
+  const [strategy, setStrategy] = useState<StrategyType>("long_premium");
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 10_000);
@@ -190,6 +269,11 @@ export function MarketCatalystsCard() {
   const view = useMemo(
     () => buildCatalystView(now, { showAll, earnings }),
     [now, showAll, earnings],
+  );
+
+  const timing = useMemo(
+    () => computeTradeTiming(view.allEvents, { symbol: "SPY", dte, strategy }, now),
+    [view.allEvents, dte, strategy, now],
   );
 
   useEffect(() => {
@@ -238,6 +322,69 @@ export function MarketCatalystsCard() {
           {ENVIRONMENT_TOOLTIP}
         </div>
       </div>
+
+      {/* Trade Timing Window — mechanics only, never directional */}
+      <div className="mt-1.5 rounded border border-border/60 bg-secondary/30 px-1.5 py-1">
+        <div className="flex items-center justify-between gap-2">
+          <div className="group relative flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 text-[9px] uppercase tracking-wide text-muted-foreground">
+              Trade Timing Window
+            </span>
+            <span className={`truncate text-[10px] font-semibold ${TIMING_TONE[timing.state]}`}>
+              {TIMING_ICON[timing.state]} {timing.state}
+            </span>
+            <TimingTooltip timing={timing} now={now} />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <select
+              value={dte}
+              onChange={(e) => setDte(Number(e.target.value))}
+              className="rounded border border-border bg-background px-1 py-[1px] text-[9px] text-muted-foreground"
+              aria-label="Days to expiration"
+            >
+              {[0, 1, 3, 5, 9, 14, 21, 30, 45].map((d) => (
+                <option key={d} value={d}>{d} DTE</option>
+              ))}
+            </select>
+            <select
+              value={strategy}
+              onChange={(e) => setStrategy(e.target.value as StrategyType)}
+              className="rounded border border-border bg-background px-1 py-[1px] text-[9px] text-muted-foreground"
+              aria-label="Strategy type"
+            >
+              <option value="long_premium">Long premium</option>
+              <option value="short_premium">Short premium</option>
+            </select>
+          </div>
+        </div>
+        <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted-foreground">
+          {timing.reason}
+        </div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[9px] text-muted-foreground">
+          <span>
+            <span className="uppercase tracking-wide">Next Review:</span>{" "}
+            <span className="text-foreground">{timing.nextReview}</span>
+          </span>
+          {timing.score != null && (
+            <span>
+              <span className="uppercase tracking-wide">Timing Quality:</span>{" "}
+              <span className="text-foreground tabular-nums">{timing.score}/100</span> — {timing.scoreLabel}
+            </span>
+          )}
+        </div>
+        <div className="mt-1 grid grid-cols-1 gap-0.5 border-t border-border/50 pt-1 text-[9px] leading-snug text-muted-foreground sm:grid-cols-2">
+          <div>
+            <span className="uppercase tracking-wide">Theta</span>{" "}
+            <span className="text-amber-300">⏳ {timing.theta.label}</span>
+          </div>
+          <div>
+            <span className="uppercase tracking-wide">Session</span>{" "}
+            <span className="text-foreground">{timing.session.phase}</span> ·{" "}
+            {timing.session.betterWindow}
+          </div>
+        </div>
+      </div>
+
 
       {/* Why + expected volatility */}
 
