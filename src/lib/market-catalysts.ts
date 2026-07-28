@@ -317,25 +317,11 @@ const FOMC_DATES: Record<number, [number, number][]> = {
   2027: [[1, 27], [3, 17], [4, 28], [6, 16], [7, 28], [9, 15], [10, 27], [12, 8]],
 };
 
-/** Approximate quarterly reporting dates (month → day-of-month). */
-const EARNINGS: {
-  name: string;
-  kind: "earnings_mega" | "earnings_large";
-  beforeOpen?: boolean;
-  dates: [number, number][];
-}[] = [
-  { name: "Netflix Earnings", kind: "earnings_large", dates: [[1, 20], [4, 16], [7, 16], [10, 15]] },
-  { name: "TSMC Earnings", kind: "earnings_large", beforeOpen: true, dates: [[1, 15], [4, 16], [7, 16], [10, 15]] },
-  { name: "Tesla Earnings", kind: "earnings_mega", dates: [[1, 28], [4, 22], [7, 22], [10, 21]] },
-  { name: "Microsoft Earnings", kind: "earnings_mega", dates: [[1, 27], [4, 28], [7, 28], [10, 27]] },
-  { name: "Meta Earnings", kind: "earnings_mega", dates: [[1, 28], [4, 29], [7, 29], [10, 28]] },
-  { name: "Apple Earnings", kind: "earnings_mega", dates: [[1, 29], [4, 30], [7, 30], [10, 29]] },
-  { name: "Alphabet Earnings", kind: "earnings_mega", dates: [[2, 3], [4, 28], [7, 28], [10, 27]] },
-  { name: "Amazon Earnings", kind: "earnings_mega", dates: [[2, 5], [4, 30], [7, 30], [10, 29]] },
-  { name: "AMD Earnings", kind: "earnings_large", dates: [[2, 3], [5, 5], [8, 4], [11, 3]] },
-  { name: "NVIDIA Earnings", kind: "earnings_mega", dates: [[2, 25], [5, 27], [8, 26], [11, 18]] },
-  { name: "Broadcom Earnings", kind: "earnings_large", dates: [[3, 5], [6, 4], [9, 3], [12, 10]] },
-];
+// NOTE: there is intentionally NO static earnings schedule here. Corporate
+// earnings dates are retrieved live (see src/lib/earnings.server.ts) and
+// converted with `earningsToCatalysts`. Hardcoded / estimated company dates
+// are never rendered.
+
 
 const RELEASE_HOUR = 8;
 const RELEASE_MIN = 30;
