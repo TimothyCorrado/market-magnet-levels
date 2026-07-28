@@ -362,6 +362,14 @@ export function MarketCatalystsCard() {
         <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted-foreground">
           {timing.reason}
         </div>
+        {timing.windows && timing.windows.length > 0 && (
+          <ul className="mt-0.5 space-y-0.5 text-[9px] leading-snug text-muted-foreground">
+            {timing.windows.map((w) => (
+              <li key={w}>• {w}</li>
+            ))}
+          </ul>
+        )}
+
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[9px] text-muted-foreground">
           <span>
             <span className="uppercase tracking-wide">Next Review:</span>{" "}
