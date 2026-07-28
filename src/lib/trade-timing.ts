@@ -351,6 +351,7 @@ export const TIMING_ICON: Record<TimingState, string> = {
   "Avoid Pre-Event Entry": "🔴",
   "Elevated Overnight Risk": "🔴",
   "Extended-Hours Only": "🌙",
+  "Multiple Review Windows": "🟡",
   "Underlying Moving — Options Session Closed": "🌙",
   "Theta Risk Increasing": "⏳",
   "No Clear Timing Advantage": "⚪",
