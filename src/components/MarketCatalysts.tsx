@@ -17,6 +17,9 @@ import {
   type CatalystRisk,
 } from "@/lib/market-catalysts";
 import { fmtCTFull } from "@/lib/format-ct";
+import { earningsToCatalysts } from "@/lib/market-catalysts";
+import { getEarningsCalendar } from "@/lib/earnings.functions";
+import { useQuery } from "@tanstack/react-query";
 
 function riskTone(r: CatalystRisk): string {
   switch (r) {
@@ -104,6 +107,8 @@ function VolStars({ n }: { n: number }) {
   return <span className={impactTone(n)}>{impactStars(n)}</span>;
 }
 
+const SIX_HOURS = 6 * 3600_000;
+
 export function MarketCatalystsCard() {
   const [now, setNow] = useState(() => new Date());
   const [showDone, setShowDone] = useState(false);
@@ -114,7 +119,49 @@ export function MarketCatalystsCard() {
     return () => clearInterval(id);
   }, []);
 
-  const view = useMemo(() => buildCatalystView(now, { showAll }), [now, showAll]);
+  // Live, verified earnings dates. Refetched at startup, every six hours, and
+  // on manual refresh. Stale records are replaced, never merged.
+  const earningsQuery = useQuery({
+    queryKey: ["earnings-calendar"],
+    queryFn: () => getEarningsCalendar(),
+    staleTime: SIX_HOURS,
+    refetchInterval: SIX_HOURS,
+    refetchOnWindowFocus: true,
+  });
+
+  const ctDay = useMemo(
+    () =>
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Chicago",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(now),
+    [now],
+  );
+  // Central-Time midnight rollover invalidates the day's classification.
+  useEffect(() => {
+    earningsQuery.refetch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ctDay]);
+
+  const earningsAvailable = earningsQuery.data?.available ?? false;
+  const earnings = useMemo(
+    () => (earningsQuery.data?.available ? earningsToCatalysts(earningsQuery.data.records, now) : []),
+    [earningsQuery.data, now],
+  );
+
+  const view = useMemo(
+    () => buildCatalystView(now, { showAll, earnings }),
+    [now, showAll, earnings],
+  );
+
+  useEffect(() => {
+    if (import.meta.env.DEV && view.debug.length > 0) {
+      // dev-only classification trace; never rendered in the production UI
+      console.table(view.debug);
+    }
+  }, [view.debug]);
 
   return (
     <div className="rounded-lg border border-border bg-card p-2.5">
@@ -181,7 +228,7 @@ export function MarketCatalystsCard() {
       <div className="mt-0.5">
         {view.todayUpcoming.length === 0 ? (
           <div className="px-1.5 py-1 text-[11px] text-muted-foreground">
-            No remaining scheduled catalysts today.
+            No major scheduled catalysts remaining today.
           </div>
         ) : (
           view.todayUpcoming.slice(0, 5).map((c) => <Row key={c.id} c={c} now={now} />)
@@ -243,6 +290,12 @@ export function MarketCatalystsCard() {
           ))
         )}
       </div>
+
+      {!earningsAvailable && !earningsQuery.isLoading && (
+        <div className="mt-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-300">
+          Earnings schedule temporarily unavailable
+        </div>
+      )}
 
       <div className="mt-1.5 text-[9px] leading-snug text-muted-foreground">
         All times America/Chicago (CT). Economic release times are official scheduled times. Corporate
