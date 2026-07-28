@@ -17,8 +17,9 @@ type Feed = { source: string; url: string; official?: boolean };
 
 const FEEDS: Feed[] = [
   { source: "Federal Reserve", url: "https://www.federalreserve.gov/feeds/press_all.xml", official: true },
-  { source: "U.S. Treasury", url: "https://home.treasury.gov/news/press-releases/feed", official: true },
-  { source: "Bureau of Labor Statistics", url: "https://www.bls.gov/feed/bls_latest.rss", official: true },
+  // Treasury and BLS do not expose a publicly fetchable RSS endpoint
+  // (404 / 403), so their releases arrive via the wire services below.
+
   // CNBC section feeds (top news, economy, markets, technology)
   { source: "CNBC", url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114" },
   { source: "CNBC", url: "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258" },
