@@ -842,6 +842,8 @@ export function catalystStatus(c: Catalyst, now: Date = new Date()): CatalystSta
 export type CatalystView = {
   risk: CatalystRisk;
   riskReasons: string[];
+  environment: MarketEnvironment;
+
   volatility: ExpectedVolatility;
   todayUpcoming: Catalyst[];
   todayCompleted: Catalyst[];
