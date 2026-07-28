@@ -702,18 +702,37 @@ export type CatalystView = {
   /** number of non-core events hidden by the default market-moving filter */
   hiddenCount: number;
   lastUpdated: Date;
+  todayISO: string;
+  /** dev-only classification trace for earnings rows */
+  debug: {
+    ticker: string;
+    title: string;
+    sourceDate: string;
+    ctDate: string;
+    classification: "Today" | "Upcoming" | "Completed" | "Excluded";
+    source: string;
+    status: string;
+  }[];
 };
 
 export function buildCatalystView(
   now: Date = new Date(),
-  opts: { showAll?: boolean; all?: Catalyst[] } = {},
+  opts: {
+    showAll?: boolean;
+    all?: Catalyst[];
+    /** live, verified earnings catalysts (never static) */
+    earnings?: Catalyst[];
+  } = {},
 ): CatalystView {
-  const every = opts.all ?? buildCatalystCalendar(now);
+  const todayISO = civilKey(ctToday(now));
+  const macro = opts.all ?? buildCatalystCalendar(now);
+  // Strict CT calendar-date gate: anything dated before today is excluded
+  // outright — it can never reach Today, Upcoming, or Completed Today.
+  const every = [...macro, ...(opts.earnings ?? [])].filter((e) => e.dateISO >= todayISO);
   const events = opts.showAll ? every : every.filter((e) => e.core);
-  const today = civilKey(ctToday(now));
   const t = now.getTime();
 
-  const todays = events.filter((e) => civilKey(e.date) === today);
+  const todays = events.filter((e) => e.dateISO === todayISO);
   // "live" events stay in the Today list (rendered as Now) until they complete.
   const todayUpcoming = todays
     .filter((e) => catalystStatus(e, now) !== "completed")
@@ -722,22 +741,32 @@ export function buildCatalystView(
     .filter((e) => catalystStatus(e, now) === "completed")
     .sort((a, b) => b.at.getTime() - a.at.getTime());
 
-  const shownToday = new Set(todays.map((e) => e.id));
-  // Strictly future events on later CT days — never stale earnings, never
-  // duplicates of what Today already shows.
+  // Strictly later CT dates. Proximity is never used: an event tomorrow stays
+  // in Upcoming even when it is under 24 hours away.
   const minImpact = opts.showAll ? 1 : 4;
   const upcoming = events
-    .filter(
-      (e) =>
-        civilKey(e.date) !== today &&
-        e.at.getTime() > t &&
-        e.impact >= minImpact &&
-        !shownToday.has(e.id),
-    )
+    .filter((e) => e.dateISO > todayISO && e.impact >= minImpact)
     .sort((a, b) => a.at.getTime() - b.at.getTime() || b.impact - a.impact)
     .slice(0, 5);
 
   const { risk, reasons } = computeCatalystRisk(events, now);
+
+  const debug = (opts.earnings ?? []).map((e) => ({
+    ticker: e.earnings?.ticker ?? "—",
+    title: e.title,
+    sourceDate: e.dateISO,
+    ctDate: e.dateISO,
+    classification:
+      e.dateISO < todayISO
+        ? ("Excluded" as const)
+        : e.dateISO > todayISO
+          ? ("Upcoming" as const)
+          : catalystStatus(e, now) === "completed"
+            ? ("Completed" as const)
+            : ("Today" as const),
+    source: e.source,
+    status: e.earnings?.timeStatus ?? (e.official ? "official_session" : "estimated_date"),
+  }));
 
   return {
     risk,
@@ -748,8 +777,11 @@ export function buildCatalystView(
     upcoming,
     hiddenCount: every.filter((e) => !e.core && e.at.getTime() >= t).length,
     lastUpdated: now,
+    todayISO,
+    debug,
   };
 }
+
 
 
 /* ─────────────────────────────── formatting ────────────────────────────── */
