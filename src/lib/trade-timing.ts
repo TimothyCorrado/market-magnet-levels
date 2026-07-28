@@ -169,7 +169,7 @@ export type StrategyType = "long_premium" | "short_premium";
 
 export type TradeTimingInputs = {
   /** Selected underlying for the timing read. */
-  symbol: "SPY" | "SPX" | "QQQ" | "XSP";
+  symbol: "SPY" | "SPX" | "QQQ" | "XSP" | "ES" | "MES";
   /** Days to expiration of the selected contract. */
   dte: number;
   strategy: StrategyType;
