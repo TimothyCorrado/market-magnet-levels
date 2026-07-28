@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { EarningsRecord } from "./earnings.server";
+import type { EarningsRecord } from "./earnings-types";
 
 export type EarningsCalendarResult = {
   available: boolean;
