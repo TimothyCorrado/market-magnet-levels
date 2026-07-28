@@ -124,6 +124,14 @@ function TimingTooltip({ timing, now }: { timing: TradeTiming; now: Date }) {
         {TIMING_ICON[timing.state]} {timing.state}
       </div>
       <div className="mt-0.5 text-muted-foreground">{timing.reason}</div>
+      {timing.windows && timing.windows.length > 0 && (
+        <ul className="mt-0.5 space-y-0.5 text-muted-foreground">
+          {timing.windows.map((w) => (
+            <li key={w}>• {w}</li>
+          ))}
+        </ul>
+      )}
+
 
       <div className="mt-1.5 font-medium text-foreground">Next Major Catalyst</div>
       <div className="text-muted-foreground">
