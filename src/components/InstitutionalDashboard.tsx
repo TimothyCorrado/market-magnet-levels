@@ -35,6 +35,7 @@ import {
 import { MarketBiasCards } from "@/components/MarketBiasCards";
 import { BiasFlipLevels } from "@/components/BiasFlipLevels";
 import { MarketCatalystsCard } from "@/components/MarketCatalysts";
+import { MarketNewsCard } from "@/components/MarketNews";
 import { ExpirationBreakdown } from "@/components/ExpirationBreakdown";
 import {
   computeMarketBias,
