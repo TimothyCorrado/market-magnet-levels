@@ -478,7 +478,7 @@ function monthEvents(y: number, m: number): Catalyst[] {
       out.push(
         e.beforeOpen
           ? make(e.kind, e.name, date, 7, 0)
-          : make(e.kind, e.name, date, CLOSE_HOUR, 0, { afterClose: true }),
+          : make(e.kind, e.name, date, CLOSE_HOUR, CLOSE_MIN, { afterClose: true }),
       );
     }
   }
