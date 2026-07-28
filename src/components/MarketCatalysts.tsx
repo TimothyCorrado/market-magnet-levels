@@ -25,7 +25,22 @@ import { earningsToCatalysts } from "@/lib/market-catalysts";
 import { getEarningsCalendar } from "@/lib/earnings.functions";
 import { useQuery } from "@tanstack/react-query";
 
+function envTone(level: MarketEnvironmentLevel): string {
+  switch (level) {
+    case "High Volatility Expected":
+      return "text-rose-300";
+    case "Elevated Volatility":
+    case "Post-Event Adjustment":
+      return "text-orange-300";
+    case "Waiting Mode":
+      return "text-amber-300";
+    default:
+      return "text-emerald-300";
+  }
+}
+
 function riskTone(r: CatalystRisk): string {
+
   switch (r) {
     case "Extreme":
       return "border-rose-500/60 bg-rose-500/20 text-rose-200";
