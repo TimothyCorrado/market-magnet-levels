@@ -546,6 +546,7 @@ export function computeTradeTiming(
   let reason: string;
   let nextReview: string;
   let nextReviewNote: string | undefined;
+  let windows: string[] = [];
 
   const catalystName = nextCatalyst?.title ?? "the next catalyst";
 
