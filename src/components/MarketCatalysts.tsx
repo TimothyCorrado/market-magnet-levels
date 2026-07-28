@@ -52,6 +52,12 @@ function Tooltip({ c, updated }: { c: Catalyst; updated: Date }) {
           {c.official ? "Official scheduled time" : "Estimated"}
         </span>
       </div>
+      {c.earnings && (
+        <div className="text-muted-foreground">
+          {c.earnings.sessionLabel} ·{" "}
+          <span className="text-foreground">{c.earnings.timeStatus.replace(/_/g, " ")}</span>
+        </div>
+      )}
       <div className="mt-1.5 font-medium text-foreground">Typical Historical Move</div>
       <div className="flex gap-3 text-muted-foreground">
         <span>SPY <span className="text-foreground">{c.spyMove}</span></span>
@@ -62,6 +68,17 @@ function Tooltip({ c, updated }: { c: Catalyst; updated: Date }) {
       <div className="mt-1.5 text-muted-foreground">
         Source: <span className="text-foreground">{c.source}</span>
       </div>
+      {c.earnings && (
+        <>
+          <div className="truncate text-muted-foreground">
+            URL: <span className="text-foreground">{c.earnings.sourceUrl}</span>
+          </div>
+          <div className="text-muted-foreground">
+            Verified at: {fmtCTFull(new Date(c.earnings.verifiedAt))}
+          </div>
+        </>
+      )}
+
       <div className="text-muted-foreground">Updated: {fmtCTFull(updated)}</div>
       <div className="mt-1 text-[9px] italic text-muted-foreground">
         Historical ranges are educational estimates and not predictions.
