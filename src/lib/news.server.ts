@@ -91,7 +91,7 @@ function scoreHeadline(title: string, official: boolean): { score: number; tags:
   return { score, tags };
 }
 
-const MIN_SCORE = 55;
+const MIN_SCORE = 40;
 
 /* ────────────────────────────── RSS parsing ─────────────────────────────── */
 
