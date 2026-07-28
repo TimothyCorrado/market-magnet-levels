@@ -6,6 +6,8 @@ import {
   buildCatalystView,
   catalystStatus,
   countdown,
+  ENVIRONMENT_ICON,
+  ENVIRONMENT_TOOLTIP,
   fmtCatalystDow,
   fmtCatalystTime,
   fmtCatalystTimeLong,
@@ -15,13 +17,30 @@ import {
   RISK_ICON,
   type Catalyst,
   type CatalystRisk,
+  type MarketEnvironmentLevel,
 } from "@/lib/market-catalysts";
+
 import { fmtCTFull } from "@/lib/format-ct";
 import { earningsToCatalysts } from "@/lib/market-catalysts";
 import { getEarningsCalendar } from "@/lib/earnings.functions";
 import { useQuery } from "@tanstack/react-query";
 
+function envTone(level: MarketEnvironmentLevel): string {
+  switch (level) {
+    case "High Volatility Expected":
+      return "text-rose-300";
+    case "Elevated Volatility":
+    case "Post-Event Adjustment":
+      return "text-orange-300";
+    case "Waiting Mode":
+      return "text-amber-300";
+    default:
+      return "text-emerald-300";
+  }
+}
+
 function riskTone(r: CatalystRisk): string {
+
   switch (r) {
     case "Extreme":
       return "border-rose-500/60 bg-rose-500/20 text-rose-200";
@@ -202,7 +221,26 @@ export function MarketCatalystsCard() {
         </div>
       </div>
 
+      {/* Market Environment — historical context, never a directional call */}
+      <div className="group relative mt-1.5 rounded border border-border/60 bg-secondary/30 px-1.5 py-1">
+        <div className="flex items-center gap-1.5">
+          <span className="text-[9px] uppercase tracking-wide text-muted-foreground">
+            Market Environment
+          </span>
+          <span className={`text-[10px] font-semibold ${envTone(view.environment.level)}`}>
+            {ENVIRONMENT_ICON[view.environment.level]} {view.environment.level}
+          </span>
+        </div>
+        <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted-foreground">
+          {view.environment.note}
+        </div>
+        <div className="pointer-events-none absolute left-0 top-full z-30 mt-1 hidden w-64 rounded-md border border-border bg-popover p-2 text-[10px] leading-relaxed text-popover-foreground shadow-lg group-hover:block">
+          {ENVIRONMENT_TOOLTIP}
+        </div>
+      </div>
+
       {/* Why + expected volatility */}
+
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px]">
         <div className="min-w-0 text-muted-foreground">
           <span className="text-foreground">Why:</span>{" "}
