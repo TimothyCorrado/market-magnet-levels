@@ -60,7 +60,15 @@ const RULES: Rule[] = [
 const EARNINGS_RE = /\b(earnings|quarterly results|guidance|revenue beat|revenue miss|reports q[1-4])\b/i;
 
 const NOISE_RE =
-  /\b(op-?ed|opinion|commentary|analyst says|analysts? (say|see|raise|lower)|price target|top picks|best stocks|how to|watch live|podcast|jim cramer|cramer|mad money|here's why you should|newsletter|sponsored)\b/i;
+  /\b(op-?ed|opinion|commentary|analyst says|analysts? (say|see|raise|lower)|price target|top picks|best stocks|how to|watch live|podcast|jim cramer|cramer|mad money|here's why you should|newsletter|sponsored|your portfolio|your money|retirement|how (they|it) may fit|what it means for you|should you buy|etfs? to buy|personal finance|credit cards?|mortgage rates?|savings account)\b/i;
+
+// US-market relevance: purely foreign policy/market stories are excluded unless
+// they involve the US via trade, tariffs, or the Fed.
+const FOREIGN_ONLY_RE =
+  /\b(singapore|japan|india|australia|brazil|south korea|indonesia|thailand|malaysia|vietnam|philippines|new zealand|south africa|nigeria|turkey|argentina|mexico'?s)\b/i;
+const US_RELEVANT_RE =
+  /\b(u\.?s\.?|american|wall street|fed|fomc|powell|treasury|tariffs?|trade (deal|war)|export (ban|restriction|control)s?|s&p|nasdaq|dow)\b/i;
+
 
 function scoreHeadline(title: string, official: boolean): { score: number; tags: string[] } {
   if (NOISE_RE.test(title)) return { score: 0, tags: [] };
