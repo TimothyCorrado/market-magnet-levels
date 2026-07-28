@@ -9,7 +9,6 @@
 
 import {
   catalystStatus,
-  ctInstant,
   ctToday,
   type Catalyst,
   type CatalystKind,
@@ -599,6 +598,3 @@ export function untilLabel(at: Date, now: Date = new Date()): string {
   if (h < 24) return `in ${h}h ${m % 60}m`;
   return `in ${Math.floor(h / 24)}d ${h % 24}h`;
 }
-
-/** Unused-import guard for ctInstant (kept for future intraday windows). */
-export const _ctInstant = ctInstant;
