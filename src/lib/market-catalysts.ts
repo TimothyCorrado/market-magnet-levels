@@ -340,6 +340,52 @@ const EARNINGS: {
 const RELEASE_HOUR = 8;
 const RELEASE_MIN = 30;
 const CLOSE_HOUR = 15;
+const CLOSE_MIN = 5;
+
+/** Kinds that materially move SPY / SPX / XSP / QQQ / ES / MES — the default view. */
+const CORE_KINDS: CatalystKind[] = [
+  "fomc",
+  "powell",
+  "fed_minutes",
+  "fed_speaker",
+  "cpi",
+  "ppi",
+  "core_pce",
+  "nfp",
+  "adp",
+  "claims",
+  "gdp",
+  "ism_mfg",
+  "ism_svc",
+  "retail_sales",
+  "jolts",
+  "consumer_confidence",
+  "auction_10y",
+  "auction_30y",
+  "earnings_mega",
+  "earnings_large",
+];
+
+const SOURCE_BY_CATEGORY: Record<CatalystCategory, string> = {
+  "Federal Reserve": "Federal Reserve published calendar",
+  Inflation: "BLS / BEA release schedule",
+  Employment: "BLS / ADP release schedule",
+  Economy: "BEA / Census / ISM release schedule",
+  Housing: "Census / NAR release schedule",
+  Treasury: "US Treasury auction schedule",
+  Earnings: "Company investor-relations calendar",
+};
+
+/** Minutes an event is treated as "live" / in-progress. */
+const DURATION_BY_CATEGORY: Record<CatalystCategory, number> = {
+  "Federal Reserve": 45,
+  Inflation: 15,
+  Employment: 15,
+  Economy: 15,
+  Housing: 15,
+  Treasury: 20,
+  Earnings: 30,
+};
 
 function make(
   kind: CatalystKind,
@@ -350,22 +396,32 @@ function make(
   opts: { afterClose?: boolean; estimated?: boolean; impact?: 1 | 2 | 3 | 4 | 5 } = {},
 ): Catalyst {
   const meta = CATALYST_META[kind] as Meta;
+  const isEarnings = meta.category === "Earnings";
+  // Macro releases publish an official scheduled time; earnings are estimated
+  // unless a company has confirmed an exact timestamp.
+  const estimated = opts.estimated ?? isEarnings;
+  const impact = opts.impact ?? meta.impact;
   return {
     id: `${kind}:${civilKey(date)}:${title}`,
     kind,
     title,
     category: meta.category,
-    impact: opts.impact ?? meta.impact,
+    impact,
     at: ctInstant(date, hour, minute),
     date,
     afterClose: opts.afterClose ?? false,
-    estimated: opts.estimated ?? true,
+    estimated,
+    official: !estimated,
+    durationMin: DURATION_BY_CATEGORY[meta.category],
+    core: CORE_KINDS.includes(kind) && !(kind === "consumer_confidence" && impact < 3),
+    source: SOURCE_BY_CATEGORY[meta.category],
     description: meta.description,
     spyMove: meta.spyMove,
     qqqMove: meta.qqqMove,
     assets: meta.assets ?? INDEX_ASSETS,
   };
 }
+
 
 function monthEvents(y: number, m: number): Catalyst[] {
   const out: Catalyst[] = [];
