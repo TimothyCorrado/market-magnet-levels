@@ -366,6 +366,7 @@ export const TIMING_TONE: Record<TimingState, string> = {
   "Avoid Pre-Event Entry": "text-rose-300",
   "Elevated Overnight Risk": "text-rose-300",
   "Extended-Hours Only": "text-sky-300",
+  "Multiple Review Windows": "text-amber-300",
   "Underlying Moving — Options Session Closed": "text-sky-300",
   "Theta Risk Increasing": "text-amber-300",
   "No Clear Timing Advantage": "text-muted-foreground",
