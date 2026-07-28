@@ -476,6 +476,68 @@ function monthEvents(y: number, m: number): Catalyst[] {
   return out;
 }
 
+/* ─────────────────── live earnings → catalyst conversion ───────────────── */
+
+const SESSION_LABEL: Record<EarningsRecord["release_session"], string> = {
+  before_open: "Before Market Open",
+  after_close: "After Market Close",
+  intraday: "During Market Hours",
+  unspecified: "Time Not Specified",
+};
+
+/**
+ * Convert verified live earnings records into catalysts.
+ * Records dated before the current CT calendar date are dropped entirely —
+ * they never reach Today, Upcoming, or Completed Today.
+ */
+export function earningsToCatalysts(
+  records: EarningsRecord[],
+  now: Date = new Date(),
+): Catalyst[] {
+  const todayISO = civilKey(ctToday(now));
+  const out: Catalyst[] = [];
+
+  for (const r of records) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.earnings_date)) continue;
+    if (r.earnings_date < todayISO) continue; // past quarter — excluded
+
+    const [y, m, d] = r.earnings_date.split("-").map(Number);
+    const date: Civil = { y, m, d };
+    const exact = r.time_status === "official_exact" && r.exact_release_time !== null;
+    const beforeOpen = r.release_session === "before_open";
+    const hour = exact ? 0 : beforeOpen ? 7 : CLOSE_HOUR;
+    const minute = exact ? 0 : beforeOpen ? 0 : CLOSE_MIN;
+
+    const c = make(
+      isMegaCap(r.ticker) ? "earnings_mega" : "earnings_large",
+      `${r.company} Earnings`,
+      date,
+      hour,
+      minute,
+      {
+        afterClose: !exact && !beforeOpen,
+        estimated: !exact,
+      },
+    );
+
+    out.push({
+      ...c,
+      id: `earnings:${r.ticker}:${r.earnings_date}`,
+      at: exact ? new Date(r.exact_release_time!) : c.at,
+      source: `${r.source_name}`,
+      earnings: {
+        ticker: r.ticker,
+        timeStatus: r.time_status,
+        sessionLabel: SESSION_LABEL[r.release_session],
+        verifiedAt: r.verified_at,
+        sourceUrl: r.source_url,
+      },
+    });
+  }
+  return out;
+}
+
+
 /** All catalysts from the start of the current month through +2 months. */
 export function buildCatalystCalendar(now: Date = new Date()): Catalyst[] {
   const t = ctToday(now);
