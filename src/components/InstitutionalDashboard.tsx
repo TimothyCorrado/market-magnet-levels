@@ -400,6 +400,7 @@ export function InstitutionalDashboard({
   return (
     <div className="space-y-2">
       <MarketCatalystsCard />
+      <MarketNewsCard />
       <MarketBiasCards
         bias={biasLive}
         dealer={dealerAll}
