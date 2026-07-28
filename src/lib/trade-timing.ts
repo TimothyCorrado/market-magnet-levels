@@ -687,13 +687,19 @@ export function computeTradeTiming(
   score -= theta.drag * (inputs.strategy === "long_premium" ? 22 : 12);
   if (inputs.dte <= 1) score -= 10;
   if (inputs.spreadPct != null) score += inputs.spreadPct <= 1.5 ? 6 : inputs.spreadPct <= 4 ? 0 : -10;
-  if (!session.regularHours) score -= 20;
+  // Outside regular hours: a supported extended session softens, but never
+  // removes, the mechanical penalty for thinner liquidity and wider spreads.
+  if (!session.regularHours) score -= ext.open ? 12 : 20;
   score = Math.max(0, Math.min(100, Math.round(score)));
 
   if (session.liquidityScore >= 0.9) positives.push("Tight, active regular-hours liquidity");
   if (inputs.dte >= 7) positives.push("Sufficient DTE to reduce decay urgency");
+  if (ext.open && !session.regularHours) positives.push(`${ext.label} available`);
   if (theta.band === "High" || theta.band === "Extreme") negatives.push(`Theta ${theta.band.toLowerCase()}`);
-  if (!session.regularHours) negatives.push("Overnight adjustment limitations");
+  if (!session.regularHours)
+    negatives.push(
+      ext.open ? "Thinner overnight liquidity and wider spreads" : "Overnight adjustment limitations",
+    );
 
   // A "Favorable" label must never survive weak mechanics.
   if (state === "Favorable Evaluation Window" && score < 60) state = "No Clear Timing Advantage";
@@ -701,6 +707,7 @@ export function computeTradeTiming(
   return {
     state,
     reason,
+    windows,
     nextReview,
     nextReviewNote,
     theta,
@@ -717,6 +724,7 @@ export function computeTradeTiming(
     ivRisk,
     liquidity,
   };
+
 }
 
 function isTier1Next(c: Catalyst | null): boolean {
