@@ -1,0 +1,556 @@
+// Market Catalysts engine.
+//
+// Deterministic, offline scheduled-event calendar for the index complex
+// (SPY / SPX / XSP / QQQ / ES / MES). No external API key is required: the
+// major macro releases follow published, rule-based schedules (FOMC dated
+// calendar, first-Friday payrolls, mid-month CPI, month-end PCE, ...) and the
+// mega-cap earnings windows are tracked as scheduled estimates.
+//
+// ALL wall-clock times are America/Chicago (CT) and DST is resolved through
+// Intl, never hardcoded offsets.
+
+const CT = "America/Chicago";
+
+/* ────────────────────────────── time helpers ───────────────────────────── */
+
+type Civil = { y: number; m: number; d: number };
+
+function ctOffsetMinutes(at: Date): number {
+  const name = new Intl.DateTimeFormat("en-US", {
+    timeZone: CT,
+    timeZoneName: "shortOffset",
+  })
+    .formatToParts(at)
+    .find((p) => p.type === "timeZoneName")?.value;
+  const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(name ?? "");
+  if (!m) return -360;
+  const sign = m[1] === "-" ? -1 : 1;
+  return sign * (Number(m[2]) * 60 + Number(m[3] ?? 0));
+}
+
+/** Build the UTC instant for a CT wall-clock date/time. */
+export function ctInstant(c: Civil, hour: number, minute: number): Date {
+  const naive = Date.UTC(c.y, c.m - 1, c.d, hour, minute);
+  let ts = naive - ctOffsetMinutes(new Date(naive)) * 60_000;
+  ts = naive - ctOffsetMinutes(new Date(ts)) * 60_000;
+  return new Date(ts);
+}
+
+/** Current CT civil date. */
+export function ctToday(now: Date = new Date()): Civil {
+  const p = new Intl.DateTimeFormat("en-CA", {
+    timeZone: CT,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+  const [y, m, d] = p.split("-").map(Number);
+  return { y, m, d };
+}
+
+const civilKey = (c: Civil) => `${c.y}-${String(c.m).padStart(2, "0")}-${String(c.d).padStart(2, "0")}`;
+const civilDow = (c: Civil) => new Date(Date.UTC(c.y, c.m - 1, c.d)).getUTCDay();
+const isWeekend = (c: Civil) => civilDow(c) === 0 || civilDow(c) === 6;
+
+function addDays(c: Civil, n: number): Civil {
+  const d = new Date(Date.UTC(c.y, c.m - 1, c.d + n));
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+}
+
+function nextWeekday(c: Civil): Civil {
+  let out = c;
+  while (isWeekend(out)) out = addDays(out, 1);
+  return out;
+}
+
+/** nth (1-based) occurrence of `dow` in the given month. */
+function nthDow(y: number, m: number, dow: number, nth: number): Civil {
+  const first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const day = 1 + ((dow - first + 7) % 7) + (nth - 1) * 7;
+  return { y, m, d: day };
+}
+
+/** last occurrence of `dow` in the given month. */
+function lastDow(y: number, m: number, dow: number): Civil {
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const last = new Date(Date.UTC(y, m - 1, lastDay)).getUTCDay();
+  return { y, m, d: lastDay - ((last - dow + 7) % 7) };
+}
+
+function lastBusinessDay(y: number, m: number): Civil {
+  let c: Civil = { y, m, d: new Date(Date.UTC(y, m, 0)).getUTCDate() };
+  while (isWeekend(c)) c = addDays(c, -1);
+  return c;
+}
+
+function nthBusinessDay(y: number, m: number, nth: number): Civil {
+  let c: Civil = { y, m, d: 1 };
+  let count = 0;
+  for (let i = 0; i < 31; i++) {
+    if (!isWeekend(c)) {
+      count++;
+      if (count === nth) return c;
+    }
+    c = addDays(c, 1);
+  }
+  return c;
+}
+
+/* ────────────────────────────── event model ────────────────────────────── */
+
+export type CatalystCategory =
+  | "Federal Reserve"
+  | "Inflation"
+  | "Employment"
+  | "Economy"
+  | "Housing"
+  | "Treasury"
+  | "Earnings";
+
+export type CatalystKind = keyof typeof CATALYST_META;
+
+export type Catalyst = {
+  id: string;
+  kind: CatalystKind;
+  title: string;
+  category: CatalystCategory;
+  impact: 1 | 2 | 3 | 4 | 5;
+  /** UTC instant of the scheduled release. */
+  at: Date;
+  /** CT civil date of the event. */
+  date: Civil;
+  /** true → show "After Close (~3:00 PM CT)". */
+  afterClose: boolean;
+  /** the schedule is a published estimate rather than a confirmed timestamp */
+  estimated: boolean;
+  description: string;
+  spyMove: string;
+  qqqMove: string;
+  assets: string[];
+};
+
+type Meta = {
+  category: CatalystCategory;
+  impact: 1 | 2 | 3 | 4 | 5;
+  description: string;
+  spyMove: string;
+  qqqMove: string;
+  assets?: string[];
+};
+
+const INDEX_ASSETS = ["SPY", "SPX", "XSP", "QQQ", "ES", "MES"];
+const TECH_ASSETS = ["QQQ", "SPY", "SPX", "ES", "MES"];
+
+export const CATALYST_META = {
+  fomc: {
+    category: "Federal Reserve",
+    impact: 5,
+    description: "Federal Reserve interest-rate decision and policy statement.",
+    spyMove: "1–2%",
+    qqqMove: "1.5–3%",
+  },
+  powell: {
+    category: "Federal Reserve",
+    impact: 5,
+    description: "Fed Chair press conference. Often larger than the decision itself.",
+    spyMove: "0.8–2%",
+    qqqMove: "1–2.5%",
+  },
+  fed_minutes: {
+    category: "Federal Reserve",
+    impact: 3,
+    description: "Minutes of the prior FOMC meeting.",
+    spyMove: "0.3–0.7%",
+    qqqMove: "0.4–0.9%",
+  },
+  fed_speaker: {
+    category: "Federal Reserve",
+    impact: 2,
+    description: "Scheduled remarks from a voting Fed official.",
+    spyMove: "0.2–0.5%",
+    qqqMove: "0.2–0.6%",
+  },
+  cpi: {
+    category: "Inflation",
+    impact: 5,
+    description: "Consumer Price Index — headline and core inflation.",
+    spyMove: "1–2%",
+    qqqMove: "1.2–2.5%",
+  },
+  ppi: {
+    category: "Inflation",
+    impact: 3,
+    description: "Producer Price Index — upstream pipeline inflation.",
+    spyMove: "0.3–0.8%",
+    qqqMove: "0.4–1%",
+  },
+  core_pce: {
+    category: "Inflation",
+    impact: 4,
+    description: "Core PCE — the Fed's preferred inflation gauge.",
+    spyMove: "0.6–1.2%",
+    qqqMove: "0.8–1.5%",
+  },
+  nfp: {
+    category: "Employment",
+    impact: 5,
+    description: "Nonfarm Payrolls, unemployment rate and average hourly earnings.",
+    spyMove: "0.8–1.8%",
+    qqqMove: "1–2.2%",
+  },
+  adp: {
+    category: "Employment",
+    impact: 2,
+    description: "ADP private payrolls — a payrolls preview.",
+    spyMove: "0.2–0.5%",
+    qqqMove: "0.3–0.6%",
+  },
+  claims: {
+    category: "Employment",
+    impact: 2,
+    description: "Weekly initial jobless claims.",
+    spyMove: "0.2–0.4%",
+    qqqMove: "0.2–0.5%",
+  },
+  gdp: {
+    category: "Economy",
+    impact: 3,
+    description: "Quarterly gross domestic product estimate.",
+    spyMove: "0.3–0.8%",
+    qqqMove: "0.4–1%",
+  },
+  retail_sales: {
+    category: "Economy",
+    impact: 3,
+    description: "Retail sales — the consumer demand pulse.",
+    spyMove: "0.4–0.9%",
+    qqqMove: "0.4–1%",
+  },
+  ism_mfg: {
+    category: "Economy",
+    impact: 3,
+    description: "ISM Manufacturing PMI.",
+    spyMove: "0.3–0.7%",
+    qqqMove: "0.3–0.8%",
+  },
+  ism_svc: {
+    category: "Economy",
+    impact: 3,
+    description: "ISM Services PMI — the larger share of US output.",
+    spyMove: "0.4–0.9%",
+    qqqMove: "0.4–1%",
+  },
+  consumer_confidence: {
+    category: "Economy",
+    impact: 2,
+    description: "Conference Board consumer confidence.",
+    spyMove: "0.2–0.5%",
+    qqqMove: "0.2–0.6%",
+  },
+  jolts: {
+    category: "Economy",
+    impact: 2,
+    description: "JOLTS job openings — labour-demand slack.",
+    spyMove: "0.2–0.5%",
+    qqqMove: "0.2–0.6%",
+  },
+  housing_starts: {
+    category: "Housing",
+    impact: 2,
+    description: "Housing starts and building permits.",
+    spyMove: "0.1–0.4%",
+    qqqMove: "0.1–0.4%",
+  },
+  home_sales: {
+    category: "Housing",
+    impact: 2,
+    description: "Existing home sales.",
+    spyMove: "0.1–0.4%",
+    qqqMove: "0.1–0.4%",
+  },
+  auction_10y: {
+    category: "Treasury",
+    impact: 2,
+    description: "10-year Treasury note auction. Weak demand pressures duration and equities.",
+    spyMove: "0.2–0.6%",
+    qqqMove: "0.3–0.7%",
+  },
+  auction_30y: {
+    category: "Treasury",
+    impact: 2,
+    description: "30-year Treasury bond auction.",
+    spyMove: "0.2–0.6%",
+    qqqMove: "0.3–0.7%",
+  },
+  earnings_mega: {
+    category: "Earnings",
+    impact: 5,
+    description: "Mega-cap earnings report. Index-level impact through weight.",
+    spyMove: "0.5–1.5%",
+    qqqMove: "1–2.5%",
+    assets: TECH_ASSETS,
+  },
+  earnings_large: {
+    category: "Earnings",
+    impact: 4,
+    description: "Large-cap tech earnings report with sector read-through.",
+    spyMove: "0.3–0.8%",
+    qqqMove: "0.6–1.5%",
+    assets: TECH_ASSETS,
+  },
+} satisfies Record<string, Meta>;
+
+/* ─────────────────────────── schedule generators ───────────────────────── */
+
+/** Published FOMC decision dates (day 2 of each meeting). */
+const FOMC_DATES: Record<number, [number, number][]> = {
+  2025: [[1, 29], [3, 19], [5, 7], [6, 18], [7, 30], [9, 17], [10, 29], [12, 10]],
+  2026: [[1, 28], [3, 18], [4, 29], [6, 17], [7, 29], [9, 16], [10, 28], [12, 9]],
+  2027: [[1, 27], [3, 17], [4, 28], [6, 16], [7, 28], [9, 15], [10, 27], [12, 8]],
+};
+
+/** Approximate quarterly reporting dates (month → day-of-month). */
+const EARNINGS: {
+  name: string;
+  kind: "earnings_mega" | "earnings_large";
+  beforeOpen?: boolean;
+  dates: [number, number][];
+}[] = [
+  { name: "Netflix Earnings", kind: "earnings_large", dates: [[1, 20], [4, 16], [7, 16], [10, 15]] },
+  { name: "TSMC Earnings", kind: "earnings_large", beforeOpen: true, dates: [[1, 15], [4, 16], [7, 16], [10, 15]] },
+  { name: "Tesla Earnings", kind: "earnings_mega", dates: [[1, 28], [4, 22], [7, 22], [10, 21]] },
+  { name: "Microsoft Earnings", kind: "earnings_mega", dates: [[1, 27], [4, 28], [7, 28], [10, 27]] },
+  { name: "Meta Earnings", kind: "earnings_mega", dates: [[1, 28], [4, 29], [7, 29], [10, 28]] },
+  { name: "Apple Earnings", kind: "earnings_mega", dates: [[1, 29], [4, 30], [7, 30], [10, 29]] },
+  { name: "Alphabet Earnings", kind: "earnings_mega", dates: [[2, 3], [4, 28], [7, 28], [10, 27]] },
+  { name: "Amazon Earnings", kind: "earnings_mega", dates: [[2, 5], [4, 30], [7, 30], [10, 29]] },
+  { name: "AMD Earnings", kind: "earnings_large", dates: [[2, 3], [5, 5], [8, 4], [11, 3]] },
+  { name: "NVIDIA Earnings", kind: "earnings_mega", dates: [[2, 25], [5, 27], [8, 26], [11, 18]] },
+  { name: "Broadcom Earnings", kind: "earnings_large", dates: [[3, 5], [6, 4], [9, 3], [12, 10]] },
+];
+
+const RELEASE_HOUR = 8;
+const RELEASE_MIN = 30;
+const CLOSE_HOUR = 15;
+
+function make(
+  kind: CatalystKind,
+  title: string,
+  date: Civil,
+  hour: number,
+  minute: number,
+  opts: { afterClose?: boolean; estimated?: boolean; impact?: 1 | 2 | 3 | 4 | 5 } = {},
+): Catalyst {
+  const meta = CATALYST_META[kind] as Meta;
+  return {
+    id: `${kind}:${civilKey(date)}:${title}`,
+    kind,
+    title,
+    category: meta.category,
+    impact: opts.impact ?? meta.impact,
+    at: ctInstant(date, hour, minute),
+    date,
+    afterClose: opts.afterClose ?? false,
+    estimated: opts.estimated ?? true,
+    description: meta.description,
+    spyMove: meta.spyMove,
+    qqqMove: meta.qqqMove,
+    assets: meta.assets ?? INDEX_ASSETS,
+  };
+}
+
+function monthEvents(y: number, m: number): Catalyst[] {
+  const out: Catalyst[] = [];
+  const rel = (kind: CatalystKind, title: string, date: Civil, impact?: 1 | 2 | 3 | 4 | 5) =>
+    out.push(make(kind, title, nextWeekday(date), RELEASE_HOUR, RELEASE_MIN, { impact }));
+
+  // Federal Reserve
+  for (const [fm, fd] of FOMC_DATES[y] ?? []) {
+    if (fm !== m) continue;
+    const date = { y, m: fm, d: fd };
+    out.push(make("fomc", "FOMC Decision", date, 13, 0, { estimated: false }));
+    out.push(make("powell", "Powell Press Conference", date, 13, 30, { estimated: false }));
+    // Minutes land three weeks later at 1:00 PM CT.
+    const minutes = addDays(date, 21);
+    out.push(make("fed_minutes", "FOMC Minutes", nextWeekday(minutes), 13, 0));
+  }
+
+  // Inflation
+  const cpi = nextWeekday(nthDow(y, m, 3, 2)); // ~2nd Wednesday
+  rel("cpi", "CPI (Headline + Core)", cpi);
+  rel("ppi", "PPI", addDays(cpi, 1));
+  rel("core_pce", "Core PCE", lastBusinessDay(y, m));
+
+  // Employment
+  rel("nfp", "Nonfarm Payrolls (Jobs Report)", nthDow(y, m, 5, 1));
+  rel("adp", "ADP Employment", nthDow(y, m, 3, 1));
+  for (let n = 1; n <= 5; n++) {
+    const th = nthDow(y, m, 4, n);
+    if (th.d > new Date(Date.UTC(y, m, 0)).getUTCDate()) break;
+    rel("claims", "Initial Jobless Claims", th);
+  }
+
+  // Economy
+  rel("ism_mfg", "ISM Manufacturing PMI", nthBusinessDay(y, m, 1));
+  rel("ism_svc", "ISM Services PMI", nthBusinessDay(y, m, 3));
+  rel("retail_sales", "Retail Sales", { y, m, d: 15 });
+  rel("gdp", "GDP", lastDow(y, m, 4));
+  rel("consumer_confidence", "Consumer Confidence", lastDow(y, m, 2));
+  rel("jolts", "JOLTS Job Openings", { y, m, d: 6 });
+
+  // Housing
+  rel("housing_starts", "Housing Starts & Permits", { y, m, d: 17 });
+  rel("home_sales", "Existing Home Sales", { y, m, d: 22 });
+
+  // Treasury auctions (12:00 PM CT)
+  out.push(make("auction_10y", "10-Year Note Auction", nextWeekday({ y, m, d: 11 }), 12, 0));
+  out.push(make("auction_30y", "30-Year Bond Auction", nextWeekday({ y, m, d: 12 }), 12, 0));
+
+  // Earnings
+  for (const e of EARNINGS) {
+    for (const [em, ed] of e.dates) {
+      if (em !== m) continue;
+      const date = nextWeekday({ y, m: em, d: ed });
+      out.push(
+        e.beforeOpen
+          ? make(e.kind, e.name, date, 7, 0)
+          : make(e.kind, e.name, date, CLOSE_HOUR, 0, { afterClose: true }),
+      );
+    }
+  }
+
+  return out;
+}
+
+/** All catalysts from the start of the current month through +2 months. */
+export function buildCatalystCalendar(now: Date = new Date()): Catalyst[] {
+  const t = ctToday(now);
+  const out: Catalyst[] = [];
+  for (let i = 0; i <= 2; i++) {
+    const d = new Date(Date.UTC(t.y, t.m - 1 + i, 1));
+    out.push(...monthEvents(d.getUTCFullYear(), d.getUTCMonth() + 1));
+  }
+  return out.sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
+/* ────────────────────────────── risk scoring ───────────────────────────── */
+
+export type CatalystRisk = "Low" | "Moderate" | "High" | "Very High" | "Extreme";
+
+export const RISK_ICON: Record<CatalystRisk, string> = {
+  Low: "🟢",
+  Moderate: "🟡",
+  High: "🟠",
+  "Very High": "🔴",
+  Extreme: "🚨",
+};
+
+const TIER1: CatalystKind[] = ["fomc", "powell", "cpi", "nfp", "core_pce"];
+
+function isTier1(c: Catalyst): boolean {
+  return TIER1.includes(c.kind) || c.kind === "earnings_mega";
+}
+
+export function computeCatalystRisk(events: Catalyst[], now: Date = new Date()): CatalystRisk {
+  const t = now.getTime();
+  const within24 = events.filter((e) => e.at.getTime() >= t && e.at.getTime() - t <= 24 * 3600_000);
+  const within48 = events.filter((e) => e.at.getTime() >= t && e.at.getTime() - t <= 48 * 3600_000);
+
+  // Two or more major catalysts landing on the same CT trading day → Extreme.
+  const byDay = new Map<string, number>();
+  for (const e of within24.filter(isTier1)) {
+    // Powell always accompanies FOMC; count the pair once.
+    if (e.kind === "powell") continue;
+    byDay.set(civilKey(e.date), (byDay.get(civilKey(e.date)) ?? 0) + 1);
+  }
+  if ([...byDay.values()].some((n) => n >= 2)) return "Extreme";
+  if (within24.some(isTier1)) return "Very High";
+  if (within24.some((e) => e.impact >= 4)) return "High";
+  if (within24.some((e) => e.impact === 3)) return "Moderate";
+  if (within48.some((e) => e.impact >= 4)) return "Moderate";
+  return "Low";
+}
+
+/* ─────────────────────────────── selection ─────────────────────────────── */
+
+export type CatalystView = {
+  risk: CatalystRisk;
+  todayUpcoming: Catalyst[];
+  todayCompleted: Catalyst[];
+  upcoming: Catalyst[];
+};
+
+export function buildCatalystView(now: Date = new Date(), all?: Catalyst[]): CatalystView {
+  const events = all ?? buildCatalystCalendar(now);
+  const today = civilKey(ctToday(now));
+  const t = now.getTime();
+
+  const todays = events.filter((e) => civilKey(e.date) === today);
+  const todayUpcoming = todays.filter((e) => e.at.getTime() >= t).sort((a, b) => a.at.getTime() - b.at.getTime());
+  const todayCompleted = todays.filter((e) => e.at.getTime() < t).sort((a, b) => b.at.getTime() - a.at.getTime());
+
+  const future = events.filter((e) => civilKey(e.date) !== today && e.at.getTime() > t && e.impact >= 4);
+  // Next five highest-impact events, kept in chronological order.
+  const upcoming = future
+    .slice(0, 40)
+    .sort((a, b) => b.impact - a.impact || a.at.getTime() - b.at.getTime())
+    .slice(0, 5)
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+
+  return { risk: computeCatalystRisk(events, now), todayUpcoming, todayCompleted, upcoming };
+}
+
+/* ─────────────────────────────── formatting ────────────────────────────── */
+
+export function fmtCatalystTime(c: Catalyst): string {
+  if (c.afterClose) return "After Close (~3:00 PM CT)";
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: CT,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(c.at);
+  return `${parts} CT`;
+}
+
+export function fmtCatalystDow(c: Catalyst): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: CT, weekday: "short" }).format(c.at);
+}
+
+export function countdown(c: Catalyst, now: Date = new Date()): string {
+  const ms = c.at.getTime() - now.getTime();
+  if (ms <= 0) return "now";
+  const mins = Math.floor(ms / 60_000);
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  return `${m}m`;
+}
+
+export function impactStars(n: number): string {
+  return "★".repeat(n) + "☆".repeat(5 - n);
+}
+
+export function impactTone(n: number): string {
+  switch (n) {
+    case 5:
+      return "text-rose-400";
+    case 4:
+      return "text-orange-400";
+    case 3:
+      return "text-amber-300";
+    case 2:
+      return "text-sky-400";
+    default:
+      return "text-muted-foreground";
+  }
+}
+
+export function impactDot(n: number): string {
+  if (n >= 5) return "🔴";
+  if (n === 4) return "🟠";
+  if (n === 3) return "🟡";
+  if (n === 2) return "🔵";
+  return "⚪";
+}
