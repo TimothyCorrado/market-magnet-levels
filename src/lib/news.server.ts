@@ -72,6 +72,8 @@ const US_RELEVANT_RE =
 
 function scoreHeadline(title: string, official: boolean): { score: number; tags: string[] } {
   if (NOISE_RE.test(title)) return { score: 0, tags: [] };
+  if (FOREIGN_ONLY_RE.test(title) && !US_RELEVANT_RE.test(title)) return { score: 0, tags: [] };
+
   let score = 0;
   const tags: string[] = [];
   for (const r of RULES) {
