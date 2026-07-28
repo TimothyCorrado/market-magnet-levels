@@ -119,6 +119,16 @@ export type Catalyst = {
   at: Date;
   /** CT civil date of the event. */
   date: Civil;
+  /** CT calendar date as ISO YYYY-MM-DD — the ONLY key used to classify Today. */
+  dateISO: string;
+  /** present for corporate earnings sourced from the live calendar */
+  earnings?: {
+    ticker: string;
+    timeStatus: EarningsTimeStatus;
+    sessionLabel: string;
+    verifiedAt: string;
+    sourceUrl: string;
+  };
   /** true → show "A/C ~3:05 PM CT". */
   afterClose: boolean;
   /** the schedule is a published estimate rather than a confirmed timestamp */
