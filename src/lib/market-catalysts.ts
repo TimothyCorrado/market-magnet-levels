@@ -456,18 +456,8 @@ function monthEvents(y: number, m: number): Catalyst[] {
   out.push(make("auction_10y", "10-Year Note Auction", nextWeekday({ y, m, d: 11 }), 12, 0));
   out.push(make("auction_30y", "30-Year Bond Auction", nextWeekday({ y, m, d: 12 }), 12, 0));
 
-  // Earnings
-  for (const e of EARNINGS) {
-    for (const [em, ed] of e.dates) {
-      if (em !== m) continue;
-      const date = nextWeekday({ y, m: em, d: ed });
-      out.push(
-        e.beforeOpen
-          ? make(e.kind, e.name, date, 7, 0)
-          : make(e.kind, e.name, date, CLOSE_HOUR, CLOSE_MIN, { afterClose: true }),
-      );
-    }
-  }
+  // Earnings are NOT generated here — they come from live verified data.
+
 
   return out;
 }
