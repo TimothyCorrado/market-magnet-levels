@@ -9,6 +9,9 @@
 // ALL wall-clock times are America/Chicago (CT) and DST is resolved through
 // Intl, never hardcoded offsets.
 
+import type { EarningsRecord, EarningsTimeStatus } from "./earnings-types";
+import { isMegaCap } from "./earnings-types";
+
 const CT = "America/Chicago";
 
 /* ────────────────────────────── time helpers ───────────────────────────── */
@@ -119,6 +122,16 @@ export type Catalyst = {
   at: Date;
   /** CT civil date of the event. */
   date: Civil;
+  /** CT calendar date as ISO YYYY-MM-DD — the ONLY key used to classify Today. */
+  dateISO: string;
+  /** present for corporate earnings sourced from the live calendar */
+  earnings?: {
+    ticker: string;
+    timeStatus: EarningsTimeStatus;
+    sessionLabel: string;
+    verifiedAt: string;
+    sourceUrl: string;
+  };
   /** true → show "A/C ~3:05 PM CT". */
   afterClose: boolean;
   /** the schedule is a published estimate rather than a confirmed timestamp */
@@ -317,25 +330,11 @@ const FOMC_DATES: Record<number, [number, number][]> = {
   2027: [[1, 27], [3, 17], [4, 28], [6, 16], [7, 28], [9, 15], [10, 27], [12, 8]],
 };
 
-/** Approximate quarterly reporting dates (month → day-of-month). */
-const EARNINGS: {
-  name: string;
-  kind: "earnings_mega" | "earnings_large";
-  beforeOpen?: boolean;
-  dates: [number, number][];
-}[] = [
-  { name: "Netflix Earnings", kind: "earnings_large", dates: [[1, 20], [4, 16], [7, 16], [10, 15]] },
-  { name: "TSMC Earnings", kind: "earnings_large", beforeOpen: true, dates: [[1, 15], [4, 16], [7, 16], [10, 15]] },
-  { name: "Tesla Earnings", kind: "earnings_mega", dates: [[1, 28], [4, 22], [7, 22], [10, 21]] },
-  { name: "Microsoft Earnings", kind: "earnings_mega", dates: [[1, 27], [4, 28], [7, 28], [10, 27]] },
-  { name: "Meta Earnings", kind: "earnings_mega", dates: [[1, 28], [4, 29], [7, 29], [10, 28]] },
-  { name: "Apple Earnings", kind: "earnings_mega", dates: [[1, 29], [4, 30], [7, 30], [10, 29]] },
-  { name: "Alphabet Earnings", kind: "earnings_mega", dates: [[2, 3], [4, 28], [7, 28], [10, 27]] },
-  { name: "Amazon Earnings", kind: "earnings_mega", dates: [[2, 5], [4, 30], [7, 30], [10, 29]] },
-  { name: "AMD Earnings", kind: "earnings_large", dates: [[2, 3], [5, 5], [8, 4], [11, 3]] },
-  { name: "NVIDIA Earnings", kind: "earnings_mega", dates: [[2, 25], [5, 27], [8, 26], [11, 18]] },
-  { name: "Broadcom Earnings", kind: "earnings_large", dates: [[3, 5], [6, 4], [9, 3], [12, 10]] },
-];
+// NOTE: there is intentionally NO static earnings schedule here. Corporate
+// earnings dates are retrieved live (see src/lib/earnings.server.ts) and
+// converted with `earningsToCatalysts`. Hardcoded / estimated company dates
+// are never rendered.
+
 
 const RELEASE_HOUR = 8;
 const RELEASE_MIN = 30;
@@ -409,6 +408,7 @@ function make(
     impact,
     at: ctInstant(date, hour, minute),
     date,
+    dateISO: civilKey(date),
     afterClose: opts.afterClose ?? false,
     estimated,
     official: !estimated,
@@ -470,21 +470,73 @@ function monthEvents(y: number, m: number): Catalyst[] {
   out.push(make("auction_10y", "10-Year Note Auction", nextWeekday({ y, m, d: 11 }), 12, 0));
   out.push(make("auction_30y", "30-Year Bond Auction", nextWeekday({ y, m, d: 12 }), 12, 0));
 
-  // Earnings
-  for (const e of EARNINGS) {
-    for (const [em, ed] of e.dates) {
-      if (em !== m) continue;
-      const date = nextWeekday({ y, m: em, d: ed });
-      out.push(
-        e.beforeOpen
-          ? make(e.kind, e.name, date, 7, 0)
-          : make(e.kind, e.name, date, CLOSE_HOUR, CLOSE_MIN, { afterClose: true }),
-      );
-    }
-  }
+  // Earnings are NOT generated here — they come from live verified data.
+
 
   return out;
 }
+
+/* ─────────────────── live earnings → catalyst conversion ───────────────── */
+
+const SESSION_LABEL: Record<EarningsRecord["release_session"], string> = {
+  before_open: "Before Market Open",
+  after_close: "After Market Close",
+  intraday: "During Market Hours",
+  unspecified: "Time Not Specified",
+};
+
+/**
+ * Convert verified live earnings records into catalysts.
+ * Records dated before the current CT calendar date are dropped entirely —
+ * they never reach Today, Upcoming, or Completed Today.
+ */
+export function earningsToCatalysts(
+  records: EarningsRecord[],
+  now: Date = new Date(),
+): Catalyst[] {
+  const todayISO = civilKey(ctToday(now));
+  const out: Catalyst[] = [];
+
+  for (const r of records) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.earnings_date)) continue;
+    if (r.earnings_date < todayISO) continue; // past quarter — excluded
+
+    const [y, m, d] = r.earnings_date.split("-").map(Number);
+    const date: Civil = { y, m, d };
+    const exact = r.time_status === "official_exact" && r.exact_release_time !== null;
+    const beforeOpen = r.release_session === "before_open";
+    const hour = exact ? 0 : beforeOpen ? 7 : CLOSE_HOUR;
+    const minute = exact ? 0 : beforeOpen ? 0 : CLOSE_MIN;
+
+    const c = make(
+      isMegaCap(r.ticker) ? "earnings_mega" : "earnings_large",
+      `${r.company} Earnings`,
+      date,
+      hour,
+      minute,
+      {
+        afterClose: !exact && !beforeOpen,
+        estimated: !exact,
+      },
+    );
+
+    out.push({
+      ...c,
+      id: `earnings:${r.ticker}:${r.earnings_date}`,
+      at: exact ? new Date(r.exact_release_time!) : c.at,
+      source: `${r.source_name}`,
+      earnings: {
+        ticker: r.ticker,
+        timeStatus: r.time_status,
+        sessionLabel: SESSION_LABEL[r.release_session],
+        verifiedAt: r.verified_at,
+        sourceUrl: r.source_url,
+      },
+    });
+  }
+  return out;
+}
+
 
 /** All catalysts from the start of the current month through +2 months. */
 export function buildCatalystCalendar(now: Date = new Date()): Catalyst[] {
@@ -556,15 +608,18 @@ export function computeCatalystRisk(
   let risk: CatalystRisk;
   if (cluster) {
     risk = "Extreme";
+    const when = dayLabel(cluster[0], todayKey, tomorrowKey);
     const earnings = cluster.filter((e) => e.category === "Earnings");
-    if (earnings.length >= 2) {
-      reasons.unshift(`${earnings.length} major earnings ${dayLabel(earnings[0], todayKey, tomorrowKey)}`);
+    const macro = cluster.filter((e) => e.category !== "Earnings");
+    if (macro.length > 0 && earnings.length > 0) {
+      reasons.unshift(`${macro[0].title} and major earnings ${when}`);
+    } else if (earnings.length >= 2) {
+      reasons.unshift(`${earnings.length} major earnings ${when}`);
     } else {
-      reasons.unshift(
-        `${cluster.length} top-tier catalysts ${dayLabel(cluster[0], todayKey, tomorrowKey)}`,
-      );
+      reasons.unshift(`${cluster.length} top-tier catalysts ${when}`);
     }
   } else if (within24.some(isTier1)) {
+
     risk = "Very High";
   } else if (within24.some((e) => e.impact >= 4)) {
     risk = "High";
@@ -647,18 +702,37 @@ export type CatalystView = {
   /** number of non-core events hidden by the default market-moving filter */
   hiddenCount: number;
   lastUpdated: Date;
+  todayISO: string;
+  /** dev-only classification trace for earnings rows */
+  debug: {
+    ticker: string;
+    title: string;
+    sourceDate: string;
+    ctDate: string;
+    classification: "Today" | "Upcoming" | "Completed" | "Excluded";
+    source: string;
+    status: string;
+  }[];
 };
 
 export function buildCatalystView(
   now: Date = new Date(),
-  opts: { showAll?: boolean; all?: Catalyst[] } = {},
+  opts: {
+    showAll?: boolean;
+    all?: Catalyst[];
+    /** live, verified earnings catalysts (never static) */
+    earnings?: Catalyst[];
+  } = {},
 ): CatalystView {
-  const every = opts.all ?? buildCatalystCalendar(now);
+  const todayISO = civilKey(ctToday(now));
+  const macro = opts.all ?? buildCatalystCalendar(now);
+  // Strict CT calendar-date gate: anything dated before today is excluded
+  // outright — it can never reach Today, Upcoming, or Completed Today.
+  const every = [...macro, ...(opts.earnings ?? [])].filter((e) => e.dateISO >= todayISO);
   const events = opts.showAll ? every : every.filter((e) => e.core);
-  const today = civilKey(ctToday(now));
   const t = now.getTime();
 
-  const todays = events.filter((e) => civilKey(e.date) === today);
+  const todays = events.filter((e) => e.dateISO === todayISO);
   // "live" events stay in the Today list (rendered as Now) until they complete.
   const todayUpcoming = todays
     .filter((e) => catalystStatus(e, now) !== "completed")
@@ -667,22 +741,32 @@ export function buildCatalystView(
     .filter((e) => catalystStatus(e, now) === "completed")
     .sort((a, b) => b.at.getTime() - a.at.getTime());
 
-  const shownToday = new Set(todays.map((e) => e.id));
-  // Strictly future events on later CT days — never stale earnings, never
-  // duplicates of what Today already shows.
+  // Strictly later CT dates. Proximity is never used: an event tomorrow stays
+  // in Upcoming even when it is under 24 hours away.
   const minImpact = opts.showAll ? 1 : 4;
   const upcoming = events
-    .filter(
-      (e) =>
-        civilKey(e.date) !== today &&
-        e.at.getTime() > t &&
-        e.impact >= minImpact &&
-        !shownToday.has(e.id),
-    )
+    .filter((e) => e.dateISO > todayISO && e.impact >= minImpact)
     .sort((a, b) => a.at.getTime() - b.at.getTime() || b.impact - a.impact)
     .slice(0, 5);
 
   const { risk, reasons } = computeCatalystRisk(events, now);
+
+  const debug = (opts.earnings ?? []).map((e) => ({
+    ticker: e.earnings?.ticker ?? "—",
+    title: e.title,
+    sourceDate: e.dateISO,
+    ctDate: e.dateISO,
+    classification:
+      e.dateISO < todayISO
+        ? ("Excluded" as const)
+        : e.dateISO > todayISO
+          ? ("Upcoming" as const)
+          : catalystStatus(e, now) === "completed"
+            ? ("Completed" as const)
+            : ("Today" as const),
+    source: e.source,
+    status: e.earnings?.timeStatus ?? (e.official ? "official_session" : "estimated_date"),
+  }));
 
   return {
     risk,
@@ -693,8 +777,11 @@ export function buildCatalystView(
     upcoming,
     hiddenCount: every.filter((e) => !e.core && e.at.getTime() >= t).length,
     lastUpdated: now,
+    todayISO,
+    debug,
   };
 }
+
 
 
 /* ─────────────────────────────── formatting ────────────────────────────── */
