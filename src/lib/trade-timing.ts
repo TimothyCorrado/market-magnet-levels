@@ -584,21 +584,60 @@ export function computeTradeTiming(
     negatives.push("Top-tier catalyst within the next trading day");
     if (inputs.strategy === "long_premium") negatives.push("IV-crush exposure into the event");
   } else if (recentTier1 && t - recentTier1.at.getTime() <= 6 * 3600_000 && session.regularHours) {
-    state = session.liquidityScore >= 0.9 ? "Favorable Evaluation Window" : "No Clear Timing Advantage";
-    reason =
-      state === "Favorable Evaluation Window"
-        ? `${recentTier1.title} has cleared and liquidity is in a historically cleaner window. Conditions may be more suitable for evaluating an entry.`
-        : `${recentTier1.title} has cleared, but the current session window offers no clear mechanical timing advantage.`;
-    nextReview = "9:00–11:00 AM CT next session";
-    positives.push("Major catalyst already passed");
+    const laterEarnings = afterCloseEarnings[0];
+    if (laterEarnings && ext.supported) {
+      state = "Multiple Review Windows";
+      reason = `${recentTier1.title} has cleared, and ${earningsNames[0]} reports after the regular close. Two separate windows may be reviewed rather than waiting for tomorrow's open.`;
+      windows = [
+        `After the ${recentTier1.title} reaction develops during regular hours`,
+        `Tonight during ${ext.label} once the earnings reaction appears in index pricing`,
+      ];
+      nextReview = "Today during regular hours, then tonight after the extended session opens";
+      nextReviewNote = ext.caveat;
+      positives.push("Major catalyst already passed");
+      negatives.push("Overnight spreads may be wider");
+    } else {
+      state = session.liquidityScore >= 0.9 ? "Favorable Evaluation Window" : "No Clear Timing Advantage";
+      reason =
+        state === "Favorable Evaluation Window"
+          ? `${recentTier1.title} has cleared and liquidity is in a historically cleaner window. Conditions may be more suitable for evaluating an entry.`
+          : `${recentTier1.title} has cleared, but the current session window offers no clear mechanical timing advantage.`;
+      nextReview = "9:00–11:00 AM CT next session";
+      positives.push("Major catalyst already passed");
+    }
+  } else if (session.regularHours && afterCloseEarnings.length > 0 && ext.supported) {
+    state = "Multiple Review Windows";
+    reason = `${earningsNames.join(" and ")} report after the regular close. Extended-hours review is available, so evaluation is not limited to tomorrow's regular open.`;
+    windows = [
+      "During the remaining regular session, before the earnings window",
+      `Tonight during ${ext.label} after the reaction begins to appear in index pricing`,
+    ];
+    nextReview = "Tonight after the supported extended session opens";
+    nextReviewNote = ext.caveat;
+    negatives.push("Overnight liquidity and spreads less favorable");
   } else if (!session.regularHours) {
-    state = extendedOptions ? "Extended-Hours Only" : "Underlying Moving — Options Session Closed";
-    reason = extendedOptions
-      ? "The regular options session is closed. Any extended-hours evaluation should assume lower liquidity, wider spreads, and limit orders only."
-      : `${inputs.symbol} shares or futures may react outside regular hours, but this selected option cannot currently be traded through the configured brokerage session.`;
-    nextReview = "Tomorrow 9:00–11:00 AM CT";
-    nextReviewNote = "Liquidity may improve once the regular session has settled.";
-    negatives.push("Outside regular option trading hours");
+    if (ext.open) {
+      state = "Extended-Hours Only";
+      reason = `${ext.label} is open, so ${inputs.symbol} may be evaluated now. Overnight liquidity may be thinner and bid/ask spreads wider, so conditions are tradable rather than favorable.`;
+      nextReview = afterCloseEarnings.length
+        ? "After the overnight session opens and initial price discovery develops"
+        : "During the overnight session once price discovery develops, then at the regular open";
+      nextReviewNote = ext.caveat;
+      negatives.push("Thinner overnight liquidity", "Wider extended-hours spreads");
+    } else if (ext.supported) {
+      state = "Extended-Hours Only";
+      reason = `The regular session is closed, but ${inputs.symbol} has a supported extended session. ${ext.nextOpen}.`;
+      nextReview = ext.nextOpen;
+      nextReviewNote = ext.caveat;
+      negatives.push("Extended session not yet open");
+    } else {
+      state = "Underlying Moving — Options Session Closed";
+      reason = `${inputs.symbol} options quote during the regular session. Shares and index futures may still react outside those hours.`;
+      nextReview = "Next regular session, 9:00–11:00 AM CT";
+      nextReviewNote = "Liquidity may improve once the regular session has settled.";
+      negatives.push("Outside this product's supported trading hours");
+    }
+
   } else if (inputs.dte <= 1) {
     state = "Theta Risk Increasing";
     reason = `0–1 DTE contracts carry extreme theta and gamma sensitivity. No period today should be treated as low risk, and premium may erode quickly during quiet stretches.`;
