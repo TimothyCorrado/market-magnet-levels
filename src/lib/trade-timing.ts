@@ -181,13 +181,90 @@ export type TradeTimingInputs = {
   dataAgeMs?: number;
 };
 
-/** Options on these products trade during the regular session only. */
-const OPTIONS_EXTENDED_HOURS: Record<TradeTimingInputs["symbol"], boolean> = {
-  SPY: false,
-  QQQ: false,
-  SPX: false, // Cboe global-trading-hours availability is broker-dependent
-  XSP: false,
+/* ───────────────── extended / global trading sessions ───────────────────── */
+
+export type ExtendedSession = {
+  /** The product has a supported session beyond regular US equity hours. */
+  supported: boolean;
+  /** That extended session is open right now. */
+  open: boolean;
+  /** Short label for the extended window, e.g. "Cboe global trading hours". */
+  label: string;
+  /** When the extended window next opens / reopens, in plain CT language. */
+  nextOpen: string;
+  /** Educational caveat shown whenever extended access is referenced. */
+  caveat: string;
 };
+
+/**
+ * Product-specific session map. America/Chicago wall clock, DST-resolved
+ * because ctMinutes()/ctToday() both read through Intl in the CT zone.
+ *
+ * SPX / XSP — Cboe global trading hours run overnight Sun–Fri, roughly
+ *   7:00 PM CT to 8:15 AM CT, alongside the regular 8:30 AM–3:15 PM session.
+ * ES / MES  — CME Globex runs Sun 5:00 PM CT to Fri 4:00 PM CT with a daily
+ *   maintenance break from 4:00 PM to 5:00 PM CT.
+ * SPY / QQQ — listed options remain a regular-session product.
+ */
+function extendedSession(
+  symbol: TradeTimingInputs["symbol"],
+  now: Date,
+): ExtendedSession {
+  const c = ctToday(now);
+  const min = ctMinutes(now);
+  const day = dow(c); // 0 Sun … 6 Sat
+
+  if (symbol === "ES" || symbol === "MES") {
+    // Open: Sun ≥17:00 through Fri 16:00, minus the 16:00–17:00 break.
+    const inBreak = day >= 1 && day <= 5 && min >= 16 * 60 && min < 17 * 60;
+    const open =
+      (day === 0 && min >= 17 * 60) ||
+      (day >= 1 && day <= 4 && !inBreak) ||
+      (day === 5 && min < 16 * 60);
+    return {
+      supported: true,
+      open,
+      label: "CME Globex extended futures session",
+      nextOpen: inBreak
+        ? "After the 5:00 PM CT maintenance break ends"
+        : day === 6 || (day === 5 && min >= 16 * 60)
+          ? "Sunday 5:00 PM CT, when Globex reopens"
+          : "Tonight, once the overnight Globex session resumes",
+      caveat:
+        "Globex trades nearly 24 hours with a 4:00–5:00 PM CT maintenance break. Overnight liquidity may be thinner and bid/ask spreads may be wider.",
+    };
+  }
+
+  if (symbol === "SPX" || symbol === "XSP") {
+    // Cboe global trading hours: Sun 7:00 PM CT → Fri 8:15 AM CT, overnight only.
+    const overnight = min >= 19 * 60 || min < 8 * 60 + 15;
+    const open =
+      (day === 0 && min >= 19 * 60) ||
+      (day >= 1 && day <= 4 && overnight) ||
+      (day === 5 && min < 8 * 60 + 15);
+    return {
+      supported: true,
+      open,
+      label: "Cboe global trading hours (overnight index session)",
+      nextOpen:
+        day === 6 || (day === 5 && min >= 8 * 60 + 15)
+          ? "Sunday 7:00 PM CT, when the global session reopens"
+          : "Tonight after 7:00 PM CT, when the global session opens",
+      caveat:
+        "Cboe global trading hours are broker-dependent. Overnight liquidity may be thinner and bid/ask spreads may be wider, so limit orders are strongly preferred.",
+    };
+  }
+
+  return {
+    supported: false,
+    open: false,
+    label: "Regular-session product",
+    nextOpen: "Next regular session, 8:30 AM–3:00 PM CT",
+    caveat:
+      "Listed options on this product quote during the regular session; shares and futures may still react outside those hours.",
+  };
+}
+
 
 /* ─────────────────────────────── theta ──────────────────────────────────── */
 
