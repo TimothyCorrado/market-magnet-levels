@@ -337,6 +337,7 @@ export type TimingState =
   | "Avoid Pre-Event Entry"
   | "Elevated Overnight Risk"
   | "Extended-Hours Only"
+  | "Multiple Review Windows"
   | "Underlying Moving — Options Session Closed"
   | "Theta Risk Increasing"
   | "No Clear Timing Advantage"
