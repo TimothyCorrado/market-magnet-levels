@@ -239,6 +239,69 @@ export function MarketCatalystsCard() {
         </div>
       </div>
 
+      {/* Trade Timing Window — mechanics only, never directional */}
+      <div className="mt-1.5 rounded border border-border/60 bg-secondary/30 px-1.5 py-1">
+        <div className="flex items-center justify-between gap-2">
+          <div className="group relative flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 text-[9px] uppercase tracking-wide text-muted-foreground">
+              Trade Timing Window
+            </span>
+            <span className={`truncate text-[10px] font-semibold ${TIMING_TONE[timing.state]}`}>
+              {TIMING_ICON[timing.state]} {timing.state}
+            </span>
+            <TimingTooltip timing={timing} now={now} />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <select
+              value={dte}
+              onChange={(e) => setDte(Number(e.target.value))}
+              className="rounded border border-border bg-background px-1 py-[1px] text-[9px] text-muted-foreground"
+              aria-label="Days to expiration"
+            >
+              {[0, 1, 3, 5, 9, 14, 21, 30, 45].map((d) => (
+                <option key={d} value={d}>{d} DTE</option>
+              ))}
+            </select>
+            <select
+              value={strategy}
+              onChange={(e) => setStrategy(e.target.value as StrategyType)}
+              className="rounded border border-border bg-background px-1 py-[1px] text-[9px] text-muted-foreground"
+              aria-label="Strategy type"
+            >
+              <option value="long_premium">Long premium</option>
+              <option value="short_premium">Short premium</option>
+            </select>
+          </div>
+        </div>
+        <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-muted-foreground">
+          {timing.reason}
+        </div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[9px] text-muted-foreground">
+          <span>
+            <span className="uppercase tracking-wide">Next Review:</span>{" "}
+            <span className="text-foreground">{timing.nextReview}</span>
+          </span>
+          {timing.score != null && (
+            <span>
+              <span className="uppercase tracking-wide">Timing Quality:</span>{" "}
+              <span className="text-foreground tabular-nums">{timing.score}/100</span> — {timing.scoreLabel}
+            </span>
+          )}
+        </div>
+        <div className="mt-1 grid grid-cols-1 gap-0.5 border-t border-border/50 pt-1 text-[9px] leading-snug text-muted-foreground sm:grid-cols-2">
+          <div>
+            <span className="uppercase tracking-wide">Theta</span>{" "}
+            <span className="text-amber-300">⏳ {timing.theta.label}</span>
+          </div>
+          <div>
+            <span className="uppercase tracking-wide">Session</span>{" "}
+            <span className="text-foreground">{timing.session.phase}</span> ·{" "}
+            {timing.session.betterWindow}
+          </div>
+        </div>
+      </div>
+
+
       {/* Why + expected volatility */}
 
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[10px]">
