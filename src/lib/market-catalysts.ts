@@ -637,6 +637,153 @@ export function computeCatalystRisk(
   return { risk, reasons: reasons.slice(0, 4) };
 }
 
+/* ─────────────────────── market environment (historical) ────────────────── */
+
+// Deliberately independent of Catalyst Risk. Risk answers "how significant are
+// the upcoming events?"; Market Environment answers "how has the market
+// historically behaved in an environment like today's?". Educational context
+// only — never a directional forecast.
+
+export type MarketEnvironmentLevel =
+  | "Calm Trading"
+  | "Waiting Mode"
+  | "Elevated Volatility"
+  | "Post-Event Adjustment"
+  | "High Volatility Expected";
+
+export const ENVIRONMENT_ICON: Record<MarketEnvironmentLevel, string> = {
+  "Calm Trading": "🟢",
+  "Waiting Mode": "🟡",
+  "Elevated Volatility": "🟠",
+  "Post-Event Adjustment": "🟠",
+  "High Volatility Expected": "🔴",
+};
+
+export type MarketEnvironment = {
+  level: MarketEnvironmentLevel;
+  /** One concise, non-directional sentence (max ~2 short lines). */
+  note: string;
+};
+
+export const ENVIRONMENT_TOOLTIP =
+  "This indicator summarizes historical market behavior before similar scheduled event combinations. It is intended for educational context and is not a prediction of future market direction.";
+
+const isMacroTier1 = (c: Catalyst) => TIER1.includes(c.kind);
+const isMegaEarnings = (c: Catalyst) => c.kind === "earnings_mega";
+
+/** Human list: "FOMC, Microsoft and Meta". */
+function listTitles(events: Catalyst[], max = 3): string {
+  const names = events.slice(0, max).map((e) => e.title.replace(/ Earnings$/, ""));
+  if (names.length <= 1) return names[0] ?? "scheduled events";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+export function computeMarketEnvironment(
+  events: Catalyst[],
+  now: Date = new Date(),
+): MarketEnvironment {
+  const t = now.getTime();
+  const todayISO = civilKey(ctToday(now));
+  const tomorrowISO = civilKey(addDays(ctToday(now), 1));
+
+  const today = events.filter((e) => e.dateISO === todayISO);
+  const tomorrow = events.filter((e) => e.dateISO === tomorrowISO);
+
+  const remaining = today.filter((e) => catalystStatus(e, now) !== "completed");
+  const live = today.filter((e) => catalystStatus(e, now) === "live");
+  const done = today.filter((e) => catalystStatus(e, now) === "completed");
+
+  const major = (list: Catalyst[]) => list.filter((e) => isMacroTier1(e) || isMegaEarnings(e));
+
+  const majorRemaining = major(remaining);
+  const majorDone = major(done);
+  const majorTomorrow = major(tomorrow);
+
+  const soon = majorRemaining.filter((e) => e.at.getTime() - t <= 3 * 3600_000);
+  const fomcToday = today.find((e) => e.kind === "fomc");
+  const fomcTomorrow = tomorrow.find((e) => e.kind === "fomc");
+  const earningsTomorrow = tomorrow.filter(isMegaEarnings);
+  const earningsToday = today.filter(isMegaEarnings);
+
+  // 1. A top-tier event is live or imminent today.
+  if (live.some((e) => isMacroTier1(e) || isMegaEarnings(e)) || soon.length > 0) {
+    const drivers = live.length ? live : soon;
+    return {
+      level: "High Volatility Expected",
+      note: `${listTitles(drivers)} ${drivers.length > 1 ? "have" : "has"} historically produced above-average intraday and overnight volatility once the release window opens.`,
+    };
+  }
+
+  // 2. A top-tier event lands later today.
+  if (majorRemaining.length > 0) {
+    const label = fomcToday
+      ? "Policy decisions"
+      : majorRemaining[0].category === "Earnings"
+        ? "Major earnings releases"
+        : "Major scheduled data";
+    return {
+      level: "Elevated Volatility",
+      note: `${listTitles(majorRemaining)} ${majorRemaining.length > 1 ? "arrive" : "arrives"} later today. ${label} have historically seen intraday volatility build as the release approaches.`,
+    };
+  }
+
+  // 3. Top-tier events already cleared today.
+  if (majorDone.length > 0) {
+    return {
+      level: "Post-Event Adjustment",
+      note: `Markets have often repriced through the remainder of the session following ${listTitles(majorDone)}, with historically wider ranges and rotation as positioning resets.`,
+    };
+  }
+
+  // 4. Nothing major left today, but tomorrow is loaded.
+  if (majorTomorrow.length > 0) {
+    if (fomcTomorrow && earningsTomorrow.length > 0) {
+      return {
+        level: "Waiting Mode",
+        note: `Ahead of FOMC and ${listTitles(earningsTomorrow, 2)} earnings tomorrow, markets have historically traded in narrower ranges with realized volatility subdued and implied volatility elevated.`,
+      };
+    }
+    if (fomcTomorrow) {
+      return {
+        level: "Waiting Mode",
+        note: "Markets have historically traded in narrower ranges ahead of FOMC decisions as participants wait for new policy guidance.",
+      };
+    }
+    if (earningsTomorrow.length >= 2) {
+      return {
+        level: "Waiting Mode",
+        note: `Multiple major earnings tomorrow (${listTitles(earningsTomorrow, 2)}) have historically kept sessions choppier with reduced conviction beforehand.`,
+      };
+    }
+    return {
+      level: "Waiting Mode",
+      note: `Historically, participants have reduced positioning and traded smaller ranges ahead of ${listTitles(majorTomorrow, 2)} tomorrow.`,
+    };
+  }
+
+  // 5. Secondary catalysts nearby.
+  const secondary = [...remaining, ...tomorrow].filter((e) => e.impact >= 3);
+  if (secondary.length > 0) {
+    return {
+      level: "Waiting Mode",
+      note: `With ${listTitles(secondary, 2)} on the near-term calendar, sessions have frequently traded cautiously until the data clears.`,
+    };
+  }
+
+  // 6. Quiet calendar. Note any earnings already behind us today.
+  if (earningsToday.length > 0) {
+    return {
+      level: "Post-Event Adjustment",
+      note: "With today's major reports behind the market, sessions have historically settled into price discovery rather than trend continuation.",
+    };
+  }
+  return {
+    level: "Calm Trading",
+    note: "No major scheduled catalysts nearby. Quiet calendars have historically produced narrower, more range-bound sessions.",
+  };
+}
+
+
 /* ──────────────────────── expected volatility ──────────────────────────── */
 
 export type ExpectedVolatility = {
