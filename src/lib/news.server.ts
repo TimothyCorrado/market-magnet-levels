@@ -4,6 +4,14 @@
 // or seeded headline list anywhere: when every feed fails we surface an
 // explicit "unavailable" state instead of inventing news.
 
+export type Pressure =
+  | "bullish"
+  | "bearish"
+  | "mixed"
+  | "volatility"
+  | "limited";
+export type Confidence = "high" | "medium" | "low";
+
 export type NewsItem = {
   title: string;
   url: string;
@@ -11,7 +19,11 @@ export type NewsItem = {
   publishedAt: string; // ISO
   score: number;
   tags: string[];
+  pressure: Pressure | null;
+  confidence: Confidence | null;
+  rationale: string | null;
 };
+
 
 type Feed = { source: string; url: string; official?: boolean };
 
