@@ -94,6 +94,24 @@ export function MarketNewsCard() {
                   </span>
                 ))}
               </div>
+              {n.pressure && (
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded border px-1 py-px text-[9px] font-medium ${PRESSURE_META[n.pressure].cls}`}
+                  >
+                    {PRESSURE_META[n.pressure].icon} {PRESSURE_META[n.pressure].label}
+                  </span>
+                  {n.confidence && (
+                    <span className="text-[9px] text-muted-foreground">
+                      {CONFIDENCE_LABEL[n.confidence]}
+                    </span>
+                  )}
+                </div>
+              )}
+              {n.rationale && (
+                <p className="mt-0.5 text-[10px] leading-snug text-muted-foreground">{n.rationale}</p>
+              )}
+
             </li>
           ))}
         </ul>
