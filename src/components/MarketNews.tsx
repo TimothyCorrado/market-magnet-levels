@@ -4,9 +4,25 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { getMarketNews } from "@/lib/news.functions";
+import type { Confidence, Pressure } from "@/lib/news.functions";
 import { fmtCTTime, fmtCTFull } from "@/lib/format-ct";
 
 const FIFTEEN_MIN = 15 * 60_000;
+
+const PRESSURE_META: Record<Pressure, { icon: string; label: string; cls: string }> = {
+  bullish: { icon: "🟢", label: "Bullish Pressure", cls: "text-emerald-500 border-emerald-500/30 bg-emerald-500/10" },
+  bearish: { icon: "🔴", label: "Bearish Pressure", cls: "text-rose-500 border-rose-500/30 bg-rose-500/10" },
+  mixed: { icon: "🟡", label: "Mixed Signals", cls: "text-amber-500 border-amber-500/30 bg-amber-500/10" },
+  volatility: { icon: "🟣", label: "Volatility Risk", cls: "text-purple-400 border-purple-400/30 bg-purple-400/10" },
+  limited: { icon: "⚪", label: "Limited Market Impact", cls: "text-muted-foreground border-border bg-secondary" },
+};
+
+const CONFIDENCE_LABEL: Record<Confidence, string> = {
+  high: "High Confidence",
+  medium: "Medium Confidence",
+  low: "Low Confidence",
+};
+
 
 export function MarketNewsCard() {
   const q = useQuery({
