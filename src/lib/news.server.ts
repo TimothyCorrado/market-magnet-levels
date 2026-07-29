@@ -143,7 +143,18 @@ function parseFeed(xml: string, feed: Feed): NewsItem[] {
     if (!d || !isFinite(d.getTime())) continue;
     const { score, tags } = scoreHeadline(title, !!feed.official);
     if (score < MIN_SCORE) continue;
-    out.push({ title, url, source: feed.source, publishedAt: d.toISOString(), score, tags });
+    out.push({
+      title,
+      url,
+      source: feed.source,
+      publishedAt: d.toISOString(),
+      score,
+      tags,
+      pressure: null,
+      confidence: null,
+      rationale: null,
+    });
+
   }
   return out;
 }
