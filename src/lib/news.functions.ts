@@ -1,7 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { NewsItem } from "./news.server";
+import type { NewsItem, Pressure, Confidence } from "./news.server";
 
-export type { NewsItem };
+export type { NewsItem, Pressure, Confidence };
+
 
 export type MarketNewsResult = {
   available: boolean;
