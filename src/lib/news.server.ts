@@ -4,6 +4,14 @@
 // or seeded headline list anywhere: when every feed fails we surface an
 // explicit "unavailable" state instead of inventing news.
 
+export type Pressure =
+  | "bullish"
+  | "bearish"
+  | "mixed"
+  | "volatility"
+  | "limited";
+export type Confidence = "high" | "medium" | "low";
+
 export type NewsItem = {
   title: string;
   url: string;
@@ -11,7 +19,11 @@ export type NewsItem = {
   publishedAt: string; // ISO
   score: number;
   tags: string[];
+  pressure: Pressure | null;
+  confidence: Confidence | null;
+  rationale: string | null;
 };
+
 
 type Feed = { source: string; url: string; official?: boolean };
 
@@ -131,7 +143,18 @@ function parseFeed(xml: string, feed: Feed): NewsItem[] {
     if (!d || !isFinite(d.getTime())) continue;
     const { score, tags } = scoreHeadline(title, !!feed.official);
     if (score < MIN_SCORE) continue;
-    out.push({ title, url, source: feed.source, publishedAt: d.toISOString(), score, tags });
+    out.push({
+      title,
+      url,
+      source: feed.source,
+      publishedAt: d.toISOString(),
+      score,
+      tags,
+      pressure: null,
+      confidence: null,
+      rationale: null,
+    });
+
   }
   return out;
 }
@@ -167,5 +190,82 @@ export async function fetchMarketNews(): Promise<NewsItem[]> {
   items.sort((a, b) => b.score - a.score || b.publishedAt.localeCompare(a.publishedAt));
   const top = items.slice(0, 6);
   top.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  await classifyPressure(top);
   return top;
 }
+
+/* ───────────────────── market-pressure classification ────────────────────── */
+// Semantic (not keyword) assessment of the likely immediate pressure on
+// SPY / SPX / QQQ. Runs through the Lovable AI gateway; on any failure the
+// items simply keep `pressure: null` and the UI omits the badge rather than
+// guessing.
+
+const PRESSURES: Pressure[] = ["bullish", "bearish", "mixed", "volatility", "limited"];
+const CONFIDENCES: Confidence[] = ["high", "medium", "low"];
+
+const SYSTEM_PROMPT = `You assess how financial headlines are likely to pressure US equity indices (SPY, SPX, QQQ) in the immediate term.
+
+Reason about the MEANING and transmission mechanism of the event — economic impact, earnings impact, interest rates, inflation expectations, treasury yields, energy prices, semiconductors, AI capex, consumer spending, financial conditions, geopolitical risk, broad risk sentiment. Never classify from the mere presence of a word like "tariffs", "inflation", "NVIDIA", "Trump" or "earnings".
+
+Labels:
+- bullish: better-than-expected earnings/guidance, more accommodative Fed, inflation cooling more than expected, strong growth without inflation worry, tariffs removed, positive trade deals, major AI investment.
+- bearish: escalating war, new tariffs, export restrictions, geopolitical oil spikes, weak guidance, hotter inflation, unexpected hikes, major tech selloffs, worsening recession fears.
+- mixed: conflicting implications (earnings beat but guidance cut, strong jobs raising rate fears, good GDP with rising inflation, mixed Fed messaging).
+- volatility: a pending, not-yet-known outcome (FOMC decision, CPI release, NFP, major after-close earnings, Fed press conference).
+- limited: CEO interviews, product announcements, minor company news, opinion, anything unlikely to move the indices.
+
+Rules: prefer "mixed" or "volatility" whenever the outcome depends heavily on interpretation. If confidence would be low, do NOT assign bullish or bearish — use mixed, volatility or limited. Never guarantee direction.
+
+Confidence: high = well-established historical relationship; medium = context dependent; low = unclear or conflicting.
+
+Reply with JSON only: {"items":[{"i":0,"pressure":"bearish","confidence":"high","why":"one short neutral sentence, max 15 words, hedged with may/could"}]} — one entry per input index, same order.`;
+
+async function classifyPressure(items: NewsItem[]): Promise<void> {
+  const key = process.env.LOVABLE_API_KEY;
+  if (!key || items.length === 0) return;
+
+  try {
+    const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "google/gemini-3-flash-preview",
+        messages: [
+          { role: "system", content: SYSTEM_PROMPT },
+          {
+            role: "user",
+            content: JSON.stringify(
+              items.map((n, i) => ({ i, title: n.title, source: n.source, publishedAt: n.publishedAt })),
+            ),
+          },
+        ],
+      }),
+    });
+    if (!res.ok) return;
+    const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const raw = json.choices?.[0]?.message?.content ?? "";
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (!m) return;
+    const parsed = JSON.parse(m[0]) as {
+      items?: { i?: number; pressure?: string; confidence?: string; why?: string }[];
+    };
+    for (const r of parsed.items ?? []) {
+      const idx = typeof r.i === "number" ? r.i : -1;
+      const target = items[idx];
+      if (!target) continue;
+      const p = String(r.pressure ?? "").toLowerCase() as Pressure;
+      let c = String(r.confidence ?? "").toLowerCase() as Confidence;
+      if (!PRESSURES.includes(p)) continue;
+      if (!CONFIDENCES.includes(c)) c = "low";
+      // Guardrail: low-confidence directional calls are downgraded, never shown.
+      const pressure: Pressure = c === "low" && (p === "bullish" || p === "bearish") ? "mixed" : p;
+      target.pressure = pressure;
+      target.confidence = c;
+      const why = (r.why ?? "").trim();
+      target.rationale = why ? why.slice(0, 160) : null;
+    }
+  } catch {
+    // Leave items unclassified — the card renders without badges.
+  }
+}
+
