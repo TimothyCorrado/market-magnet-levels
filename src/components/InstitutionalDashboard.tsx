@@ -36,6 +36,7 @@ import { MarketBiasCards } from "@/components/MarketBiasCards";
 import { BiasFlipLevels } from "@/components/BiasFlipLevels";
 import { MarketCatalystsCard } from "@/components/MarketCatalysts";
 import { MarketNewsCard } from "@/components/MarketNews";
+import { MarketStabilityCard } from "@/components/MarketStability";
 import { ExpirationBreakdown } from "@/components/ExpirationBreakdown";
 import {
   computeMarketBias,
@@ -401,6 +402,7 @@ export function InstitutionalDashboard({
     <div className="space-y-2">
       <MarketCatalystsCard />
       <MarketNewsCard />
+      <MarketStabilityCard positioningBias={biasLive.classification} />
       <MarketBiasCards
         bias={biasLive}
         dealer={dealerAll}
