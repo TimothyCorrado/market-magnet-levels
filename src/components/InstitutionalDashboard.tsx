@@ -1105,7 +1105,25 @@ export function InstitutionalDashboard({
 
 // -------- small bits --------
 
+/**
+ * Index the previous stored snapshot's strikes for a symbol so level details
+ * can show OI/GEX change. Prefers the same expiration; falls back to the most
+ * recent prior row when the expiration rolled.
+ */
+function buildPriorMap(
+  rows: Array<{ expiration: string; strikes: SnapStrike[] }> | undefined,
+  expiration: string | undefined,
+): Map<number, SnapStrike> | null {
+  if (!rows?.length) return null;
+  const row = (expiration && rows.find((r) => r.expiration === expiration)) || rows[0];
+  if (!row?.strikes?.length) return null;
+  const m = new Map<number, SnapStrike>();
+  for (const s of row.strikes) m.set(s.k, s);
+  return m;
+}
+
 function fmtInt(n: number | null | undefined): string {
+
   if (n == null || !isFinite(n)) return "—";
   return Math.round(n).toLocaleString();
 }
