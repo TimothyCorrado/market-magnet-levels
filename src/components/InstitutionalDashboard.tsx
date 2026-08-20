@@ -1463,7 +1463,13 @@ function VerificationStrip({
     latestDate: string | null;
     priorDate: string | null;
     priorIsDailyClose: boolean;
-    comparisonMode: "exact" | "prior-day-cross-exp" | "latest-historical" | "none";
+    comparisonMode:
+      | "exact"
+      | "prior-day-cross-exp"
+      | "latest-historical"
+      | "same-day-intraday"
+      | "none";
+
     comparisonLabel: string;
     spyMatchDetails: Array<{ expiration: string; matchKind: string; priorExpiration: string | null; priorDate: string | null; priorIsDailyClose: boolean }>;
     spxMatchDetails: Array<{ expiration: string; matchKind: string; priorExpiration: string | null; priorDate: string | null; priorIsDailyClose: boolean }>;
