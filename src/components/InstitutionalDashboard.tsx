@@ -45,6 +45,15 @@ import {
 } from "@/lib/market-bias";
 import { ComparisonTimestamps } from "@/components/DataAge";
 import { fmtCTFull, fmtCTTime } from "@/lib/format-ct";
+import { LevelDetailRow } from "@/components/LevelDetailRow";
+import { LevelStructureMap, type MapMarker } from "@/components/LevelStructureMap";
+import {
+  buildLevelDetail,
+  buildCrossConfirmation,
+  type LevelDetail,
+  type LevelType,
+} from "@/lib/level-detail";
+
 
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
