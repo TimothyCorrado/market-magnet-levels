@@ -279,8 +279,19 @@ export function InstitutionalDashboard({
   })();
   // Overall comparison mode across SPY + SPX. Prefer exact if either has it,
   // else prior-day-cross-exp, else latest-historical, else none.
-  const modeRank = { exact: 3, "prior-day-cross-exp": 2, "latest-historical": 1, none: 0 } as const;
-  const comparisonMode: "exact" | "prior-day-cross-exp" | "latest-historical" | "none" = (() => {
+  const modeRank = {
+    exact: 4,
+    "prior-day-cross-exp": 3,
+    "latest-historical": 2,
+    "same-day-intraday": 1,
+    none: 0,
+  } as const;
+  const comparisonMode:
+    | "exact"
+    | "prior-day-cross-exp"
+    | "latest-historical"
+    | "same-day-intraday"
+    | "none" = (() => {
     const a = spyDiff.data?.comparisonMode ?? "none";
     const b = spxDiff.data?.comparisonMode ?? "none";
     return (modeRank[a] >= modeRank[b] ? a : b) as typeof a;
@@ -292,7 +303,9 @@ export function InstitutionalDashboard({
         ? "Previous Completed Trading Day"
         : comparisonMode === "latest-historical"
           ? "Latest Historical Snapshot"
-          : "No historical snapshot available";
+          : comparisonMode === "same-day-intraday"
+            ? "Earlier Snapshot Today (intraday)"
+            : "No historical snapshot available";
 
   // Filters — symbol is always Combined (SPX + SPY auto). Expiration buckets
   // mirror the user's three trading horizons.
