@@ -45,6 +45,15 @@ import {
 } from "@/lib/market-bias";
 import { ComparisonTimestamps } from "@/components/DataAge";
 import { fmtCTFull, fmtCTTime } from "@/lib/format-ct";
+import { LevelDetailRow } from "@/components/LevelDetailRow";
+import { LevelStructureMap, type MapMarker } from "@/components/LevelStructureMap";
+import {
+  buildLevelDetail,
+  buildCrossConfirmation,
+  type LevelDetail,
+  type LevelType,
+} from "@/lib/level-detail";
+
 
 import type { SpxStatus } from "@/components/SpxStatusPanel";
 
@@ -270,8 +279,19 @@ export function InstitutionalDashboard({
   })();
   // Overall comparison mode across SPY + SPX. Prefer exact if either has it,
   // else prior-day-cross-exp, else latest-historical, else none.
-  const modeRank = { exact: 3, "prior-day-cross-exp": 2, "latest-historical": 1, none: 0 } as const;
-  const comparisonMode: "exact" | "prior-day-cross-exp" | "latest-historical" | "none" = (() => {
+  const modeRank = {
+    exact: 4,
+    "prior-day-cross-exp": 3,
+    "latest-historical": 2,
+    "same-day-intraday": 1,
+    none: 0,
+  } as const;
+  const comparisonMode:
+    | "exact"
+    | "prior-day-cross-exp"
+    | "latest-historical"
+    | "same-day-intraday"
+    | "none" = (() => {
     const a = spyDiff.data?.comparisonMode ?? "none";
     const b = spxDiff.data?.comparisonMode ?? "none";
     return (modeRank[a] >= modeRank[b] ? a : b) as typeof a;
@@ -283,7 +303,9 @@ export function InstitutionalDashboard({
         ? "Previous Completed Trading Day"
         : comparisonMode === "latest-historical"
           ? "Latest Historical Snapshot"
-          : "No historical snapshot available";
+          : comparisonMode === "same-day-intraday"
+            ? "Earlier Snapshot Today (intraday)"
+            : "No historical snapshot available";
 
   // Filters — symbol is always Combined (SPX + SPY auto). Expiration buckets
   // mirror the user's three trading horizons.
@@ -397,6 +419,152 @@ export function InstitutionalDashboard({
       }),
     [scopedBiasChanges, spot, hasPrior],
   );
+
+  // ── Level detail ("why this level exists") ────────────────────────────────
+  // Uses the levels already computed above — no recalculation of the walls.
+  const spxPriorMap = useMemo(
+    () => buildPriorMap(spxDiff.data?.prior, spxConfirm?.spxChain?.expiration),
+    [spxDiff.data, spxConfirm?.spxChain?.expiration],
+  );
+  const spyPriorMap = useMemo(
+    () => buildPriorMap(spyDiff.data?.prior, data.expiration),
+    [spyDiff.data, data.expiration],
+  );
+
+  const spxLevels = {
+    callWall: spxActiveOI?.callWall ?? null,
+    putWall: spxActiveOI?.putWall ?? null,
+    magnet: spxActiveOI?.magnet ?? null,
+    gammaWall: spxGex?.gammaWall ?? null,
+    gammaFlip: spxGex?.gammaFlip ?? null,
+  };
+  const spyLevels = {
+    callWall: spyActiveOI?.callWall ?? null,
+    putWall: spyActiveOI?.putWall ?? null,
+    magnet: spyActiveOI?.magnet ?? null,
+    gammaWall: spyGex?.gammaWall ?? null,
+    gammaFlip: spyGex?.gammaFlip ?? null,
+  };
+
+  const spxDetails = useMemo(() => {
+    const chain = spxConfirm?.spxChain;
+    if (!chain || !spxGex) return {} as Record<LevelType, LevelDetail | null>;
+    const out = {} as Record<LevelType, LevelDetail | null>;
+    (Object.keys(spxLevels) as LevelType[]).forEach((k) => {
+      out[k] = buildLevelDetail({
+        symbol: "SPX",
+        type: k,
+        strike: spxLevels[k],
+        chain,
+        gex: spxGex,
+        spot: spxGex.spot,
+        windowPct: k === "gammaFlip" ? null : windowPct,
+        prior: spxPriorMap,
+        confirmation: buildCrossConfirmation({
+          symbol: "SPX",
+          strike: spxLevels[k],
+          counterpartSymbol: "SPY",
+          counterpartStrike: spyLevels[k],
+          ratio,
+        }),
+      });
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spxConfirm?.spxChain, spxGex, spxActiveOI, spyActiveOI, spyGex, windowPct, spxPriorMap, ratio]);
+
+  const spyDetails = useMemo(() => {
+    if (!spyGex) return {} as Record<LevelType, LevelDetail | null>;
+    const out = {} as Record<LevelType, LevelDetail | null>;
+    (Object.keys(spyLevels) as LevelType[]).forEach((k) => {
+      out[k] = buildLevelDetail({
+        symbol: "SPY",
+        type: k,
+        strike: spyLevels[k],
+        chain: data,
+        gex: spyGex,
+        spot: spyGex.spot,
+        windowPct: k === "gammaFlip" ? null : windowPct,
+        prior: spyPriorMap,
+        confirmation: buildCrossConfirmation({
+          symbol: "SPY",
+          strike: spyLevels[k],
+          counterpartSymbol: "SPX",
+          counterpartStrike: spxLevels[k],
+          ratio,
+        }),
+      });
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, spyGex, spyActiveOI, spxActiveOI, spxGex, windowPct, spyPriorMap, ratio]);
+
+  // Dev-only validation logging for the level math (never rendered in prod UI).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const audit = (
+      sym: string,
+      gex: GexStructure | null,
+      levels: Record<string, number | null>,
+      details: Record<string, LevelDetail | null>,
+    ) => {
+      if (!gex) return;
+      const rows = windowPct == null
+        ? gex.rows
+        : gex.rows.filter((r) => Math.abs(r.strike - gex.spot) <= gex.spot * windowPct);
+      const maxCall = rows.reduce((b, r) => (!b || r.callOI > b.callOI ? r : b), rows[0]);
+      const maxPut = rows.reduce((b, r) => (!b || r.putOI > b.putOI ? r : b), rows[0]);
+      const maxTotal = rows.reduce(
+        (b, r) => (!b || r.callOI + r.putOI > b.callOI + b.putOI ? r : b),
+        rows[0],
+      );
+      // eslint-disable-next-line no-console
+      console.debug(`[levels:${sym}]`, {
+        windowPct,
+        rowsInScope: rows.length,
+        spot: gex.spot,
+        levels,
+        callWallMatchesMaxCallOI: levels.callWall === maxCall?.strike,
+        putWallMatchesMaxPutOI: levels.putWall === maxPut?.strike,
+        magnetMatchesMaxTotalOI: levels.magnet === maxTotal?.strike,
+        gammaFlipReason: gex.gammaFlipDebug?.reason,
+        netGexSignAtFlip: gex.gammaFlip,
+        oiChangeSource: "chain_snapshots (open interest only — never intraday volume)",
+        details: Object.fromEntries(
+          Object.entries(details).map(([k, d]) => [
+            k,
+            d ? { strike: d.strike, strength: d.strength, change: d.changeStatus } : null,
+          ]),
+        ),
+      });
+    };
+    audit("SPX", spxGex, spxLevels, spxDetails);
+    audit("SPY", spyGex, spyLevels, spyDetails);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spxDetails, spyDetails, windowPct]);
+
+  const spxMarkers: MapMarker[] = [
+    { label: "SPX Call Wall", short: "CW", strike: spxLevels.callWall, tone: "text-emerald-300" },
+    { label: "SPX Put Wall", short: "PW", strike: spxLevels.putWall, tone: "text-rose-300" },
+    { label: "SPX Magnet", short: "MAG", strike: spxLevels.magnet, tone: "text-sky-300" },
+    { label: "SPX Gamma Wall", short: "GW", strike: spxLevels.gammaWall, tone: "text-magnet" },
+    { label: "SPX Gamma Flip", short: "FLIP", strike: spxLevels.gammaFlip, tone: "text-amber-300" },
+  ];
+  const spyMarkers: MapMarker[] = [
+    { label: "SPY Call Wall", short: "CW", strike: spyLevels.callWall, tone: "text-emerald-300" },
+    { label: "SPY Put Wall", short: "PW", strike: spyLevels.putWall, tone: "text-rose-300" },
+    { label: "SPY Magnet", short: "MAG", strike: spyLevels.magnet, tone: "text-sky-300" },
+    { label: "SPY Gamma Wall", short: "GW", strike: spyLevels.gammaWall, tone: "text-magnet" },
+    { label: "SPY Gamma Flip", short: "FLIP", strike: spyLevels.gammaFlip, tone: "text-amber-300" },
+  ];
+
+  const mapRows = (gex: GexStructure | null): GexRow[] => {
+    if (!gex) return [];
+    if (windowPct == null) return gex.rows;
+    const w = gex.spot * Math.max(windowPct, 0.015);
+    return gex.rows.filter((r) => Math.abs(r.strike - gex.spot) <= w);
+  };
+
 
   return (
     <div className="space-y-2">
@@ -768,22 +936,36 @@ export function InstitutionalDashboard({
             </span>
           </div>
         </div>
+        <p className="text-[10px] text-muted-foreground">
+          Click any level to see why it exists, the positioning behind it, whether it is
+          strengthening, and the estimated dealer hedging behaviour.
+        </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <LevelList title={`SPX Institutional — ${wallMode === "active" ? "Active" : "Structural"} OI`} tone="primary">
-            <LevelRow label="SPX Call Wall" value={spxActiveOI?.callWall ?? null} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelRow label="SPX Put Wall" value={spxActiveOI?.putWall ?? null} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelRow label="SPX Magnet" value={spxActiveOI?.magnet ?? null} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelRow label="SPX Gamma Wall" value={spxGex?.gammaWall ?? null} spot={spxGex?.spot ?? null} method="GEX" />
-            <LevelRow label="SPX Gamma Flip" value={spxGex?.gammaFlip ?? null} spot={spxGex?.spot ?? null} method="GEX" />
+            <LevelDetailRow label="SPX Call Wall" detail={spxDetails.callWall ?? null} value={spxLevels.callWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPX Put Wall" detail={spxDetails.putWall ?? null} value={spxLevels.putWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPX Magnet" detail={spxDetails.magnet ?? null} value={spxLevels.magnet} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPX Gamma Wall" detail={spxDetails.gammaWall ?? null} value={spxLevels.gammaWall} spot={spxGex?.spot ?? null} method="GEX" />
+            <LevelDetailRow label="SPX Gamma Flip" detail={spxDetails.gammaFlip ?? null} value={spxLevels.gammaFlip} spot={spxGex?.spot ?? null} method="GEX" />
           </LevelList>
           <LevelList title={`SPY Confirmation — ${wallMode === "active" ? "Active" : "Structural"} OI`}>
-            <LevelRow label="SPY Call Wall" value={spyActiveOI?.callWall ?? null} spot={spot} method="OI" mode={wallMode} />
-            <LevelRow label="SPY Put Wall" value={spyActiveOI?.putWall ?? null} spot={spot} method="OI" mode={wallMode} />
-            <LevelRow label="SPY Magnet" value={spyActiveOI?.magnet ?? null} spot={spot} method="OI" mode={wallMode} />
-            <LevelRow label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} method="GEX" />
-            <LevelRow label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} method="GEX" />
+            <LevelDetailRow label="SPY Call Wall" detail={spyDetails.callWall ?? null} value={spyLevels.callWall} spot={spot} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPY Put Wall" detail={spyDetails.putWall ?? null} value={spyLevels.putWall} spot={spot} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPY Magnet" detail={spyDetails.magnet ?? null} value={spyLevels.magnet} spot={spot} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPY Gamma Wall" detail={spyDetails.gammaWall ?? null} value={spyLevels.gammaWall} spot={spot} method="GEX" />
+            <LevelDetailRow label="SPY Gamma Flip" detail={spyDetails.gammaFlip ?? null} value={spyLevels.gammaFlip} spot={spot} method="GEX" />
           </LevelList>
         </div>
+        {/* Compact structure map — why these strikes matter */}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {spxGex && (
+            <LevelStructureMap symbol="SPX" rows={mapRows(spxGex)} spot={spxGex.spot} markers={spxMarkers} />
+          )}
+          {spyGex && (
+            <LevelStructureMap symbol="SPY" rows={mapRows(spyGex)} spot={spyGex.spot} markers={spyMarkers} />
+          )}
+        </div>
+
         {/* Audit line — which expiration & strikes were actually used */}
         {spxConfirm?.spxChain && spxActiveOI && (() => {
           const ch = spxConfirm.spxChain;
@@ -936,7 +1118,25 @@ export function InstitutionalDashboard({
 
 // -------- small bits --------
 
+/**
+ * Index the previous stored snapshot's strikes for a symbol so level details
+ * can show OI/GEX change. Prefers the same expiration; falls back to the most
+ * recent prior row when the expiration rolled.
+ */
+function buildPriorMap(
+  rows: Array<{ expiration: string; strikes: SnapStrike[] }> | undefined,
+  expiration: string | undefined,
+): Map<number, SnapStrike> | null {
+  if (!rows?.length) return null;
+  const row = (expiration && rows.find((r) => r.expiration === expiration)) || rows[0];
+  if (!row?.strikes?.length) return null;
+  const m = new Map<number, SnapStrike>();
+  for (const s of row.strikes) m.set(s.k, s);
+  return m;
+}
+
 function fmtInt(n: number | null | undefined): string {
+
   if (n == null || !isFinite(n)) return "—";
   return Math.round(n).toLocaleString();
 }
@@ -1263,7 +1463,13 @@ function VerificationStrip({
     latestDate: string | null;
     priorDate: string | null;
     priorIsDailyClose: boolean;
-    comparisonMode: "exact" | "prior-day-cross-exp" | "latest-historical" | "none";
+    comparisonMode:
+      | "exact"
+      | "prior-day-cross-exp"
+      | "latest-historical"
+      | "same-day-intraday"
+      | "none";
+
     comparisonLabel: string;
     spyMatchDetails: Array<{ expiration: string; matchKind: string; priorExpiration: string | null; priorDate: string | null; priorIsDailyClose: boolean }>;
     spxMatchDetails: Array<{ expiration: string; matchKind: string; priorExpiration: string | null; priorDate: string | null; priorIsDailyClose: boolean }>;

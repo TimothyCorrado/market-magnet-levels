@@ -80,13 +80,36 @@ export const saveChainSnapshot = createServerFn({ method: "POST" })
       });
 
     if (error) throw new Error(error.message);
+
+    // Durability: intraday snapshots are upserted on a single row per day, so
+    // the latest write would otherwise erase the earlier one. Keep an
+    // hour-bucketed copy as well so same-day positioning changes survive
+    // refreshes, redeploys and new sessions, and so a prior baseline is never
+    // overwritten before the diff is computed.
+    if (snap_type === "intraday") {
+      const etHour = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        hour: "2-digit",
+        hour12: false,
+      }).format(now);
+      const { error: hourErr } = await supabaseAdmin
+        .from("chain_snapshots" as never)
+        .upsert({ ...payload, snap_type: `intraday_h${etHour}` } as never, {
+          onConflict: "symbol,expiration,snap_date,snap_type",
+        });
+      // Non-fatal: the primary snapshot already persisted.
+      if (hourErr) console.warn("[snapshot] hourly bucket failed:", hourErr.message);
+    }
+
     return { ok: true, snap_date, snap_type };
   });
+
 
 export type ComparisonMode =
   | "exact"
   | "prior-day-cross-exp"
   | "latest-historical"
+  | "same-day-intraday"
   | "none";
 
 export type PositioningDiffResult = {
@@ -105,7 +128,7 @@ export type PositioningDiffResult = {
   /** Per-today-expiration diagnostics. */
   matchDetails: Array<{
     expiration: string;
-    matchKind: "exact" | "prior-day-cross-exp" | "latest-historical" | "none";
+    matchKind: "exact" | "prior-day-cross-exp" | "latest-historical" | "same-day-intraday" | "none";
     priorExpiration: string | null;
     priorDate: string | null;
     priorCapturedAt: string | null;
@@ -180,6 +203,7 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
     const matchDetails: PositioningDiffResult["matchDetails"] = [];
     let anyExact = false;
     let anyCrossExp = false;
+    let anySameDay = false;
     let priorIsDailyCloseAgg = true;
     let priorDateAgg: string | null = null;
 
@@ -226,6 +250,38 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
         continue;
       }
 
+      // Tier 4: no earlier trading day stored yet — fall back to an earlier
+      // hour-bucketed snapshot from today so positioning change is still
+      // measurable on the very first session.
+      const sameDayEarlier = all
+        .filter(
+          (r) =>
+            r.snap_date === latestDate &&
+            r.expiration === t.expiration &&
+            String(r.snap_type).startsWith("intraday_h") &&
+            r.captured_at &&
+            t.captured_at &&
+            new Date(t.captured_at).getTime() - new Date(r.captured_at).getTime() >
+              20 * 60 * 1000,
+        )
+        .sort((a, b) => (a.captured_at < b.captured_at ? 1 : -1));
+      if (sameDayEarlier.length > 0) {
+        const pick = sameDayEarlier[0];
+        prior.push(pick);
+        priorIsDailyCloseAgg = false;
+        if (!priorDateAgg || pick.snap_date > priorDateAgg) priorDateAgg = pick.snap_date;
+        anySameDay = true;
+        matchDetails.push({
+          expiration: t.expiration,
+          matchKind: "same-day-intraday",
+          priorExpiration: pick.expiration,
+          priorDate: pick.snap_date,
+          priorCapturedAt: pick.captured_at ?? null,
+          priorIsDailyClose: false,
+        });
+        continue;
+      }
+
       matchDetails.push({
         expiration: t.expiration,
         matchKind: "none",
@@ -251,6 +307,9 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
         comparisonMode = "latest-historical";
         comparisonLabel = "Latest Historical Snapshot";
       }
+    } else if (anySameDay) {
+      comparisonMode = "same-day-intraday";
+      comparisonLabel = "Earlier Snapshot Today (intraday)";
     }
 
     const maxTs = (rows: ChainSnapshotRow[]): string | null => {
