@@ -923,22 +923,36 @@ export function InstitutionalDashboard({
             </span>
           </div>
         </div>
+        <p className="text-[10px] text-muted-foreground">
+          Click any level to see why it exists, the positioning behind it, whether it is
+          strengthening, and the estimated dealer hedging behaviour.
+        </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <LevelList title={`SPX Institutional — ${wallMode === "active" ? "Active" : "Structural"} OI`} tone="primary">
-            <LevelRow label="SPX Call Wall" value={spxActiveOI?.callWall ?? null} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelRow label="SPX Put Wall" value={spxActiveOI?.putWall ?? null} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelRow label="SPX Magnet" value={spxActiveOI?.magnet ?? null} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelRow label="SPX Gamma Wall" value={spxGex?.gammaWall ?? null} spot={spxGex?.spot ?? null} method="GEX" />
-            <LevelRow label="SPX Gamma Flip" value={spxGex?.gammaFlip ?? null} spot={spxGex?.spot ?? null} method="GEX" />
+            <LevelDetailRow label="SPX Call Wall" detail={spxDetails.callWall ?? null} value={spxLevels.callWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPX Put Wall" detail={spxDetails.putWall ?? null} value={spxLevels.putWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPX Magnet" detail={spxDetails.magnet ?? null} value={spxLevels.magnet} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPX Gamma Wall" detail={spxDetails.gammaWall ?? null} value={spxLevels.gammaWall} spot={spxGex?.spot ?? null} method="GEX" />
+            <LevelDetailRow label="SPX Gamma Flip" detail={spxDetails.gammaFlip ?? null} value={spxLevels.gammaFlip} spot={spxGex?.spot ?? null} method="GEX" />
           </LevelList>
           <LevelList title={`SPY Confirmation — ${wallMode === "active" ? "Active" : "Structural"} OI`}>
-            <LevelRow label="SPY Call Wall" value={spyActiveOI?.callWall ?? null} spot={spot} method="OI" mode={wallMode} />
-            <LevelRow label="SPY Put Wall" value={spyActiveOI?.putWall ?? null} spot={spot} method="OI" mode={wallMode} />
-            <LevelRow label="SPY Magnet" value={spyActiveOI?.magnet ?? null} spot={spot} method="OI" mode={wallMode} />
-            <LevelRow label="SPY Gamma Wall" value={spyGex?.gammaWall ?? null} spot={spot} method="GEX" />
-            <LevelRow label="SPY Gamma Flip" value={spyGex?.gammaFlip ?? null} spot={spot} method="GEX" />
+            <LevelDetailRow label="SPY Call Wall" detail={spyDetails.callWall ?? null} value={spyLevels.callWall} spot={spot} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPY Put Wall" detail={spyDetails.putWall ?? null} value={spyLevels.putWall} spot={spot} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPY Magnet" detail={spyDetails.magnet ?? null} value={spyLevels.magnet} spot={spot} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPY Gamma Wall" detail={spyDetails.gammaWall ?? null} value={spyLevels.gammaWall} spot={spot} method="GEX" />
+            <LevelDetailRow label="SPY Gamma Flip" detail={spyDetails.gammaFlip ?? null} value={spyLevels.gammaFlip} spot={spot} method="GEX" />
           </LevelList>
         </div>
+        {/* Compact structure map — why these strikes matter */}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {spxGex && (
+            <LevelStructureMap symbol="SPX" rows={mapRows(spxGex)} spot={spxGex.spot} markers={spxMarkers} />
+          )}
+          {spyGex && (
+            <LevelStructureMap symbol="SPY" rows={mapRows(spyGex)} spot={spyGex.spot} markers={spyMarkers} />
+          )}
+        </div>
+
         {/* Audit line — which expiration & strikes were actually used */}
         {spxConfirm?.spxChain && spxActiveOI && (() => {
           const ch = spxConfirm.spxChain;
