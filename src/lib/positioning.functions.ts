@@ -80,8 +80,30 @@ export const saveChainSnapshot = createServerFn({ method: "POST" })
       });
 
     if (error) throw new Error(error.message);
+
+    // Durability: intraday snapshots are upserted on a single row per day, so
+    // the latest write would otherwise erase the earlier one. Keep an
+    // hour-bucketed copy as well so same-day positioning changes survive
+    // refreshes, redeploys and new sessions, and so a prior baseline is never
+    // overwritten before the diff is computed.
+    if (snap_type === "intraday") {
+      const etHour = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        hour: "2-digit",
+        hour12: false,
+      }).format(now);
+      const { error: hourErr } = await supabaseAdmin
+        .from("chain_snapshots" as never)
+        .upsert({ ...payload, snap_type: `intraday_h${etHour}` } as never, {
+          onConflict: "symbol,expiration,snap_date,snap_type",
+        });
+      // Non-fatal: the primary snapshot already persisted.
+      if (hourErr) console.warn("[snapshot] hourly bucket failed:", hourErr.message);
+    }
+
     return { ok: true, snap_date, snap_type };
   });
+
 
 export type ComparisonMode =
   | "exact"
