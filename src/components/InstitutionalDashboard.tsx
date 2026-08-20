@@ -407,6 +407,152 @@ export function InstitutionalDashboard({
     [scopedBiasChanges, spot, hasPrior],
   );
 
+  // ── Level detail ("why this level exists") ────────────────────────────────
+  // Uses the levels already computed above — no recalculation of the walls.
+  const spxPriorMap = useMemo(
+    () => buildPriorMap(spxDiff.data?.prior, spxConfirm?.spxChain?.expiration),
+    [spxDiff.data, spxConfirm?.spxChain?.expiration],
+  );
+  const spyPriorMap = useMemo(
+    () => buildPriorMap(spyDiff.data?.prior, data.expiration),
+    [spyDiff.data, data.expiration],
+  );
+
+  const spxLevels = {
+    callWall: spxActiveOI?.callWall ?? null,
+    putWall: spxActiveOI?.putWall ?? null,
+    magnet: spxActiveOI?.magnet ?? null,
+    gammaWall: spxGex?.gammaWall ?? null,
+    gammaFlip: spxGex?.gammaFlip ?? null,
+  };
+  const spyLevels = {
+    callWall: spyActiveOI?.callWall ?? null,
+    putWall: spyActiveOI?.putWall ?? null,
+    magnet: spyActiveOI?.magnet ?? null,
+    gammaWall: spyGex?.gammaWall ?? null,
+    gammaFlip: spyGex?.gammaFlip ?? null,
+  };
+
+  const spxDetails = useMemo(() => {
+    const chain = spxConfirm?.spxChain;
+    if (!chain || !spxGex) return {} as Record<LevelType, LevelDetail | null>;
+    const out = {} as Record<LevelType, LevelDetail | null>;
+    (Object.keys(spxLevels) as LevelType[]).forEach((k) => {
+      out[k] = buildLevelDetail({
+        symbol: "SPX",
+        type: k,
+        strike: spxLevels[k],
+        chain,
+        gex: spxGex,
+        spot: spxGex.spot,
+        windowPct: k === "gammaFlip" ? null : windowPct,
+        prior: spxPriorMap,
+        confirmation: buildCrossConfirmation({
+          symbol: "SPX",
+          strike: spxLevels[k],
+          counterpartSymbol: "SPY",
+          counterpartStrike: spyLevels[k],
+          ratio,
+        }),
+      });
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spxConfirm?.spxChain, spxGex, spxActiveOI, spyActiveOI, spyGex, windowPct, spxPriorMap, ratio]);
+
+  const spyDetails = useMemo(() => {
+    if (!spyGex) return {} as Record<LevelType, LevelDetail | null>;
+    const out = {} as Record<LevelType, LevelDetail | null>;
+    (Object.keys(spyLevels) as LevelType[]).forEach((k) => {
+      out[k] = buildLevelDetail({
+        symbol: "SPY",
+        type: k,
+        strike: spyLevels[k],
+        chain: data,
+        gex: spyGex,
+        spot: spyGex.spot,
+        windowPct: k === "gammaFlip" ? null : windowPct,
+        prior: spyPriorMap,
+        confirmation: buildCrossConfirmation({
+          symbol: "SPY",
+          strike: spyLevels[k],
+          counterpartSymbol: "SPX",
+          counterpartStrike: spxLevels[k],
+          ratio,
+        }),
+      });
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, spyGex, spyActiveOI, spxActiveOI, spxGex, windowPct, spyPriorMap, ratio]);
+
+  // Dev-only validation logging for the level math (never rendered in prod UI).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    const audit = (
+      sym: string,
+      gex: GexStructure | null,
+      levels: Record<string, number | null>,
+      details: Record<string, LevelDetail | null>,
+    ) => {
+      if (!gex) return;
+      const rows = windowPct == null
+        ? gex.rows
+        : gex.rows.filter((r) => Math.abs(r.strike - gex.spot) <= gex.spot * windowPct);
+      const maxCall = rows.reduce((b, r) => (!b || r.callOI > b.callOI ? r : b), rows[0]);
+      const maxPut = rows.reduce((b, r) => (!b || r.putOI > b.putOI ? r : b), rows[0]);
+      const maxTotal = rows.reduce(
+        (b, r) => (!b || r.callOI + r.putOI > b.callOI + b.putOI ? r : b),
+        rows[0],
+      );
+      // eslint-disable-next-line no-console
+      console.debug(`[levels:${sym}]`, {
+        windowPct,
+        rowsInScope: rows.length,
+        spot: gex.spot,
+        levels,
+        callWallMatchesMaxCallOI: levels.callWall === maxCall?.strike,
+        putWallMatchesMaxPutOI: levels.putWall === maxPut?.strike,
+        magnetMatchesMaxTotalOI: levels.magnet === maxTotal?.strike,
+        gammaFlipReason: gex.gammaFlipDebug?.reason,
+        netGexSignAtFlip: gex.gammaFlip,
+        oiChangeSource: "chain_snapshots (open interest only — never intraday volume)",
+        details: Object.fromEntries(
+          Object.entries(details).map(([k, d]) => [
+            k,
+            d ? { strike: d.strike, strength: d.strength, change: d.changeStatus } : null,
+          ]),
+        ),
+      });
+    };
+    audit("SPX", spxGex, spxLevels, spxDetails);
+    audit("SPY", spyGex, spyLevels, spyDetails);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spxDetails, spyDetails, windowPct]);
+
+  const spxMarkers: MapMarker[] = [
+    { label: "SPX Call Wall", short: "CW", strike: spxLevels.callWall, tone: "text-emerald-300" },
+    { label: "SPX Put Wall", short: "PW", strike: spxLevels.putWall, tone: "text-rose-300" },
+    { label: "SPX Magnet", short: "MAG", strike: spxLevels.magnet, tone: "text-sky-300" },
+    { label: "SPX Gamma Wall", short: "GW", strike: spxLevels.gammaWall, tone: "text-magnet" },
+    { label: "SPX Gamma Flip", short: "FLIP", strike: spxLevels.gammaFlip, tone: "text-amber-300" },
+  ];
+  const spyMarkers: MapMarker[] = [
+    { label: "SPY Call Wall", short: "CW", strike: spyLevels.callWall, tone: "text-emerald-300" },
+    { label: "SPY Put Wall", short: "PW", strike: spyLevels.putWall, tone: "text-rose-300" },
+    { label: "SPY Magnet", short: "MAG", strike: spyLevels.magnet, tone: "text-sky-300" },
+    { label: "SPY Gamma Wall", short: "GW", strike: spyLevels.gammaWall, tone: "text-magnet" },
+    { label: "SPY Gamma Flip", short: "FLIP", strike: spyLevels.gammaFlip, tone: "text-amber-300" },
+  ];
+
+  const mapRows = (gex: GexStructure | null): GexRow[] => {
+    if (!gex) return [];
+    if (windowPct == null) return gex.rows;
+    const w = gex.spot * Math.max(windowPct, 0.015);
+    return gex.rows.filter((r) => Math.abs(r.strike - gex.spot) <= w);
+  };
+
+
   return (
     <div className="space-y-2">
       <MarketCatalystsCard />
