@@ -8,6 +8,8 @@
 import { useMemo, useState } from "react";
 import type { ContractRow, LevelDetail } from "@/lib/level-detail";
 import { PROVENANCE_NOTE } from "@/lib/level-detail";
+import type { LevelPick, GammaFlipResult } from "@/lib/level-engine";
+
 
 type Filter = "all" | "calls" | "puts" | "largest" | "nearest";
 
