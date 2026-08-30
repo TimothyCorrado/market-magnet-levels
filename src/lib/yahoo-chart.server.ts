@@ -41,6 +41,7 @@ export async function fetchChart(symbol: string): Promise<any | null> {
       const res = await fetch(url, {
         headers: { ...BROWSER_HEADERS, ...(s ? { Cookie: s.cookie } : {}) },
       });
+      console.warn(`[yahoo-chart] ${symbol} attempt ${attempt} status ${res.status} session ${s ? "yes" : "no"}`);
       if (res.ok) return await res.json();
       if (res.status === 401 || res.status === 403) session = null;
       if (res.status !== 429 && res.status < 500) return null;
