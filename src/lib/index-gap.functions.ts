@@ -39,26 +39,24 @@ type Series = {
   sessionDay: string | null;
 };
 
-async function chart(symbol: string): Promise<Series | null> {
+async function quotes(): Promise<Record<string, Series>> {
+  const out: Record<string, Series> = {};
   try {
-    const { fetchChart } = await import("@/lib/yahoo-chart.server");
-    const json: any = await fetchChart(symbol);
-    const r = json?.chart?.result?.[0];
-    if (!r) return null;
-    const price =
-      typeof r.meta?.regularMarketPrice === "number" ? r.meta.regularMarketPrice : null;
-    const ts =
-      typeof r.meta?.regularMarketTime === "number" ? r.meta.regularMarketTime * 1000 : null;
-    const times: number[] = Array.isArray(r.timestamp)
-      ? r.timestamp.map((t: number) => t * 1000)
-      : [];
-    const closes: (number | null)[] = r.indicators?.quote?.[0]?.close ?? [];
-    const sessionDay = ts ? dayCT(ts) : null;
-    return { price, ts, times, closes, sessionDay };
+    const { fetchQuotes } = await import("@/lib/yahoo-chart.server");
+    const q = await fetchQuotes(["SPY", "^XSP", "^GSPC"]);
+    for (const [sym, v] of Object.entries(q)) {
+      out[sym] = {
+        price: v.price,
+        ts: v.ts,
+        times: [],
+        closes: [],
+        sessionDay: v.ts ? dayCT(v.ts) : null,
+      };
+    }
   } catch (e) {
-    console.warn("[index-gap] " + symbol + " error", e);
-    return null;
+    console.warn("[index-gap] quote error", e);
   }
+  return out;
 }
 
 function dayCT(ms: number): string {
