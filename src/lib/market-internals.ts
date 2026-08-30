@@ -409,6 +409,7 @@ export function analyzeInternals(input: {
       input.perps?.[HL_SP500],
       { changePct: spyChg, prevClose: spyQ?.prevClose ?? null },
       "S&P 500",
+      cashLive,
     ),
     nvda: nvdaFocus({
       quotes,
@@ -417,6 +418,7 @@ export function analyzeInternals(input: {
       spyChangePct: spyChg,
       levelNote: cashLive && nvdaSignal?.level ? nvdaSignal.headline : null,
       perp: input.perps?.[HL_NVDA],
+      cashLive,
     }),
     sectors,
     levelWatch: alerts,
@@ -519,6 +521,7 @@ export function analyzePerp(
   ctx: PerpCtx | null | undefined,
   cash: { changePct: number | null; prevClose: number | null } | null,
   label: string,
+  cashLive = true,
 ): PerpRead {
   if (!ctx || ctx.mark == null) {
     return {
@@ -532,7 +535,7 @@ export function analyzePerp(
   const impliedPrice = prevClose != null && chg != null ? prevClose * (1 + chg / 100) : null;
   const impliedGap = impliedPrice != null && prevClose != null ? impliedPrice - prevClose : null;
 
-  const cashChg = cash?.changePct ?? null;
+  const cashChg = cashLive ? (cash?.changePct ?? null) : null;
   const verdict: PerpRead["verdict"] =
     chg == null || cashChg == null
       ? "NO DATA"
@@ -548,8 +551,9 @@ export function analyzePerp(
     fund > 3 || prem > 0.05 ? "LONGS PAYING" : fund < -3 || prem < -0.05 ? "SHORTS PAYING" : "BALANCED";
 
   const dirWord = chg == null ? "flat" : chg > FLAT ? "bid" : chg < -FLAT ? "offered" : "flat";
-  const note =
-    verdict === "DIVERGENCE"
+  const note = !cashLive
+    ? `${label} perp is the only live feed — cash market is closed, treat as weekend price discovery.`
+    : verdict === "DIVERGENCE"
       ? `24/7 ${label} perp is ${dirWord} against the cash session — watch for a catch-up move.`
       : positioning === "LONGS PAYING"
         ? `${label} perp trading at a premium with longs paying funding — crowded upside.`
@@ -584,6 +588,7 @@ export function nvdaFocus(input: {
   /** Headline from the time-based level engine, if a tracked level is in play. */
   levelNote: string | null;
   perp: PerpCtx | null | undefined;
+  cashLive?: boolean;
 }): NvdaFocus {
   const q = input.quotes["NVDA"];
   const c = input.contribs.find((x) => x.symbol === "NVDA") ?? null;
@@ -624,6 +629,11 @@ export function nvdaFocus(input: {
     role,
     roleLabel,
     levelNote,
-    perp: analyzePerp(input.perp, { changePct: q?.changePct ?? null, prevClose: q?.prevClose ?? null }, "NVDA"),
+    perp: analyzePerp(
+      input.perp,
+      { changePct: q?.changePct ?? null, prevClose: q?.prevClose ?? null },
+      "NVDA",
+      input.cashLive ?? true,
+    ),
   };
 }
