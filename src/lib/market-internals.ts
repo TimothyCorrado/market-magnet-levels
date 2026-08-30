@@ -282,11 +282,13 @@ export function analyzeInternals(input: {
           ? `${dirWord} — Mixed Participation`
           : `${dirWord} — Concentrated ${techLed ? "Tech " : ""}Leadership`;
 
-  // ---- sector reversal pressure on the current move
-  const leadRisk = sectors
-    .filter((s) => s.changePct != null && Math.sign(s.changePct) === (dir || 1))
-    .reduce((a, s) => Math.max(a, s.risk * (s.driverSharePct / 100)), 0);
-  const reversalRiskLabel = leadRisk >= 30 ? "Elevated" : leadRisk >= 15 ? "Moderate" : "Low";
+  // ---- reversal pressure: confirmed counter-trend reactions at tracked levels
+  const counter = levelWatch.filter(
+    (s) => s.tone !== "NEUTRAL" && (dir >= 0 ? s.tone === "RED" : s.tone === "GREEN"),
+  );
+  const counterWeight = counter.reduce((a, s) => Math.max(a, s.driverSharePct + (s.isDriver ? 25 : 0)), 0);
+  const reversalRiskLabel = counter.length && counterWeight >= 20 ? "Elevated" : counter.length ? "Moderate" : "Low";
+
 
   // ---- trend quality (participation & confirmation behind the CURRENT move)
   const parts = [
