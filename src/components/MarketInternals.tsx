@@ -38,6 +38,7 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
   const fn = useServerFn(fetchInternals);
   const [showWhy, setShowWhy] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const historyRef = useRef<{ t: number; breadthUp: number; megaAligned: number; quality: number }[]>([]);
 
   const q = useQuery<InternalsSnapshot>({
@@ -53,9 +54,11 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
     return analyzeInternals({
       quotes: q.data.quotes,
       features: q.data.features,
+      daily: q.data.daily,
       perps: q.data.perps,
       updatedAt: q.data.updatedAt,
     });
+
   }, [q.data]);
 
   const trend = useMemo(() => {
