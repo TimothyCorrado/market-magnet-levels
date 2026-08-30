@@ -718,7 +718,8 @@ export function nvdaFocus(input: {
   weights: Record<string, number>;
   contribs: Contribution[];
   spyChangePct: number | null;
-  features: Record<string, BarFeatures | null>;
+  /** Headline from the time-based level engine, if a tracked level is in play. */
+  levelNote: string | null;
   perp: PerpCtx | null | undefined;
 }): NvdaFocus {
   const q = input.quotes["NVDA"];
@@ -747,26 +748,9 @@ export function nvdaFocus(input: {
             ? "Participating, not dominant"
             : "Flat — not a factor right now";
 
-  // Nearest technical level from intraday bars, if available.
-  const f = input.features["NVDA"] ?? null;
-  let levelNote: string | null = null;
   const price = q?.price ?? null;
-  if (f && price) {
-    const cands: { label: string; v: number | null }[] = [
-      { label: "VWAP", v: f.vwap },
-      { label: "EMA9", v: f.ema9 },
-      { label: "Prev Day High", v: f.prevDayHigh },
-      { label: "Prev Day Low", v: f.prevDayLow },
-      { label: "Opening Range High", v: f.orHigh },
-      { label: "Opening Range Low", v: f.orLow },
-    ].filter((x) => x.v != null && isFinite(x.v as number));
-    if (cands.length) {
-      const near = cands
-        .map((x) => ({ label: x.label, distPct: (((x.v as number) - price) / price) * 100 }))
-        .reduce((a, b) => (Math.abs(b.distPct) < Math.abs(a.distPct) ? b : a));
-      levelNote = `${Math.abs(near.distPct).toFixed(2)}% ${near.distPct >= 0 ? "below" : "above"} ${near.label}`;
-    }
-  }
+  const levelNote = input.levelNote;
+
 
   return {
     price,
