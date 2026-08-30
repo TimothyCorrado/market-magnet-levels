@@ -108,6 +108,10 @@ export type GexStructure = {
   putWall: number | null;         // legacy: strongest −netGEX below spot
   gammaFlip: number | null;       // crossing closest to spot, or null
   gammaFlipDebug: GammaFlipDebug; // full audit trail
+  /** Confidence in the gamma flip level: "none" = no crossing, "low" = crossing
+   *  far from spot or at the edge of the loaded chain, "high" = usable. */
+  gammaFlipConfidence: "high" | "low" | "none";
+  gammaFlipNote: string | null;
   topPosStrike: number | null;
   topNegStrike: number | null;
   largestPositive: number;
@@ -281,6 +285,33 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
 
   const flip: number | null = chosenCrossing?.strike ?? null;
 
+  // Flip reliability: a crossing that lands far from spot, or at the very edge
+  // of the loaded strike ladder, is an artifact of incomplete chain coverage
+  // rather than a tradable level.
+  let gammaFlipConfidence: "high" | "low" | "none" = "none";
+  let gammaFlipNote: string | null = null;
+  if (flip == null) {
+    gammaFlipNote = "No reliable gamma flip nearby";
+  } else {
+    const minStrike = rows.length ? rows[0].strike : null;
+    const maxStrike = rows.length ? rows[rows.length - 1].strike : null;
+    const distPct = spot > 0 ? Math.abs(flip - spot) / spot : Infinity;
+    const atEdge =
+      minStrike != null &&
+      maxStrike != null &&
+      (flip <= minStrike + (maxStrike - minStrike) * 0.02 ||
+        flip >= maxStrike - (maxStrike - minStrike) * 0.02);
+    if (distPct > 0.1) {
+      gammaFlipConfidence = "low";
+      gammaFlipNote = "No reliable gamma flip nearby";
+    } else if (atEdge) {
+      gammaFlipConfidence = "low";
+      gammaFlipNote = "Low confidence — incomplete chain coverage";
+    } else {
+      gammaFlipConfidence = "high";
+    }
+  }
+
   return {
     spot,
     rows,
@@ -290,6 +321,8 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
     putWall: putWallRow?.strike ?? null,
     gammaFlip: flip,
     gammaFlipDebug: { cumulative, crossings, chosen: chosenCrossing, reason: flipReason },
+    gammaFlipConfidence,
+    gammaFlipNote,
     topPosStrike: topPosRow?.strike ?? null,
     topNegStrike: topNegRow?.strike ?? null,
     largestPositive: topPosRow?.netGEX ?? 0,
