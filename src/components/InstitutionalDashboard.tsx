@@ -510,19 +510,20 @@ export function InstitutionalDashboard({
   );
 
   const spxLevels = {
-    callWall: spxActiveOI?.callWall ?? null,
-    putWall: spxActiveOI?.putWall ?? null,
-    magnet: spxActiveOI?.magnet ?? null,
-    gammaWall: spxGex?.gammaWall ?? null,
-    gammaFlip: spxGex?.gammaFlip ?? null,
+    callWall: spxLevelSet?.callWall.strike ?? null,
+    putWall: spxLevelSet?.putWall.strike ?? null,
+    magnet: spxLevelSet?.magnet.strike ?? null,
+    gammaWall: spxLevelSet?.gammaWall.strike ?? null,
+    gammaFlip: spxFlip?.strike ?? null,
   };
   const spyLevels = {
-    callWall: spyActiveOI?.callWall ?? null,
-    putWall: spyActiveOI?.putWall ?? null,
-    magnet: spyActiveOI?.magnet ?? null,
-    gammaWall: spyGex?.gammaWall ?? null,
-    gammaFlip: spyGex?.gammaFlip ?? null,
+    callWall: spyLevelSet?.callWall.strike ?? null,
+    putWall: spyLevelSet?.putWall.strike ?? null,
+    magnet: spyLevelSet?.magnet.strike ?? null,
+    gammaWall: spyLevelSet?.gammaWall.strike ?? null,
+    gammaFlip: spyFlip?.strike ?? null,
   };
+
 
   const spxDetails = useMemo(() => {
     const chain = spxConfirm?.spxChain;
