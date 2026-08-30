@@ -565,8 +565,6 @@ export function InstitutionalDashboard({
 
   return (
     <div className="space-y-2">
-      <MarketCatalystsCard />
-      <MarketNewsCard />
 
 
       {!hasPrior ? (
@@ -1002,6 +1000,9 @@ export function InstitutionalDashboard({
             ))}
           </section>
       )}
+
+      <MarketCatalystsCard />
+      <MarketNewsCard />
 
       {/* ============== FOOTER: Compact Data Verification Strip ============== */}
       <VerificationStrip
