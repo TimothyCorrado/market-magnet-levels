@@ -153,7 +153,8 @@ export function extractBarFeatures(bars: {
   for (const c of closes) ema = ema == null ? c : c * k + ema * (1 - k);
 
   // Fractal swings (3-bar) on the recent session.
-  const scope = todayRows.length >= 12 ? todayRows : rows.slice(-60);
+  // Exclude the two most recent bars: the live bar always looks like a swing.
+  const scope = (todayRows.length >= 14 ? todayRows : rows.slice(-60)).slice(0, -2);
   const swingHighs: number[] = [];
   const swingLows: number[] = [];
   for (let i = 1; i < scope.length - 1; i++) {
@@ -496,7 +497,7 @@ function sectorSignal(
     add("Opening Range High", f.orHigh);
     add("Opening Range Low", f.orLow);
     add("VWAP", f.vwap);
-    for (const [label, arr] of [["Swing High", f.swingHighs], ["Swing Low", f.swingLows]] as const) {
+    for (const [label, arr] of [["Swing Level", f.swingHighs], ["Swing Level", f.swingLows]] as const) {
       const cluster = clusterLevels(arr, price);
       cluster.forEach((c) => add(`${label}${c.tests >= 2 ? ` x${Math.min(c.tests, 5)}` : ""}`, c.price));
     }
@@ -507,7 +508,11 @@ function sectorSignal(
 
   if (!levels.length) return base;
 
-  const withDist = levels.map((l) => ({ ...l, distPct: ((l.price - price) / price) * 100 }));
+  // Drop levels that are effectively the current tick — they carry no information.
+  const withDist = levels
+    .map((l) => ({ ...l, distPct: ((l.price - price) / price) * 100 }))
+    .filter((l) => Math.abs(l.distPct) >= 0.03);
+  if (!withDist.length) return base;
   const nearest = withDist.reduce((a, b) => (Math.abs(b.distPct) < Math.abs(a.distPct) ? b : a));
   const cluster = withDist.filter((l) => Math.abs(l.distPct - nearest.distPct) <= 0.15);
   const dist = Math.abs(nearest.distPct);
