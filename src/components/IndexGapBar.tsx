@@ -39,6 +39,14 @@ function Cell({
   );
 }
 
+function fmtAge(ms: number): string {
+  const m = Math.round(ms / 60_000);
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.round(h / 24)}d`;
+}
+
 export function IndexGapBar({ liveSpy }: { liveSpy: number | null }) {
   const fn = useServerFn(fetchIndexGap);
   const q = useQuery({
