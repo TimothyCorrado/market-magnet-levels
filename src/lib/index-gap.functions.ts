@@ -119,6 +119,12 @@ function calibrate(
     }
   }
 
+  // Quote-only mode (no minute series): the batch quote returns SPY and the
+  // index from one request, so accept them as a pair when the clocks are close.
+  if (!sync && spy.price != null && spy.ts != null && Math.abs(idx.ts - spy.ts) <= 15 * 60_000) {
+    sync = { price: spy.price, ts: spy.ts };
+  }
+
   if (!sync) {
     notes.push(`${symbol}: waiting for synchronized SPY data`);
     return null;
