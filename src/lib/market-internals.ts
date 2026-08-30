@@ -379,13 +379,14 @@ function buildStatusLine(a: {
   leadershipLabel: string;
   qqqVerdict: Internals["qqq"]["verdict"];
   reversalRiskLabel: string;
-  alerts: SectorSignal[];
+  alerts: LevelSignal[];
   concentration: Internals["concentration"];
 }): string {
-  const high = a.alerts.find((s) => s.priority === "HIGH");
-  if (high) {
-    return `${a.dir >= 0 ? "Bullish" : "Bearish"} but ${high.symbol} is at a decision level — reversal risk rising.`;
+  const flagged = a.alerts.find((s) => s.tone !== "NEUTRAL");
+  if (flagged) {
+    return `${flagged.symbol}: ${flagged.headline}.`;
   }
+
   if (a.dir === 0) return "Mixed / low conviction — no dominant participation.";
   const broad = a.leadership === "BROAD" || a.leadership === "MODERATELY BROAD";
   if (broad && a.qqqVerdict !== "DIVERGENCE") {
