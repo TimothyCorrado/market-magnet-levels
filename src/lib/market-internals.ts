@@ -4,9 +4,14 @@
 //   DIRECT CONTRIBUTION — constituent weight x stock move (mega-caps only)
 //   BREADTH             — how many names / sectors participate
 //   QQQ CONFIRMATION    — independent confirmation, never a constituent
-//   SECTOR REVERSAL     — proximity/reaction to technical levels
+//   LEVEL WATCH         — reaction to objective time-based highs/lows only
 // TREND QUALITY combines them into "how well supported is the CURRENT move",
 // which is explicitly NOT a directional prediction.
+
+import { evaluateLevels, type DailyBar, type LevelSignal } from "@/lib/level-watch";
+
+export type { DailyBar, LevelSignal };
+
 
 export type Quote = {
   symbol: string;
@@ -22,21 +27,10 @@ export type Quote = {
 };
 
 export type BarFeatures = {
-  vwap: number | null;
-  ema9: number | null;
-  prevDayHigh: number | null;
-  prevDayLow: number | null;
-  preHigh: number | null;
-  preLow: number | null;
-  orHigh: number | null;
-  orLow: number | null;
-  swingHighs: number[];
-  swingLows: number[];
   /** Recent 5-minute bars, oldest → newest (max 12). */
   recent: { t: number; o: number; h: number; l: number; c: number; v: number }[];
-  momentumSlowing: boolean;
-  volumeFading: boolean;
 };
+
 
 /** Hyperliquid HIP-3 perp asset context (24/7 extended-hours proxy). */
 export type PerpCtx = {
@@ -108,6 +102,7 @@ export function estimateWeights(quotes: Record<string, Quote>): {
 
 // ---------------------------------------------------------------- bar features
 
+/** Keeps only the recent 5-minute bars used to confirm reactions at time-based levels. */
 export function extractBarFeatures(bars: {
   t: number[];
   o: (number | null)[];
@@ -122,95 +117,32 @@ export function extractBarFeatures(bars: {
     if (o == null || h == null || l == null || c == null) continue;
     rows.push({ t: bars.t[i], o, h, l, c, v: bars.v[i] ?? 0 });
   }
-  if (rows.length < 5) return null;
-
-  const dayOf = (ms: number) =>
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "America/New_York",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date(ms));
-  const minutesET = (ms: number) => {
-    const p = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).formatToParts(new Date(ms));
-    const h = Number(p.find((x) => x.type === "hour")?.value ?? 0);
-    const m = Number(p.find((x) => x.type === "minute")?.value ?? 0);
-    return h * 60 + m;
-  };
-
-  const today = dayOf(rows[rows.length - 1].t);
-  const todayRows = rows.filter((r) => dayOf(r.t) === today);
-  const priorRows = rows.filter((r) => dayOf(r.t) !== today);
-
-  const rth = todayRows.filter((r) => minutesET(r.t) >= 570 && minutesET(r.t) < 960);
-  const pre = todayRows.filter((r) => minutesET(r.t) < 570);
-  const priorRth = priorRows.filter((r) => minutesET(r.t) >= 570 && minutesET(r.t) < 960);
-  const openRange = rth.filter((r) => minutesET(r.t) < 600); // first 30 minutes
-
-  const maxOf = (a: typeof rows) => (a.length ? Math.max(...a.map((r) => r.h)) : null);
-  const minOf = (a: typeof rows) => (a.length ? Math.min(...a.map((r) => r.l)) : null);
-
-  // Session VWAP over RTH bars.
-  let pv = 0;
-  let vol = 0;
-  for (const r of rth) {
-    const tp = (r.h + r.l + r.c) / 3;
-    pv += tp * (r.v || 1);
-    vol += r.v || 1;
-  }
-  const vwap = vol > 0 ? pv / vol : null;
-
-  // EMA9 on 5-minute closes.
-  const closes = rows.map((r) => r.c);
-  let ema: number | null = null;
-  const k = 2 / (9 + 1);
-  for (const c of closes) ema = ema == null ? c : c * k + ema * (1 - k);
-
-  // Fractal swings (3-bar) on the recent session.
-  // Exclude the two most recent bars: the live bar always looks like a swing.
-  const scope = (todayRows.length >= 14 ? todayRows : rows.slice(-60)).slice(0, -2);
-  const swingHighs: number[] = [];
-  const swingLows: number[] = [];
-  for (let i = 1; i < scope.length - 1; i++) {
-    if (scope[i].h >= scope[i - 1].h && scope[i].h >= scope[i + 1].h) swingHighs.push(scope[i].h);
-    if (scope[i].l <= scope[i - 1].l && scope[i].l <= scope[i + 1].l) swingLows.push(scope[i].l);
-  }
-
-  const recent = rows.slice(-12);
-  const ranges = recent.slice(-4).map((r) => Math.abs(r.c - r.o));
-  const momentumSlowing =
-    ranges.length === 4 && ranges[3] < ranges[1] && ranges[2] <= ranges[0] * 1.1;
-  const vols = recent.slice(-6).map((r) => r.v);
-  const volumeFading =
-    vols.length === 6 && vols.slice(3).reduce((a, b) => a + b, 0) < vols.slice(0, 3).reduce((a, b) => a + b, 0);
-
-  return {
-    vwap,
-    ema9: ema,
-    prevDayHigh: maxOf(priorRth),
-    prevDayLow: minOf(priorRth),
-    preHigh: maxOf(pre),
-    preLow: minOf(pre),
-    orHigh: maxOf(openRange),
-    orLow: minOf(openRange),
-    swingHighs,
-    swingLows,
-    recent,
-    momentumSlowing,
-    volumeFading,
-  };
+  if (rows.length < 3) return null;
+  return { recent: rows.slice(-12) };
 }
+
+/** Converts raw daily bars into the shape the level engine expects. */
+export function extractDailyBars(bars: {
+  t: number[];
+  h: (number | null)[];
+  l: (number | null)[];
+  c: (number | null)[];
+}): DailyBar[] {
+  const out: DailyBar[] = [];
+  for (let i = 0; i < bars.t.length; i++) {
+    const h = bars.h[i], l = bars.l[i], c = bars.c[i];
+    if (h == null || l == null || c == null) continue;
+    out.push({ t: bars.t[i], h, l, c });
+  }
+  return out;
+}
+
 
 // ------------------------------------------------------------------- analysis
 
 export type Contribution = { symbol: string; changePct: number; weightPct: number; pp: number };
 
-export type SectorSignal = {
+export type SectorRead = {
   symbol: string;
   name: string;
   price: number | null;
@@ -218,21 +150,6 @@ export type SectorSignal = {
   spWeight: number;
   /** Share (%) of the tracked sector move that this sector accounts for. */
   driverSharePct: number;
-  status:
-    | "HEALTHY"
-    | "WATCH_RESISTANCE"
-    | "WATCH_SUPPORT"
-    | "REJECTION"
-    | "BOUNCE"
-    | "BREAKOUT"
-    | "BREAKDOWN";
-  statusLabel: string;
-  nearestLabel: string | null;
-  distancePct: number | null;
-  risk: number;
-  reasons: string[];
-  priority: "HIGH" | "MEDIUM" | "LOW";
-  partial: boolean;
 };
 
 export type Internals = {
@@ -246,20 +163,22 @@ export type Internals = {
   contributors: Contribution[];
   detractors: Contribution[];
   megaAligned: { aligned: number; total: number };
-  breadth: { up: number; down: number; flat: number; strongest: SectorSignal | null; weakest: SectorSignal | null };
+  breadth: { up: number; down: number; flat: number; strongest: SectorRead | null; weakest: SectorRead | null };
   concentration: { symbol: string | null; sharePct: number; level: "LOW" | "MODERATE" | "HIGH"; note: string | null };
   leadership: "BROAD" | "MODERATELY BROAD" | "MIXED" | "CONCENTRATED" | "HIGHLY CONCENTRATED";
   leadershipLabel: string;
   trendQuality: { score: number; label: string; parts: { label: string; value: string; points: number }[] };
   perp: PerpRead;
   nvda: NvdaFocus;
-  sectors: SectorSignal[];
-  alerts: SectorSignal[];
+  sectors: SectorRead[];
+  /** Sector ETFs + NVDA evaluated against objective time-based highs/lows. */
+  levelWatch: LevelSignal[];
   statusLine: string;
   weightsSource: "live-market-cap" | "fallback";
   partial: string[];
   updatedAt: string;
 };
+
 
 const FLAT = 0.05; // |%| below this counts as flat
 
@@ -267,6 +186,8 @@ export function analyzeInternals(input: {
   quotes: Record<string, Quote>;
   features: Record<string, BarFeatures | null>;
   perps?: Record<string, PerpCtx>;
+  /** ~6 months of daily bars per symbol for the time-based level engine. */
+  daily?: Record<string, DailyBar[]>;
   updatedAt: string;
 }): Internals {
   const { quotes, features } = input;
@@ -297,8 +218,15 @@ export function analyzeInternals(input: {
   ).length;
   const megaAligned = { aligned: alignedCount, total: contribs.length };
 
-  // ---- sector breadth + reversal watch
-  const sectors = SECTORS.map((s) => sectorSignal(s, quotes[s.symbol], features[s.symbol] ?? null));
+  // ---- sector breadth
+  const sectors: SectorRead[] = SECTORS.map((s) => ({
+    symbol: s.symbol,
+    name: s.name,
+    price: quotes[s.symbol]?.price ?? null,
+    changePct: quotes[s.symbol]?.changePct ?? null,
+    spWeight: s.spWeight,
+    driverSharePct: 0,
+  }));
   const graded = sectors.filter((s) => s.changePct != null);
   const up = graded.filter((s) => (s.changePct as number) > FLAT).length;
   const down = graded.filter((s) => (s.changePct as number) < -FLAT).length;
@@ -313,6 +241,40 @@ export function analyzeInternals(input: {
     if (s.changePct == null || totalSectorMove <= 0) continue;
     s.driverSharePct = (Math.abs(s.changePct * s.spWeight) / totalSectorMove) * 100;
   }
+
+  // ---- time-based level watch (sectors + NVDA as a priority driver)
+  const daily = input.daily ?? {};
+  const nvdaShare = (() => {
+    const c = contribs.find((x) => x.symbol === "NVDA");
+    const totalAbs = contribs.reduce((a, x) => a + Math.abs(x.pp), 0);
+    return c && totalAbs > 0 ? (Math.abs(c.pp) / totalAbs) * 100 : 0;
+  })();
+
+  const levelWatch: LevelSignal[] = [
+    ...sectors.map((s) =>
+      evaluateLevels({
+        symbol: s.symbol,
+        name: s.name,
+        spWeight: s.spWeight,
+        driverSharePct: s.driverSharePct,
+        quote: quotes[s.symbol],
+        daily: daily[s.symbol] ?? null,
+        intraday: features[s.symbol]?.recent ?? null,
+      }),
+    ),
+    evaluateLevels({
+      symbol: "NVDA",
+      name: "NVIDIA",
+      spWeight: (weights["NVDA"] ?? 0) / 100,
+      driverSharePct: nvdaShare,
+      isDriver: nvdaShare >= 20,
+      quote: quotes["NVDA"],
+      daily: daily["NVDA"] ?? null,
+      intraday: features["NVDA"]?.recent ?? null,
+    }),
+  ];
+  const nvdaSignal = levelWatch[levelWatch.length - 1];
+
 
   // ---- QQQ confirmation (independent; not a constituent)
   const qqqChg = qqqQ?.changePct ?? null;
@@ -368,11 +330,13 @@ export function analyzeInternals(input: {
           ? `${dirWord} — Mixed Participation`
           : `${dirWord} — Concentrated ${techLed ? "Tech " : ""}Leadership`;
 
-  // ---- sector reversal pressure on the current move
-  const leadRisk = sectors
-    .filter((s) => s.changePct != null && Math.sign(s.changePct) === (dir || 1))
-    .reduce((a, s) => Math.max(a, s.risk * (s.driverSharePct / 100)), 0);
-  const reversalRiskLabel = leadRisk >= 30 ? "Elevated" : leadRisk >= 15 ? "Moderate" : "Low";
+  // ---- reversal pressure: confirmed counter-trend reactions at tracked levels
+  const counter = levelWatch.filter(
+    (s) => s.tone !== "NEUTRAL" && (dir >= 0 ? s.tone === "RED" : s.tone === "GREEN"),
+  );
+  const counterWeight = counter.reduce((a, s) => Math.max(a, s.driverSharePct + (s.isDriver ? 25 : 0)), 0);
+  const reversalRiskLabel = counter.length && counterWeight >= 20 ? "Elevated" : counter.length ? "Moderate" : "Low";
+
 
   // ---- trend quality (participation & confirmation behind the CURRENT move)
   const parts = [
@@ -397,24 +361,10 @@ export function analyzeInternals(input: {
   const score = dir === 0 ? Math.round(parts.reduce((a, p) => a + p.points, 0) * 0.6) : parts.reduce((a, p) => a + p.points, 0);
   const qualityLabel = score >= 75 ? "STRONG" : score >= 55 ? "SOLID" : score >= 40 ? "MIXED" : "FRAGILE";
 
-  // ---- alert prioritisation: weight warnings by relevance to the SPY move
-  for (const s of sectors) {
-    const aligned = s.changePct != null && dir !== 0 && Math.sign(s.changePct) === dir;
-    const influential = s.spWeight >= 0.09 || s.driverSharePct >= 15;
-    if (s.status === "HEALTHY") {
-      s.priority = "LOW";
-    } else if (s.risk >= 60 && aligned && influential) {
-      s.priority = "HIGH";
-    } else if (s.risk >= 70 || (s.risk >= 50 && influential)) {
-      s.priority = "MEDIUM";
-    } else {
-      s.priority = "LOW";
-    }
-  }
-  const order = { HIGH: 0, MEDIUM: 1, LOW: 2 } as const;
-  const alerts = sectors
-    .filter((s) => s.status !== "HEALTHY")
-    .sort((a, b) => order[a.priority] - order[b.priority] || b.risk - a.risk);
+  // ---- top alerts: confirmed reactions first, then genuine proximity
+  const alerts = levelWatch
+    .filter((s) => s.level != null)
+    .sort((a, b) => (b.tone !== "NEUTRAL" ? 1 : 0) - (a.tone !== "NEUTRAL" ? 1 : 0) || b.score - a.score);
 
   const statusLine = buildStatusLine({
     dir,
@@ -447,11 +397,11 @@ export function analyzeInternals(input: {
       weights,
       contribs,
       spyChangePct: spyChg,
-      features,
+      levelNote: nvdaSignal?.level ? nvdaSignal.headline : null,
       perp: input.perps?.[HL_NVDA],
     }),
     sectors,
-    alerts,
+    levelWatch: alerts,
     statusLine,
     weightsSource: source,
     partial: Array.from(new Set(partial)),
@@ -459,19 +409,21 @@ export function analyzeInternals(input: {
   };
 }
 
+
 function buildStatusLine(a: {
   dir: number;
   leadership: Internals["leadership"];
   leadershipLabel: string;
   qqqVerdict: Internals["qqq"]["verdict"];
   reversalRiskLabel: string;
-  alerts: SectorSignal[];
+  alerts: LevelSignal[];
   concentration: Internals["concentration"];
 }): string {
-  const high = a.alerts.find((s) => s.priority === "HIGH");
-  if (high) {
-    return `${a.dir >= 0 ? "Bullish" : "Bearish"} but ${high.symbol} is at a decision level — reversal risk rising.`;
+  const flagged = a.alerts.find((s) => s.tone !== "NEUTRAL");
+  if (flagged) {
+    return `${flagged.symbol}: ${flagged.headline}.`;
   }
+
   if (a.dir === 0) return "Mixed / low conviction — no dominant participation.";
   const broad = a.leadership === "BROAD" || a.leadership === "MODERATELY BROAD";
   if (broad && a.qqqVerdict !== "DIVERGENCE") {
@@ -484,211 +436,9 @@ function buildStatusLine(a: {
   return `${a.dir > 0 ? "Bullish" : "Bearish"} with mixed participation.`;
 }
 
-// --------------------------------------------------------- sector level engine
+// Sector level analysis lives entirely in src/lib/level-watch.ts (time-based
+// highs/lows only). No indicator-derived levels exist in this module.
 
-type Level = { label: string; price: number; kind: "R" | "S" };
-
-function sectorSignal(
-  meta: { symbol: string; name: string; spWeight: number },
-  q: Quote | undefined,
-  f: BarFeatures | null,
-): SectorSignal {
-  const base: SectorSignal = {
-    symbol: meta.symbol,
-    name: meta.name,
-    price: q?.price ?? null,
-    changePct: q?.changePct ?? null,
-    spWeight: meta.spWeight,
-    driverSharePct: 0,
-    status: "HEALTHY",
-    statusLabel: "Healthy",
-    nearestLabel: null,
-    distancePct: null,
-    risk: 0,
-    reasons: [],
-    priority: "LOW",
-    partial: f == null,
-  };
-  const price = q?.price;
-  if (!price) {
-    base.statusLabel = "No data";
-    return base;
-  }
-
-  const levels: Level[] = [];
-  const add = (label: string, v: number | null | undefined) => {
-    if (v == null || !isFinite(v) || v <= 0) return;
-    levels.push({ label, price: v, kind: v >= price ? "R" : "S" });
-  };
-  add("Day High", q?.dayHigh);
-  add("Day Low", q?.dayLow);
-  add("Prev Close", q?.prevClose);
-  add("Open", q?.open);
-  if (f) {
-    add("Prev Day High", f.prevDayHigh);
-    add("Prev Day Low", f.prevDayLow);
-    add("Premarket High", f.preHigh);
-    add("Premarket Low", f.preLow);
-    add("Opening Range High", f.orHigh);
-    add("Opening Range Low", f.orLow);
-    add("VWAP", f.vwap);
-    for (const [label, arr] of [["Swing Level", f.swingHighs], ["Swing Level", f.swingLows]] as const) {
-      const cluster = clusterLevels(arr, price);
-      cluster.forEach((c) => add(`${label}${c.tests >= 2 ? ` x${Math.min(c.tests, 5)}` : ""}`, c.price));
-    }
-  }
-  // Round-number magnets.
-  const step = price >= 200 ? 5 : 1;
-  add("Round Number", Math.round(price / step) * step);
-
-  if (!levels.length) return base;
-
-  // Drop levels that are effectively the current tick — they carry no information.
-  const withDist = levels
-    .map((l) => ({ ...l, distPct: ((l.price - price) / price) * 100 }))
-    .filter((l) => Math.abs(l.distPct) >= 0.03);
-  if (!withDist.length) return base;
-  const nearest = withDist.reduce((a, b) => (Math.abs(b.distPct) < Math.abs(a.distPct) ? b : a));
-  const cluster = withDist.filter((l) => Math.abs(l.distPct - nearest.distPct) <= 0.15);
-  const dist = Math.abs(nearest.distPct);
-
-  const reasons: string[] = [];
-  let risk = 0;
-  if (dist <= 0.05) risk += 40;
-  else if (dist <= 0.15) risk += 32;
-  else if (dist <= 0.3) risk += 22;
-  else if (dist <= 0.5) risk += 12;
-  if (dist <= 0.5) {
-    reasons.push(`${dist.toFixed(2)}% ${nearest.distPct >= 0 ? "below" : "above"} ${nearest.label}`);
-  }
-  if (cluster.length > 1) {
-    risk += Math.min(24, (cluster.length - 1) * 8);
-    reasons.push(`${cluster.length} levels clustered (${cluster.map((c) => c.label).slice(0, 3).join(", ")})`);
-  }
-
-  let status: SectorSignal["status"] = dist <= 0.5 ? (nearest.kind === "R" ? "WATCH_RESISTANCE" : "WATCH_SUPPORT") : "HEALTHY";
-
-  if (f) {
-    const tests = countTests(f, nearest.price);
-    if (tests >= 2) {
-      risk += 10;
-      reasons.push(`${tests} tests of this level`);
-    }
-    if (f.momentumSlowing) {
-      risk += 8;
-      reasons.push("Momentum slowing");
-    }
-    if (f.volumeFading) {
-      risk += 5;
-      reasons.push("Volume fading into the level");
-    }
-    if (f.ema9 != null) {
-      const ext = ((price - f.ema9) / f.ema9) * 100;
-      if (Math.abs(ext) >= 0.6) {
-        risk += 8;
-        reasons.push(`Extended ${ext > 0 ? "above" : "below"} EMA9 (${ext.toFixed(2)}%)`);
-      }
-    }
-    const ev = dist <= 0.35 ? confirmEvent(f, nearest, price) : null;
-    if (ev) {
-      status = ev.status;
-      risk = Math.min(100, risk + ev.riskAdd);
-      reasons.unshift(ev.reason);
-    }
-  }
-
-  base.status = status;
-  base.risk = Math.max(0, Math.min(100, Math.round(risk)));
-  base.reasons = reasons;
-  base.nearestLabel = nearest.label;
-  base.distancePct = nearest.distPct;
-  base.statusLabel = statusText(status, nearest.label);
-  return base;
-}
-
-function statusText(status: SectorSignal["status"], level: string | null): string {
-  switch (status) {
-    case "REJECTION":
-      return `Rejection detected at ${level ?? "level"}`;
-    case "BOUNCE":
-      return `Bounce detected at ${level ?? "level"}`;
-    case "BREAKOUT":
-      return `Breakout above ${level ?? "level"}`;
-    case "BREAKDOWN":
-      return `Breakdown below ${level ?? "level"}`;
-    case "WATCH_RESISTANCE":
-      return `Watch — near ${level ?? "resistance"}`;
-    case "WATCH_SUPPORT":
-      return `Watch — near ${level ?? "support"}`;
-    default:
-      return "Healthy";
-  }
-}
-
-function clusterLevels(values: number[], price: number): { price: number; tests: number }[] {
-  const out: { price: number; tests: number }[] = [];
-  const tol = price * 0.0015;
-  for (const v of values) {
-    const hit = out.find((o) => Math.abs(o.price - v) <= tol);
-    if (hit) {
-      hit.price = (hit.price * hit.tests + v) / (hit.tests + 1);
-      hit.tests += 1;
-    } else out.push({ price: v, tests: 1 });
-  }
-  return out
-    .filter((o) => o.tests >= 2 || Math.abs(o.price - price) / price <= 0.005)
-    .sort((a, b) => b.tests - a.tests)
-    .slice(0, 3);
-}
-
-function countTests(f: BarFeatures, level: number): number {
-  const tol = level * 0.0012;
-  return f.recent.filter((b) => b.h >= level - tol && b.l <= level + tol).length;
-}
-
-/** Upgrade WATCH to a confirmed event only with actual price evidence. */
-function confirmEvent(
-  f: BarFeatures,
-  nearest: { label: string; price: number; kind: "R" | "S" },
-  price: number,
-): { status: SectorSignal["status"]; riskAdd: number; reason: string } | null {
-  const bars = f.recent;
-  if (bars.length < 4) return null;
-  const last = bars[bars.length - 1];
-  const prior = bars.slice(-4, -1);
-  const lvl = nearest.price;
-  const tol = lvl * 0.0008;
-  const ema = f.ema9;
-
-  const pokedAbove = prior.some((b) => b.h > lvl + tol) || last.h > lvl + tol;
-  const pokedBelow = prior.some((b) => b.l < lvl - tol) || last.l < lvl - tol;
-  const closedAbove = last.c > lvl + tol;
-  const closedBelow = last.c < lvl - tol;
-  const lowerHigh = bars.length >= 3 && last.h < bars[bars.length - 2].h && bars[bars.length - 2].h < bars[bars.length - 3].h;
-  const higherLow = bars.length >= 3 && last.l > bars[bars.length - 2].l && bars[bars.length - 2].l > bars[bars.length - 3].l;
-  const lostEma = ema != null && price < ema;
-  const heldEma = ema != null && price > ema;
-  const acceptedAbove = bars.slice(-2).every((b) => b.c > lvl + tol);
-  const acceptedBelow = bars.slice(-2).every((b) => b.c < lvl - tol);
-
-  if (nearest.kind === "R") {
-    if (pokedAbove && !closedAbove && lowerHigh) {
-      return { status: "REJECTION", riskAdd: 20, reason: `Rejected at ${nearest.label}${lostEma ? " and lost EMA9" : ""}` };
-    }
-    if (acceptedAbove && higherLow) {
-      return { status: "BREAKOUT", riskAdd: 0, reason: `Accepted above ${nearest.label} with a holding retest` };
-    }
-  }
-  if (nearest.kind === "S") {
-    if (pokedBelow && !closedBelow && higherLow) {
-      return { status: "BOUNCE", riskAdd: 0, reason: `Bounced from ${nearest.label}${heldEma ? " and reclaimed EMA9" : ""}` };
-    }
-    if (acceptedBelow && lowerHigh) {
-      return { status: "BREAKDOWN", riskAdd: 18, reason: `Accepted below ${nearest.label} with a failed reclaim` };
-    }
-  }
-  return null;
-}
 
 // ------------------------------------------------- leadership trend (client)
 
@@ -804,7 +554,8 @@ export function nvdaFocus(input: {
   weights: Record<string, number>;
   contribs: Contribution[];
   spyChangePct: number | null;
-  features: Record<string, BarFeatures | null>;
+  /** Headline from the time-based level engine, if a tracked level is in play. */
+  levelNote: string | null;
   perp: PerpCtx | null | undefined;
 }): NvdaFocus {
   const q = input.quotes["NVDA"];
@@ -833,26 +584,9 @@ export function nvdaFocus(input: {
             ? "Participating, not dominant"
             : "Flat — not a factor right now";
 
-  // Nearest technical level from intraday bars, if available.
-  const f = input.features["NVDA"] ?? null;
-  let levelNote: string | null = null;
   const price = q?.price ?? null;
-  if (f && price) {
-    const cands: { label: string; v: number | null }[] = [
-      { label: "VWAP", v: f.vwap },
-      { label: "EMA9", v: f.ema9 },
-      { label: "Prev Day High", v: f.prevDayHigh },
-      { label: "Prev Day Low", v: f.prevDayLow },
-      { label: "Opening Range High", v: f.orHigh },
-      { label: "Opening Range Low", v: f.orLow },
-    ].filter((x) => x.v != null && isFinite(x.v as number));
-    if (cands.length) {
-      const near = cands
-        .map((x) => ({ label: x.label, distPct: (((x.v as number) - price) / price) * 100 }))
-        .reduce((a, b) => (Math.abs(b.distPct) < Math.abs(a.distPct) ? b : a));
-      levelNote = `${Math.abs(near.distPct).toFixed(2)}% ${near.distPct >= 0 ? "below" : "above"} ${near.label}`;
-    }
-  }
+  const levelNote = input.levelNote;
+
 
   return {
     price,
