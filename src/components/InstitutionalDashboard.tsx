@@ -32,12 +32,8 @@ import {
   fmtCompactSigned,
   perRowInterpretation,
 } from "@/lib/institutional-analysis";
-import { MarketBiasCards } from "@/components/MarketBiasCards";
-import { BiasFlipLevels } from "@/components/BiasFlipLevels";
 import { MarketCatalystsCard } from "@/components/MarketCatalysts";
 import { MarketNewsCard } from "@/components/MarketNews";
-import { MarketStabilityCard } from "@/components/MarketStability";
-import { ExpirationBreakdown } from "@/components/ExpirationBreakdown";
 import {
   computeMarketBias,
   scopeChanges,
@@ -405,6 +401,7 @@ export function InstitutionalDashboard({
 
   // ── Shared bias state: OWNED HERE so both MarketBiasCards and BiasFlipLevels
   // consume the exact same scope, rows, and computed bias at the live spot.
+  const [deltaOpen, setDeltaOpen] = useState(false);
   const [biasScope, setBiasScope] = useState<ExpScope>("intraday");
   const scopedBiasChanges = useMemo(
     () => scopeChanges(allChanges, biasScope),
@@ -568,29 +565,6 @@ export function InstitutionalDashboard({
 
   return (
     <div className="space-y-2">
-      <MarketCatalystsCard />
-      <MarketNewsCard />
-      <MarketStabilityCard positioningBias={biasLive.classification} />
-      <MarketBiasCards
-        bias={biasLive}
-        dealer={dealerAll}
-        scope={biasScope}
-        onScopeChange={setBiasScope}
-        latestDate={latestDate}
-        latestCapturedAt={latestCapturedAt}
-        priorCapturedAt={priorCapturedAt}
-      />
-      <BiasFlipLevels
-        scopedChanges={scopedBiasChanges}
-        baselineBias={biasLive}
-        scope={biasScope}
-        spySpot={spySpot}
-        spxSpot={spxSpot}
-        hasSpot={spot != null}
-        isStale={!hasPrior}
-        latestDate={latestDate}
-        latestCapturedAt={latestCapturedAt}
-      />
 
 
       {!hasPrior ? (
@@ -707,24 +681,163 @@ export function InstitutionalDashboard({
             )}
           </section>
 
-          {/* ============== Calls vs Puts by Expiration ============== */}
-          <ExpirationBreakdown
-            spyToday={spyDiff.data?.today ?? []}
-            spyPrior={spyDiff.data?.prior ?? []}
-            spxToday={spxDiff.data?.today ?? []}
-            spxPrior={spxDiff.data?.prior ?? []}
-            spySpot={spySpot}
-            spxSpot={spxSpot}
-            latestCapturedAt={latestCapturedAt}
-            priorCapturedAt={priorCapturedAt}
-          />
 
-          {/* ============== Institutional Positioning Delta ============== */}
+        </>
+      )}
+
+      {/* ============== Key Institutional Levels (compact 2-col rows) ============== */}
+      <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold leading-tight">Key Institutional Levels</h3>
+            <span className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
+              wallMode === "active"
+                ? "border-primary/50 bg-primary/15 text-primary"
+                : "border-magnet/50 bg-magnet/15 text-magnet"
+            }`}>
+              {wallMode === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Structural Full Chain"}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 text-[10px]">
+            <div className="flex overflow-hidden rounded-md border border-border">
+              {(["active", "structural"] as const).map((m) => (
+                <button
+                  key={m}
+                  onClick={() => setWallMode(m)}
+                  className={`px-1.5 py-0.5 transition ${
+                    wallMode === m
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {m === "active" ? "Active" : "Structural"}
+                </button>
+              ))}
+            </div>
+            {wallMode === "active" && (
+              <select
+                value={activeWindow}
+                onChange={(e) => setActiveWindow(Number(e.target.value) as ActiveWindowPct)}
+                className="rounded border border-border bg-secondary px-1 py-0.5 text-[10px] text-foreground focus:outline-none"
+                title="Active window (±% from spot)"
+              >
+                <option value={0.01}>±1%</option>
+                <option value={0.02}>±2%</option>
+                <option value={0.03}>±3%</option>
+                <option value={0.05}>±5%</option>
+              </select>
+            )}
+            <span className="text-muted-foreground">
+              SPX {spxGex?.spot != null ? spxGex.spot.toFixed(2) : "—"} · SPY{" "}
+              {spot != null ? spot.toFixed(2) : "—"}
+            </span>
+          </div>
+        </div>
+        <p className="text-[10px] text-muted-foreground">
+          Click any level to see why it exists, the positioning behind it, whether it is
+          strengthening, and the estimated dealer hedging behaviour.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <LevelList title={`SPX Institutional — ${wallMode === "active" ? "Active" : "Structural"} OI`} tone="primary">
+            <LevelDetailRow label="SPX Call Wall" detail={spxDetails.callWall ?? null} value={spxLevels.callWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPX Put Wall" detail={spxDetails.putWall ?? null} value={spxLevels.putWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPX Magnet" detail={spxDetails.magnet ?? null} value={spxLevels.magnet} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPX Gamma Wall" detail={spxDetails.gammaWall ?? null} value={spxLevels.gammaWall} spot={spxGex?.spot ?? null} method="GEX" />
+            <LevelDetailRow label="SPX Gamma Flip" detail={spxDetails.gammaFlip ?? null} value={spxLevels.gammaFlip} spot={spxGex?.spot ?? null} method="GEX" unreliableNote={spxGex && spxGex.gammaFlipConfidence !== "high" ? spxGex.gammaFlipNote : null} />
+          </LevelList>
+          <LevelList title={`SPY Confirmation — ${wallMode === "active" ? "Active" : "Structural"} OI`}>
+            <LevelDetailRow label="SPY Call Wall" detail={spyDetails.callWall ?? null} value={spyLevels.callWall} spot={spot} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPY Put Wall" detail={spyDetails.putWall ?? null} value={spyLevels.putWall} spot={spot} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPY Magnet" detail={spyDetails.magnet ?? null} value={spyLevels.magnet} spot={spot} method="OI" mode={wallMode} />
+            <LevelDetailRow label="SPY Gamma Wall" detail={spyDetails.gammaWall ?? null} value={spyLevels.gammaWall} spot={spot} method="GEX" />
+            <LevelDetailRow label="SPY Gamma Flip" detail={spyDetails.gammaFlip ?? null} value={spyLevels.gammaFlip} spot={spot} method="GEX" unreliableNote={spyGex && spyGex.gammaFlipConfidence !== "high" ? spyGex.gammaFlipNote : null} />
+          </LevelList>
+        </div>
+        {/* Compact structure map — why these strikes matter */}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {spxGex && (
+            <LevelStructureMap symbol="SPX" rows={mapRows(spxGex)} spot={spxGex.spot} markers={spxMarkers} />
+          )}
+          {spyGex && (
+            <LevelStructureMap symbol="SPY" rows={mapRows(spyGex)} spot={spyGex.spot} markers={spyMarkers} />
+          )}
+        </div>
+
+        {/* Audit line — which expiration & strikes were actually used */}
+        {spxConfirm?.spxChain && spxActiveOI && (() => {
+          const ch = spxConfirm.spxChain;
+          const expCount = ch.expirations?.length ?? 0;
+          const modeLabel = wallMode === "active"
+            ? `Active ±${(activeWindow * 100).toFixed(0)}%`
+            : "Structural Full Chain";
+          return (
+            <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1 text-[10px] font-mono text-muted-foreground leading-tight">
+              <div>
+                <span className="text-foreground">SPX audit:</span> exp{" "}
+                <span className="text-foreground">{ch.expiration}</span> · mode{" "}
+                <span className="text-foreground">{modeLabel}</span> · rows{" "}
+                <span className="text-foreground">{spxActiveOI.rowsUsed} / {spxActiveOI.rowsTotal}</span> · range{" "}
+                <span className="text-foreground">
+                  {spxActiveOI.minStrike != null && spxActiveOI.maxStrike != null
+                    ? `${spxActiveOI.minStrike}–${spxActiveOI.maxStrike}`
+                    : "—"}
+                </span>
+                {expCount > 1 && (
+                  <span className="text-magnet"> · chain has {expCount} exps (only selected used)</span>
+                )}
+              </div>
+              <div>
+                Call Wall = highest Call OI {wallMode === "active" ? "in active window" : "across chain"} · Put Wall = highest Put OI · Magnet = highest Total OI
+              </div>
+            </div>
+          );
+        })()}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-secondary/30 px-2 py-1 text-[11px]">
+          <span className="text-muted-foreground">
+            <span className="font-semibold text-foreground">Top Confluence:</span>{" "}
+            {confluence && ratio ? (
+              <span className="font-mono">
+                {confluence.label} @ SPY {confluence.spy.toFixed(2)} ↔ SPX{" "}
+                {(confluence.spx * ratio).toFixed(2)}{" "}
+                <span className="text-muted-foreground">(Δ {confluence.dist.toFixed(2)} SPY)</span>
+              </span>
+            ) : (
+              "None within 0.75 SPY points"
+            )}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          <GammaFlipDrillDown
+            symbol="SPY"
+            debug={spyGex?.gammaFlipDebug ?? null}
+            spot={spot}
+          />
+          {spxGex && (
+            <GammaFlipDrillDown
+              symbol="SPX"
+              debug={spxGex.gammaFlipDebug ?? null}
+              spot={spxGex.spot}
+              ratio={ratio}
+            />
+          )}
+        </div>
+      </section>
+
+      {hasPrior && (
           <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
 
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0 space-y-1">
-                <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
+                <button
+                  type="button"
+                  onClick={() => setDeltaOpen((o) => !o)}
+                  aria-expanded={deltaOpen}
+                  className="flex items-center gap-1.5 text-sm font-semibold leading-tight text-foreground hover:text-primary"
+                >
+                  <span className="text-[10px] text-muted-foreground">{deltaOpen ? "▼" : "▶"}</span>
+                  Institutional Positioning Delta
+                </button>
                 <ComparisonTimestamps priorIso={priorCapturedAt ?? priorDate} latestIso={latestCapturedAt ?? latestDate} />
                 <p className="text-[10px] text-muted-foreground">
                   Comparison:{" "}
@@ -737,6 +850,7 @@ export function InstitutionalDashboard({
                   {deltaScope === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Full Chain"}
                 </p>
               </div>
+              {deltaOpen && (
               <div className="flex items-center gap-2">
                 <FilterGroup
                   label="Scope"
@@ -758,10 +872,10 @@ export function InstitutionalDashboard({
                   ]}
                 />
               </div>
+              )}
             </div>
 
-
-            {filtered.length === 0 ? (
+            {deltaOpen && (filtered.length === 0 ? (
               <div className="text-[11px] text-muted-foreground">No changes match the current filters.</div>
             ) : (
               <div className="overflow-x-auto">
@@ -883,151 +997,12 @@ export function InstitutionalDashboard({
                 )}
 
               </div>
-            )}
+            ))}
           </section>
-        </>
       )}
 
-      {/* ============== Key Institutional Levels (compact 2-col rows) ============== */}
-      <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold leading-tight">Key Institutional Levels</h3>
-            <span className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${
-              wallMode === "active"
-                ? "border-primary/50 bg-primary/15 text-primary"
-                : "border-magnet/50 bg-magnet/15 text-magnet"
-            }`}>
-              {wallMode === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Structural Full Chain"}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 text-[10px]">
-            <div className="flex overflow-hidden rounded-md border border-border">
-              {(["active", "structural"] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setWallMode(m)}
-                  className={`px-1.5 py-0.5 transition ${
-                    wallMode === m
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-secondary text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {m === "active" ? "Active" : "Structural"}
-                </button>
-              ))}
-            </div>
-            {wallMode === "active" && (
-              <select
-                value={activeWindow}
-                onChange={(e) => setActiveWindow(Number(e.target.value) as ActiveWindowPct)}
-                className="rounded border border-border bg-secondary px-1 py-0.5 text-[10px] text-foreground focus:outline-none"
-                title="Active window (±% from spot)"
-              >
-                <option value={0.01}>±1%</option>
-                <option value={0.02}>±2%</option>
-                <option value={0.03}>±3%</option>
-                <option value={0.05}>±5%</option>
-              </select>
-            )}
-            <span className="text-muted-foreground">
-              SPX {spxGex?.spot != null ? spxGex.spot.toFixed(2) : "—"} · SPY{" "}
-              {spot != null ? spot.toFixed(2) : "—"}
-            </span>
-          </div>
-        </div>
-        <p className="text-[10px] text-muted-foreground">
-          Click any level to see why it exists, the positioning behind it, whether it is
-          strengthening, and the estimated dealer hedging behaviour.
-        </p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <LevelList title={`SPX Institutional — ${wallMode === "active" ? "Active" : "Structural"} OI`} tone="primary">
-            <LevelDetailRow label="SPX Call Wall" detail={spxDetails.callWall ?? null} value={spxLevels.callWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPX Put Wall" detail={spxDetails.putWall ?? null} value={spxLevels.putWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPX Magnet" detail={spxDetails.magnet ?? null} value={spxLevels.magnet} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPX Gamma Wall" detail={spxDetails.gammaWall ?? null} value={spxLevels.gammaWall} spot={spxGex?.spot ?? null} method="GEX" />
-            <LevelDetailRow label="SPX Gamma Flip" detail={spxDetails.gammaFlip ?? null} value={spxLevels.gammaFlip} spot={spxGex?.spot ?? null} method="GEX" />
-          </LevelList>
-          <LevelList title={`SPY Confirmation — ${wallMode === "active" ? "Active" : "Structural"} OI`}>
-            <LevelDetailRow label="SPY Call Wall" detail={spyDetails.callWall ?? null} value={spyLevels.callWall} spot={spot} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPY Put Wall" detail={spyDetails.putWall ?? null} value={spyLevels.putWall} spot={spot} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPY Magnet" detail={spyDetails.magnet ?? null} value={spyLevels.magnet} spot={spot} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPY Gamma Wall" detail={spyDetails.gammaWall ?? null} value={spyLevels.gammaWall} spot={spot} method="GEX" />
-            <LevelDetailRow label="SPY Gamma Flip" detail={spyDetails.gammaFlip ?? null} value={spyLevels.gammaFlip} spot={spot} method="GEX" />
-          </LevelList>
-        </div>
-        {/* Compact structure map — why these strikes matter */}
-        <div className="grid gap-2 sm:grid-cols-2">
-          {spxGex && (
-            <LevelStructureMap symbol="SPX" rows={mapRows(spxGex)} spot={spxGex.spot} markers={spxMarkers} />
-          )}
-          {spyGex && (
-            <LevelStructureMap symbol="SPY" rows={mapRows(spyGex)} spot={spyGex.spot} markers={spyMarkers} />
-          )}
-        </div>
-
-        {/* Audit line — which expiration & strikes were actually used */}
-        {spxConfirm?.spxChain && spxActiveOI && (() => {
-          const ch = spxConfirm.spxChain;
-          const expCount = ch.expirations?.length ?? 0;
-          const modeLabel = wallMode === "active"
-            ? `Active ±${(activeWindow * 100).toFixed(0)}%`
-            : "Structural Full Chain";
-          return (
-            <div className="rounded border border-border/60 bg-secondary/20 px-2 py-1 text-[10px] font-mono text-muted-foreground leading-tight">
-              <div>
-                <span className="text-foreground">SPX audit:</span> exp{" "}
-                <span className="text-foreground">{ch.expiration}</span> · mode{" "}
-                <span className="text-foreground">{modeLabel}</span> · rows{" "}
-                <span className="text-foreground">{spxActiveOI.rowsUsed} / {spxActiveOI.rowsTotal}</span> · range{" "}
-                <span className="text-foreground">
-                  {spxActiveOI.minStrike != null && spxActiveOI.maxStrike != null
-                    ? `${spxActiveOI.minStrike}–${spxActiveOI.maxStrike}`
-                    : "—"}
-                </span>
-                {expCount > 1 && (
-                  <span className="text-magnet"> · chain has {expCount} exps (only selected used)</span>
-                )}
-              </div>
-              <div>
-                Call Wall = highest Call OI {wallMode === "active" ? "in active window" : "across chain"} · Put Wall = highest Put OI · Magnet = highest Total OI
-              </div>
-            </div>
-          );
-        })()}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-secondary/30 px-2 py-1 text-[11px]">
-          <span className="text-muted-foreground">
-            <span className="font-semibold text-foreground">Top Confluence:</span>{" "}
-            {confluence && ratio ? (
-              <span className="font-mono">
-                {confluence.label} @ SPY {confluence.spy.toFixed(2)} ↔ SPX{" "}
-                {(confluence.spx * ratio).toFixed(2)}{" "}
-                <span className="text-muted-foreground">(Δ {confluence.dist.toFixed(2)} SPY)</span>
-              </span>
-            ) : (
-              "None within 0.75 SPY points"
-            )}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap gap-1.5">
-          <GammaFlipDrillDown
-            symbol="SPY"
-            debug={spyGex?.gammaFlipDebug ?? null}
-            spot={spot}
-          />
-          {spxGex && (
-            <GammaFlipDrillDown
-              symbol="SPX"
-              debug={spxGex.gammaFlipDebug ?? null}
-              spot={spxGex.spot}
-              ratio={ratio}
-            />
-          )}
-        </div>
-      </section>
-
-
+      <MarketCatalystsCard />
+      <MarketNewsCard />
 
       {/* ============== FOOTER: Compact Data Verification Strip ============== */}
       <VerificationStrip

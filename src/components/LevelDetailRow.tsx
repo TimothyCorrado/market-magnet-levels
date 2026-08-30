@@ -85,6 +85,7 @@ export function LevelDetailRow({
   spot,
   method,
   mode,
+  unreliableNote = null,
 }: {
   label: string;
   detail: LevelDetail | null;
@@ -92,6 +93,8 @@ export function LevelDetailRow({
   spot: number | null;
   method?: "OI" | "GEX";
   mode?: "active" | "structural";
+  /** When set, the numeric level is replaced by this caveat (unreliable level). */
+  unreliableNote?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
@@ -166,10 +169,16 @@ export function LevelDetailRow({
           )}
         </span>
         <span className="flex items-center gap-2 whitespace-nowrap">
+          {unreliableNote ? (
+            <span className="text-[10px] font-medium text-amber-300" title={unreliableNote}>
+              {unreliableNote}
+            </span>
+          ) : (
           <span className="font-semibold text-foreground">
             {value != null ? value.toFixed(2) : "—"}
           </span>
-          {dist != null ? (
+          )}
+          {!unreliableNote && dist != null ? (
             <span className={`text-[10px] ${dist >= 0 ? "text-emerald-300" : "text-rose-300"}`}>
               {dist >= 0 ? "+" : ""}
               {dist.toFixed(2)}
