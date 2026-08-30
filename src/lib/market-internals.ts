@@ -383,7 +383,7 @@ export function analyzeInternals(input: {
       s.priority = "LOW";
     } else if (s.risk >= 60 && aligned && influential) {
       s.priority = "HIGH";
-    } else if (s.risk >= 45 || influential) {
+    } else if (s.risk >= 70 || (s.risk >= 50 && influential)) {
       s.priority = "MEDIUM";
     } else {
       s.priority = "LOW";
