@@ -223,8 +223,34 @@ export function LevelDetailRow({
               >
                 {detail.changeStatus}
               </span>
-            </div>
           </div>
+
+          {/* Selection math — why THIS strike won, from the canonical engine */}
+          {pick && (
+            <div className="space-y-0.5 rounded border border-border/60 bg-secondary/20 px-1.5 py-1 text-[10px] leading-relaxed">
+              <div className="font-semibold text-foreground">Why this strike was selected</div>
+              <div className="text-muted-foreground">{pick.reason}</div>
+              <div className="font-mono text-muted-foreground">
+                Selection score {pick.score ?? "—"} · confidence {pick.confidence ?? "—"}/100 ({pick.confidenceLabel})
+                {pick.netGEX != null && (
+                  <> · net GEX {pick.netGEX >= 0 ? "+" : ""}{fmtMoney(pick.netGEX).replace("$-", "-$")}</>
+                )}
+              </div>
+              <div className="text-muted-foreground/80">Formula: {pick.formula}</div>
+            </div>
+          )}
+          {flip && (
+            <div className="space-y-0.5 rounded border border-border/60 bg-secondary/20 px-1.5 py-1 text-[10px] leading-relaxed">
+              <div className="font-semibold text-foreground">Why this level was selected</div>
+              <div className="font-mono text-muted-foreground">
+                {flip.strike != null
+                  ? `Aggregate dealer gamma crosses zero at ${flip.strike} (gamma ${fmtCompact(flip.belowGamma)} just below → ${fmtCompact(flip.aboveGamma)} just above), interpolated between the two bracketing prices.`
+                  : (flip.note ?? "No reliable Gamma Flip nearby.")}
+              </div>
+              <div className="text-muted-foreground/80">Method: {flip.method}</div>
+            </div>
+          )}
+
 
           {/* Metrics */}
           <div className="grid gap-x-3 sm:grid-cols-2">
