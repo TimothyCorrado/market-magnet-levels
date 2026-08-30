@@ -5,7 +5,8 @@ import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchInternals, type InternalsSnapshot } from "@/lib/internals.functions";
-import { analyzeInternals, leadershipTrend, type SectorSignal } from "@/lib/market-internals";
+import { analyzeInternals, leadershipTrend } from "@/lib/market-internals";
+import type { Tone } from "@/lib/level-watch";
 import { fmtCTFull } from "@/lib/format-ct";
 
 type Props = { marketOpen?: boolean };
@@ -16,15 +17,13 @@ const pct = (v: number | null | undefined, d = 2) =>
 const tone = (v: number | null | undefined) =>
   v == null ? "text-muted-foreground" : v > 0.05 ? "text-emerald-500" : v < -0.05 ? "text-rose-500" : "text-muted-foreground";
 
-const STATUS_ICON: Record<SectorSignal["status"], string> = {
-  HEALTHY: "🟢",
-  WATCH_RESISTANCE: "🟡",
-  WATCH_SUPPORT: "🟡",
-  REJECTION: "🔴",
-  BREAKDOWN: "🔴",
-  BOUNCE: "🟢",
-  BREAKOUT: "🟢",
+const TONE_ICON: Record<Tone, string> = { GREEN: "🟢", RED: "🔴", NEUTRAL: "⚪" };
+const TONE_TEXT: Record<Tone, string> = {
+  GREEN: "text-emerald-500",
+  RED: "text-rose-500",
+  NEUTRAL: "text-muted-foreground",
 };
+
 
 function Bar({ score }: { score: number }) {
   const color = score >= 75 ? "bg-emerald-500" : score >= 55 ? "bg-lime-500" : score >= 40 ? "bg-amber-500" : "bg-rose-500";
