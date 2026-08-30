@@ -142,11 +142,10 @@ function calibrate(
 export const fetchIndexGap = createServerFn({ method: "GET" }).handler(
   async (): Promise<IndexGapResult> => {
     const notes: string[] = [];
-    const [spy, xsp, spx] = await Promise.all([
-      chart("SPY"),
-      chart("^XSP"),
-      chart("^GSPC"),
-    ]);
+    const q = await quotes();
+    const spy = q["SPY"] ?? null;
+    const xsp = q["^XSP"] ?? null;
+    const spx = q["^GSPC"] ?? null;
     if (!spy || spy.price == null || spy.ts == null) {
       return {
         spy: null,
