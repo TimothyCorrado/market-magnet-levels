@@ -251,6 +251,8 @@ export type Internals = {
   leadership: "BROAD" | "MODERATELY BROAD" | "MIXED" | "CONCENTRATED" | "HIGHLY CONCENTRATED";
   leadershipLabel: string;
   trendQuality: { score: number; label: string; parts: { label: string; value: string; points: number }[] };
+  perp: PerpRead;
+  nvda: NvdaFocus;
   sectors: SectorSignal[];
   alerts: SectorSignal[];
   statusLine: string;
@@ -264,6 +266,7 @@ const FLAT = 0.05; // |%| below this counts as flat
 export function analyzeInternals(input: {
   quotes: Record<string, Quote>;
   features: Record<string, BarFeatures | null>;
+  perps?: Record<string, PerpCtx>;
   updatedAt: string;
 }): Internals {
   const { quotes, features } = input;
@@ -434,6 +437,19 @@ export function analyzeInternals(input: {
     leadership,
     leadershipLabel,
     trendQuality: { score, label: qualityLabel, parts },
+    perp: analyzePerp(
+      input.perps?.[HL_SP500],
+      { changePct: spyChg, prevClose: spyQ?.prevClose ?? null },
+      "S&P 500",
+    ),
+    nvda: nvdaFocus({
+      quotes,
+      weights,
+      contribs,
+      spyChangePct: spyChg,
+      features,
+      perp: input.perps?.[HL_NVDA],
+    }),
     sectors,
     alerts,
     statusLine,
