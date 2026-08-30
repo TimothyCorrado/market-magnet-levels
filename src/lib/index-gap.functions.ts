@@ -50,7 +50,7 @@ async function chart(symbol: string): Promise<Series | null> {
       )}?interval=1m&range=1d`,
       { headers: { "User-Agent": UA, Accept: "application/json" } },
     );
-    if (!res.ok) return null;
+    if (!res.ok) { console.warn("[index-gap] " + symbol + " HTTP " + res.status); return null; }
     const json: any = await res.json();
     const r = json?.chart?.result?.[0];
     if (!r) return null;
@@ -64,7 +64,8 @@ async function chart(symbol: string): Promise<Series | null> {
     const closes: (number | null)[] = r.indicators?.quote?.[0]?.close ?? [];
     const sessionDay = ts ? dayCT(ts) : null;
     return { price, ts, times, closes, sessionDay };
-  } catch {
+  } catch (e) {
+    console.warn("[index-gap] " + symbol + " error", e);
     return null;
   }
 }
