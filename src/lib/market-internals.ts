@@ -137,7 +137,7 @@ export function extractDailyBars(bars: {
 
 export type Contribution = { symbol: string; changePct: number; weightPct: number; pp: number };
 
-export type SectorSignal = {
+export type SectorRead = {
   symbol: string;
   name: string;
   price: number | null;
@@ -145,21 +145,6 @@ export type SectorSignal = {
   spWeight: number;
   /** Share (%) of the tracked sector move that this sector accounts for. */
   driverSharePct: number;
-  status:
-    | "HEALTHY"
-    | "WATCH_RESISTANCE"
-    | "WATCH_SUPPORT"
-    | "REJECTION"
-    | "BOUNCE"
-    | "BREAKOUT"
-    | "BREAKDOWN";
-  statusLabel: string;
-  nearestLabel: string | null;
-  distancePct: number | null;
-  risk: number;
-  reasons: string[];
-  priority: "HIGH" | "MEDIUM" | "LOW";
-  partial: boolean;
 };
 
 export type Internals = {
@@ -173,20 +158,22 @@ export type Internals = {
   contributors: Contribution[];
   detractors: Contribution[];
   megaAligned: { aligned: number; total: number };
-  breadth: { up: number; down: number; flat: number; strongest: SectorSignal | null; weakest: SectorSignal | null };
+  breadth: { up: number; down: number; flat: number; strongest: SectorRead | null; weakest: SectorRead | null };
   concentration: { symbol: string | null; sharePct: number; level: "LOW" | "MODERATE" | "HIGH"; note: string | null };
   leadership: "BROAD" | "MODERATELY BROAD" | "MIXED" | "CONCENTRATED" | "HIGHLY CONCENTRATED";
   leadershipLabel: string;
   trendQuality: { score: number; label: string; parts: { label: string; value: string; points: number }[] };
   perp: PerpRead;
   nvda: NvdaFocus;
-  sectors: SectorSignal[];
-  alerts: SectorSignal[];
+  sectors: SectorRead[];
+  /** Sector ETFs + NVDA evaluated against objective time-based highs/lows. */
+  levelWatch: LevelSignal[];
   statusLine: string;
   weightsSource: "live-market-cap" | "fallback";
   partial: string[];
   updatedAt: string;
 };
+
 
 const FLAT = 0.05; // |%| below this counts as flat
 
