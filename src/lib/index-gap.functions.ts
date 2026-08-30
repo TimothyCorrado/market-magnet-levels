@@ -44,14 +44,8 @@ type Series = {
 
 async function chart(symbol: string): Promise<Series | null> {
   try {
-    const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
-        symbol,
-      )}?interval=1m&range=1d`,
-      { headers: { "User-Agent": UA, Accept: "application/json" } },
-    );
-    if (!res.ok) { console.warn("[index-gap] " + symbol + " HTTP " + res.status); return null; }
-    const json: any = await res.json();
+    const { fetchChart } = await import("@/lib/yahoo-chart.server");
+    const json: any = await fetchChart(symbol);
     const r = json?.chart?.result?.[0];
     if (!r) return null;
     const price =
