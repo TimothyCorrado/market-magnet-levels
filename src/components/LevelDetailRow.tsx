@@ -173,7 +173,8 @@ export function LevelDetailRow({
                       : "bg-secondary text-muted-foreground"
               }`}
             >
-              {detail.strength}
+              Str {detail.strength}/100
+
             </span>
           )}
         </span>
