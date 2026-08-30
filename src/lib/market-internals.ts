@@ -496,10 +496,9 @@ function sectorSignal(
     add("Opening Range High", f.orHigh);
     add("Opening Range Low", f.orLow);
     add("VWAP", f.vwap);
-    add("EMA9 (5m)", f.ema9);
     for (const [label, arr] of [["Swing High", f.swingHighs], ["Swing Low", f.swingLows]] as const) {
       const cluster = clusterLevels(arr, price);
-      cluster.forEach((c) => add(`${label}${c.tests >= 2 ? ` x${c.tests}` : ""}`, c.price));
+      cluster.forEach((c) => add(`${label}${c.tests >= 2 ? ` x${Math.min(c.tests, 5)}` : ""}`, c.price));
     }
   }
   // Round-number magnets.
@@ -550,7 +549,7 @@ function sectorSignal(
         reasons.push(`Extended ${ext > 0 ? "above" : "below"} EMA9 (${ext.toFixed(2)}%)`);
       }
     }
-    const ev = confirmEvent(f, nearest, price);
+    const ev = dist <= 0.35 ? confirmEvent(f, nearest, price) : null;
     if (ev) {
       status = ev.status;
       risk = Math.min(100, risk + ev.riskAdd);
@@ -632,16 +631,16 @@ function confirmEvent(
   const acceptedAbove = bars.slice(-2).every((b) => b.c > lvl + tol);
   const acceptedBelow = bars.slice(-2).every((b) => b.c < lvl - tol);
 
-  if (nearest.kind === "R" || pokedAbove) {
-    if (pokedAbove && !closedAbove && (lowerHigh || lostEma)) {
+  if (nearest.kind === "R") {
+    if (pokedAbove && !closedAbove && lowerHigh) {
       return { status: "REJECTION", riskAdd: 20, reason: `Rejected at ${nearest.label}${lostEma ? " and lost EMA9" : ""}` };
     }
     if (acceptedAbove && higherLow) {
       return { status: "BREAKOUT", riskAdd: 0, reason: `Accepted above ${nearest.label} with a holding retest` };
     }
   }
-  if (nearest.kind === "S" || pokedBelow) {
-    if (pokedBelow && !closedBelow && (higherLow || heldEma)) {
+  if (nearest.kind === "S") {
+    if (pokedBelow && !closedBelow && higherLow) {
       return { status: "BOUNCE", riskAdd: 0, reason: `Bounced from ${nearest.label}${heldEma ? " and reclaimed EMA9" : ""}` };
     }
     if (acceptedBelow && lowerHigh) {
