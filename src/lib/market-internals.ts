@@ -97,6 +97,7 @@ export function estimateWeights(quotes: Record<string, Quote>): {
 
 // ---------------------------------------------------------------- bar features
 
+/** Keeps only the recent 5-minute bars used to confirm reactions at time-based levels. */
 export function extractBarFeatures(bars: {
   t: number[];
   o: (number | null)[];
@@ -111,89 +112,26 @@ export function extractBarFeatures(bars: {
     if (o == null || h == null || l == null || c == null) continue;
     rows.push({ t: bars.t[i], o, h, l, c, v: bars.v[i] ?? 0 });
   }
-  if (rows.length < 5) return null;
-
-  const dayOf = (ms: number) =>
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone: "America/New_York",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date(ms));
-  const minutesET = (ms: number) => {
-    const p = new Intl.DateTimeFormat("en-US", {
-      timeZone: "America/New_York",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    }).formatToParts(new Date(ms));
-    const h = Number(p.find((x) => x.type === "hour")?.value ?? 0);
-    const m = Number(p.find((x) => x.type === "minute")?.value ?? 0);
-    return h * 60 + m;
-  };
-
-  const today = dayOf(rows[rows.length - 1].t);
-  const todayRows = rows.filter((r) => dayOf(r.t) === today);
-  const priorRows = rows.filter((r) => dayOf(r.t) !== today);
-
-  const rth = todayRows.filter((r) => minutesET(r.t) >= 570 && minutesET(r.t) < 960);
-  const pre = todayRows.filter((r) => minutesET(r.t) < 570);
-  const priorRth = priorRows.filter((r) => minutesET(r.t) >= 570 && minutesET(r.t) < 960);
-  const openRange = rth.filter((r) => minutesET(r.t) < 600); // first 30 minutes
-
-  const maxOf = (a: typeof rows) => (a.length ? Math.max(...a.map((r) => r.h)) : null);
-  const minOf = (a: typeof rows) => (a.length ? Math.min(...a.map((r) => r.l)) : null);
-
-  // Session VWAP over RTH bars.
-  let pv = 0;
-  let vol = 0;
-  for (const r of rth) {
-    const tp = (r.h + r.l + r.c) / 3;
-    pv += tp * (r.v || 1);
-    vol += r.v || 1;
-  }
-  const vwap = vol > 0 ? pv / vol : null;
-
-  // EMA9 on 5-minute closes.
-  const closes = rows.map((r) => r.c);
-  let ema: number | null = null;
-  const k = 2 / (9 + 1);
-  for (const c of closes) ema = ema == null ? c : c * k + ema * (1 - k);
-
-  // Fractal swings (3-bar) on the recent session.
-  // Exclude the two most recent bars: the live bar always looks like a swing.
-  const scope = (todayRows.length >= 14 ? todayRows : rows.slice(-60)).slice(0, -2);
-  const swingHighs: number[] = [];
-  const swingLows: number[] = [];
-  for (let i = 1; i < scope.length - 1; i++) {
-    if (scope[i].h >= scope[i - 1].h && scope[i].h >= scope[i + 1].h) swingHighs.push(scope[i].h);
-    if (scope[i].l <= scope[i - 1].l && scope[i].l <= scope[i + 1].l) swingLows.push(scope[i].l);
-  }
-
-  const recent = rows.slice(-12);
-  const ranges = recent.slice(-4).map((r) => Math.abs(r.c - r.o));
-  const momentumSlowing =
-    ranges.length === 4 && ranges[3] < ranges[1] && ranges[2] <= ranges[0] * 1.1;
-  const vols = recent.slice(-6).map((r) => r.v);
-  const volumeFading =
-    vols.length === 6 && vols.slice(3).reduce((a, b) => a + b, 0) < vols.slice(0, 3).reduce((a, b) => a + b, 0);
-
-  return {
-    vwap,
-    ema9: ema,
-    prevDayHigh: maxOf(priorRth),
-    prevDayLow: minOf(priorRth),
-    preHigh: maxOf(pre),
-    preLow: minOf(pre),
-    orHigh: maxOf(openRange),
-    orLow: minOf(openRange),
-    swingHighs,
-    swingLows,
-    recent,
-    momentumSlowing,
-    volumeFading,
-  };
+  if (rows.length < 3) return null;
+  return { recent: rows.slice(-12) };
 }
+
+/** Converts raw daily bars into the shape the level engine expects. */
+export function extractDailyBars(bars: {
+  t: number[];
+  h: (number | null)[];
+  l: (number | null)[];
+  c: (number | null)[];
+}): DailyBar[] {
+  const out: DailyBar[] = [];
+  for (let i = 0; i < bars.t.length; i++) {
+    const h = bars.h[i], l = bars.l[i], c = bars.c[i];
+    if (h == null || l == null || c == null) continue;
+    out.push({ t: bars.t[i], h, l, c });
+  }
+  return out;
+}
+
 
 // ------------------------------------------------------------------- analysis
 
