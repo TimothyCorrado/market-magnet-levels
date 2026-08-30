@@ -115,7 +115,7 @@ export function IndexGapBar({ liveSpy }: { liveSpy: number | null }) {
                     : "text-rose-300"
               }
             >
-              {age.ms != null ? `${Math.round(age.ms / 60_000)}m old · ` : ""}
+              {age.ms != null ? `${fmtAge(age.ms)} old · ` : ""}
               {ageLabel(age.level)}
             </span>
             {!calSrc.currentSession && (
