@@ -312,16 +312,90 @@ export function InstitutionalDashboard({
   // The effective window pct: null for structural (full chain), else fraction.
   const windowPct: number | null = wallMode === "structural" ? null : activeWindow;
 
-  // SPX OI walls computed on its native scale.
-  const spxActiveOI = useMemo(() => {
-    if (!spxGex) return null;
-    return computeOIWalls(spxGex.rows, spxGex.spot, windowPct);
-  }, [spxGex, windowPct]);
-  // SPY OI walls
-  const spyActiveOI = useMemo(() => {
-    if (!spyGex) return null;
-    return computeOIWalls(spyGex.rows, spyGex.spot, windowPct);
-  }, [spyGex, windowPct]);
+  // ── Canonical level engine ────────────────────────────────────────────────
+  // Every institutional level is scored independently from the SAME canonical
+  // strike-level GEX table produced by computeGEX(). SPX and SPY never mix.
+  const spxLevelSet = useMemo(
+    () =>
+      spxGex
+        ? computeLevelSet({
+            rows: spxGex.rows,
+            spot: spxGex.spot,
+            windowPct,
+            expirations: spxConfirm?.spxChain?.expiration ? [spxConfirm.spxChain.expiration] : [],
+          })
+        : null,
+    [spxGex, windowPct, spxConfirm?.spxChain?.expiration],
+  );
+  const spyLevelSet = useMemo(
+    () =>
+      spyGex
+        ? computeLevelSet({
+            rows: spyGex.rows,
+            spot: spyGex.spot,
+            windowPct,
+            expirations: data.expiration ? [data.expiration] : [],
+          })
+        : null,
+    [spyGex, windowPct, data.expiration],
+  );
+
+  // Gamma Flip — true aggregate gamma curve zero crossing (not a strike rank).
+  const spxFlip = useMemo(
+    () =>
+      spxConfirm?.spxChain && spxGex
+        ? computeGammaFlipCurve({
+            strikes: spxConfirm.spxChain.strikes,
+            spot: spxGex.spot,
+            expirationIso: spxConfirm.spxChain.expiration,
+          })
+        : null,
+    [spxConfirm?.spxChain, spxGex],
+  );
+  const spyFlip = useMemo(
+    () =>
+      spyGex
+        ? computeGammaFlipCurve({
+            strikes: data.strikes,
+            spot: spyGex.spot,
+            expirationIso: data.expiration,
+          })
+        : null,
+    [data, spyGex],
+  );
+
+  // Adapter kept for the existing audit strip / structure map consumers.
+  const spxActiveOI = useMemo(
+    () =>
+      spxLevelSet
+        ? {
+            callWall: spxLevelSet.callWall.strike,
+            putWall: spxLevelSet.putWall.strike,
+            magnet: spxLevelSet.magnet.strike,
+            rowsUsed: spxLevelSet.rowsInScope,
+            rowsTotal: spxLevelSet.rowsTotal,
+            minStrike: spxLevelSet.minStrike,
+            maxStrike: spxLevelSet.maxStrike,
+          }
+        : null,
+    [spxLevelSet],
+  );
+  const spyActiveOI = useMemo(
+    () =>
+      spyLevelSet
+        ? {
+            callWall: spyLevelSet.callWall.strike,
+            putWall: spyLevelSet.putWall.strike,
+            magnet: spyLevelSet.magnet.strike,
+            rowsUsed: spyLevelSet.rowsInScope,
+            rowsTotal: spyLevelSet.rowsTotal,
+            minStrike: spyLevelSet.minStrike,
+            maxStrike: spyLevelSet.maxStrike,
+          }
+        : null,
+    [spyLevelSet],
+  );
+
 
   // Delta scope mirrors wall mode by default; users can override.
   const [deltaScope, setDeltaScope] = useState<"active" | "full">("active");
