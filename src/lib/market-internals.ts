@@ -211,8 +211,15 @@ export function analyzeInternals(input: {
   ).length;
   const megaAligned = { aligned: alignedCount, total: contribs.length };
 
-  // ---- sector breadth + reversal watch
-  const sectors = SECTORS.map((s) => sectorSignal(s, quotes[s.symbol], features[s.symbol] ?? null));
+  // ---- sector breadth
+  const sectors: SectorRead[] = SECTORS.map((s) => ({
+    symbol: s.symbol,
+    name: s.name,
+    price: quotes[s.symbol]?.price ?? null,
+    changePct: quotes[s.symbol]?.changePct ?? null,
+    spWeight: s.spWeight,
+    driverSharePct: 0,
+  }));
   const graded = sectors.filter((s) => s.changePct != null);
   const up = graded.filter((s) => (s.changePct as number) > FLAT).length;
   const down = graded.filter((s) => (s.changePct as number) < -FLAT).length;
@@ -227,6 +234,40 @@ export function analyzeInternals(input: {
     if (s.changePct == null || totalSectorMove <= 0) continue;
     s.driverSharePct = (Math.abs(s.changePct * s.spWeight) / totalSectorMove) * 100;
   }
+
+  // ---- time-based level watch (sectors + NVDA as a priority driver)
+  const daily = input.daily ?? {};
+  const nvdaShare = (() => {
+    const c = contribs.find((x) => x.symbol === "NVDA");
+    const totalAbs = contribs.reduce((a, x) => a + Math.abs(x.pp), 0);
+    return c && totalAbs > 0 ? (Math.abs(c.pp) / totalAbs) * 100 : 0;
+  })();
+
+  const levelWatch: LevelSignal[] = [
+    ...sectors.map((s) =>
+      evaluateLevels({
+        symbol: s.symbol,
+        name: s.name,
+        spWeight: s.spWeight,
+        driverSharePct: s.driverSharePct,
+        quote: quotes[s.symbol],
+        daily: daily[s.symbol] ?? null,
+        intraday: features[s.symbol]?.recent ?? null,
+      }),
+    ),
+    evaluateLevels({
+      symbol: "NVDA",
+      name: "NVIDIA",
+      spWeight: (weights["NVDA"] ?? 0) / 100,
+      driverSharePct: nvdaShare,
+      isDriver: nvdaShare >= 20,
+      quote: quotes["NVDA"],
+      daily: daily["NVDA"] ?? null,
+      intraday: features["NVDA"]?.recent ?? null,
+    }),
+  ];
+  const nvdaSignal = levelWatch[levelWatch.length - 1];
+
 
   // ---- QQQ confirmation (independent; not a constituent)
   const qqqChg = qqqQ?.changePct ?? null;
