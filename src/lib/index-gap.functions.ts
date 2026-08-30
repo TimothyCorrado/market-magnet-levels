@@ -101,24 +101,51 @@ function calibrate(
     notes.push(`${symbol}: no index quote available`);
     return null;
   }
-  const sync = spyAt(spy, idx.ts);
+
+  // Preferred: the delayed index quote paired with SPY from the same minute.
+  let indexPrice = idx.price;
+  let indexTs = idx.ts;
+  let sync = spyAt(spy, idx.ts);
+
+  // The index "last quote" often prints after SPY's last minute bar (close
+  // prints / settlement). In that case fall back to the newest minute where
+  // BOTH series have a real close — a genuinely synchronized pair.
+  if (!sync) {
+    const spyByTs = new Map<number, number>();
+    spy.times.forEach((t, i) => {
+      const c = spy.closes[i];
+      if (typeof c === "number" && isFinite(c)) spyByTs.set(t, c);
+    });
+    for (let i = idx.times.length - 1; i >= 0; i--) {
+      const t = idx.times[i];
+      const ic = idx.closes[i];
+      const sc = spyByTs.get(t);
+      if (typeof ic === "number" && isFinite(ic) && typeof sc === "number") {
+        indexPrice = ic;
+        indexTs = t;
+        sync = { price: sc, ts: t };
+        break;
+      }
+    }
+  }
+
   if (!sync) {
     notes.push(`${symbol}: waiting for synchronized SPY data`);
     return null;
   }
-  const ratio = idx.price / sync.price;
+  const ratio = indexPrice / sync.price;
   if (!isFinite(ratio) || ratio <= 0) return null;
-  const gap = symbol === "XSP" ? idx.price - sync.price : idx.price / 10 - sync.price;
+  const gap = symbol === "XSP" ? indexPrice - sync.price : indexPrice / 10 - sync.price;
   return {
     symbol,
-    indexPrice: idx.price,
-    indexTs: new Date(idx.ts).toISOString(),
+    indexPrice,
+    indexTs: new Date(indexTs).toISOString(),
     spySyncPrice: sync.price,
     spySyncTs: new Date(sync.ts).toISOString(),
     ratio,
     gap,
-    currentSession: !!spy.sessionDay && dayCT(idx.ts) === spy.sessionDay,
-    skewMs: idx.ts - sync.ts,
+    currentSession: !!spy.sessionDay && dayCT(indexTs) === spy.sessionDay,
+    skewMs: indexTs - sync.ts,
   };
 }
 
