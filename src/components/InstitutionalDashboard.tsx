@@ -13,6 +13,13 @@ import {
   type GexRow,
   type GammaFlipDebug,
 } from "@/lib/gex-engine";
+import {
+  computeLevelSet,
+  computeGammaFlipCurve,
+  type LevelPick,
+} from "@/lib/level-engine";
+import { LevelAuditTable } from "@/components/LevelAuditTable";
+
 
 import {
   saveChainSnapshot,
