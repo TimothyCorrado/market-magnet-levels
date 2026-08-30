@@ -38,10 +38,29 @@ export type BarFeatures = {
   volumeFading: boolean;
 };
 
+/** Hyperliquid HIP-3 perp asset context (24/7 extended-hours proxy). */
+export type PerpCtx = {
+  name: string;
+  mark: number | null;
+  oracle: number | null;
+  prevDayPx: number | null;
+  changePct: number | null;
+  /** Mark vs oracle, in %. Positive = perps bid above the spot reference. */
+  premiumPct: number | null;
+  fundingHourly: number | null;
+  fundingAnnualPct: number | null;
+  openInterest: number | null;
+  dayNotionalVolume: number | null;
+};
+
+export const HL_SP500 = "xyz:SP500";
+export const HL_NVDA = "xyz:NVDA";
+
 export const MEGACAPS = [
   "NVDA", "MSFT", "AAPL", "AMZN", "META", "GOOGL", "GOOG", "AVGO",
   "TSLA", "BRK-B", "JPM", "LLY", "V", "XOM", "UNH",
 ];
+
 
 export const SECTORS: { symbol: string; name: string; spWeight: number }[] = [
   { symbol: "XLK", name: "Technology", spWeight: 0.34 },
@@ -232,6 +251,8 @@ export type Internals = {
   leadership: "BROAD" | "MODERATELY BROAD" | "MIXED" | "CONCENTRATED" | "HIGHLY CONCENTRATED";
   leadershipLabel: string;
   trendQuality: { score: number; label: string; parts: { label: string; value: string; points: number }[] };
+  perp: PerpRead;
+  nvda: NvdaFocus;
   sectors: SectorSignal[];
   alerts: SectorSignal[];
   statusLine: string;
@@ -245,6 +266,7 @@ const FLAT = 0.05; // |%| below this counts as flat
 export function analyzeInternals(input: {
   quotes: Record<string, Quote>;
   features: Record<string, BarFeatures | null>;
+  perps?: Record<string, PerpCtx>;
   updatedAt: string;
 }): Internals {
   const { quotes, features } = input;
@@ -415,6 +437,19 @@ export function analyzeInternals(input: {
     leadership,
     leadershipLabel,
     trendQuality: { score, label: qualityLabel, parts },
+    perp: analyzePerp(
+      input.perps?.[HL_SP500],
+      { changePct: spyChg, prevClose: spyQ?.prevClose ?? null },
+      "S&P 500",
+    ),
+    nvda: nvdaFocus({
+      quotes,
+      weights,
+      contribs,
+      spyChangePct: spyChg,
+      features,
+      perp: input.perps?.[HL_NVDA],
+    }),
     sectors,
     alerts,
     statusLine,
@@ -685,4 +720,149 @@ export function leadershipTrend(
     };
   }
   return { state: "STABLE", note: "Participation steady over the last ~15 minutes." };
+}
+
+// ------------------------------------------- Hyperliquid perps (24/7 proxy)
+
+export type PerpRead = {
+  ctx: PerpCtx | null;
+  /** Perp % change vs its previous day mark. */
+  changePct: number | null;
+  /** Where that move would put the cash proxy (SPY / NVDA) if it carried over. */
+  impliedPrice: number | null;
+  impliedGap: number | null;
+  /** Agreement between the 24/7 perp tape and the cash session. */
+  verdict: "CONFIRMS" | "DIVERGENCE" | "FLAT" | "NO DATA";
+  /** Positioning read from funding + mark-vs-oracle premium. */
+  positioning: "LONGS PAYING" | "SHORTS PAYING" | "BALANCED" | "—";
+  note: string;
+};
+
+export function analyzePerp(
+  ctx: PerpCtx | null | undefined,
+  cash: { changePct: number | null; prevClose: number | null } | null,
+  label: string,
+): PerpRead {
+  if (!ctx || ctx.mark == null) {
+    return {
+      ctx: null, changePct: null, impliedPrice: null, impliedGap: null,
+      verdict: "NO DATA", positioning: "—",
+      note: `${label} perp feed unavailable.`,
+    };
+  }
+  const chg = ctx.changePct;
+  const prevClose = cash?.prevClose ?? null;
+  const impliedPrice = prevClose != null && chg != null ? prevClose * (1 + chg / 100) : null;
+  const impliedGap = impliedPrice != null && prevClose != null ? impliedPrice - prevClose : null;
+
+  const cashChg = cash?.changePct ?? null;
+  const verdict: PerpRead["verdict"] =
+    chg == null || cashChg == null
+      ? "NO DATA"
+      : Math.abs(chg) <= FLAT || Math.abs(cashChg) <= FLAT
+        ? "FLAT"
+        : Math.sign(chg) === Math.sign(cashChg)
+          ? "CONFIRMS"
+          : "DIVERGENCE";
+
+  const fund = ctx.fundingAnnualPct ?? 0;
+  const prem = ctx.premiumPct ?? 0;
+  const positioning: PerpRead["positioning"] =
+    fund > 3 || prem > 0.05 ? "LONGS PAYING" : fund < -3 || prem < -0.05 ? "SHORTS PAYING" : "BALANCED";
+
+  const dirWord = chg == null ? "flat" : chg > FLAT ? "bid" : chg < -FLAT ? "offered" : "flat";
+  const note =
+    verdict === "DIVERGENCE"
+      ? `24/7 ${label} perp is ${dirWord} against the cash session — watch for a catch-up move.`
+      : positioning === "LONGS PAYING"
+        ? `${label} perp trading at a premium with longs paying funding — crowded upside.`
+        : positioning === "SHORTS PAYING"
+          ? `${label} perp at a discount with shorts paying funding — crowded downside.`
+          : `${label} perp positioning is balanced; no crowding signal.`;
+
+  return { ctx, changePct: chg, impliedPrice, impliedGap, verdict, positioning, note };
+}
+
+// ---------------------------------------------------------- NVDA focus block
+
+export type NvdaFocus = {
+  price: number | null;
+  changePct: number | null;
+  weightPct: number | null;
+  /** Index points contribution in percentage points of SPY. */
+  pp: number | null;
+  /** Share (%) of the total absolute mega-cap contribution. */
+  sharePct: number;
+  role: "DRIVING" | "DRAGGING" | "SUPPORTING" | "OFFSETTING" | "NEUTRAL";
+  roleLabel: string;
+  levelNote: string | null;
+  perp: PerpRead;
+};
+
+export function nvdaFocus(input: {
+  quotes: Record<string, Quote>;
+  weights: Record<string, number>;
+  contribs: Contribution[];
+  spyChangePct: number | null;
+  features: Record<string, BarFeatures | null>;
+  perp: PerpCtx | null | undefined;
+}): NvdaFocus {
+  const q = input.quotes["NVDA"];
+  const c = input.contribs.find((x) => x.symbol === "NVDA") ?? null;
+  const totalAbs = input.contribs.reduce((a, x) => a + Math.abs(x.pp), 0);
+  const sharePct = c && totalAbs > 0 ? (Math.abs(c.pp) / totalAbs) * 100 : 0;
+  const spyDir = input.spyChangePct == null ? 0 : input.spyChangePct > FLAT ? 1 : input.spyChangePct < -FLAT ? -1 : 0;
+  const nvDir = q?.changePct == null ? 0 : q.changePct > FLAT ? 1 : q.changePct < -FLAT ? -1 : 0;
+
+  let role: NvdaFocus["role"] = "NEUTRAL";
+  if (nvDir !== 0 && sharePct >= 25 && (spyDir === 0 || nvDir === spyDir)) {
+    role = nvDir > 0 ? "DRIVING" : "DRAGGING";
+  } else if (nvDir !== 0 && spyDir !== 0 && nvDir !== spyDir) {
+    role = "OFFSETTING";
+  } else if (nvDir !== 0) {
+    role = "SUPPORTING";
+  }
+  const roleLabel =
+    role === "DRIVING"
+      ? `Carrying the tape — ${sharePct.toFixed(0)}% of mega-cap contribution`
+      : role === "DRAGGING"
+        ? `Dragging the tape — ${sharePct.toFixed(0)}% of mega-cap contribution`
+        : role === "OFFSETTING"
+          ? "Moving against the index — capping the move"
+          : role === "SUPPORTING"
+            ? "Participating, not dominant"
+            : "Flat — not a factor right now";
+
+  // Nearest technical level from intraday bars, if available.
+  const f = input.features["NVDA"] ?? null;
+  let levelNote: string | null = null;
+  const price = q?.price ?? null;
+  if (f && price) {
+    const cands: { label: string; v: number | null }[] = [
+      { label: "VWAP", v: f.vwap },
+      { label: "EMA9", v: f.ema9 },
+      { label: "Prev Day High", v: f.prevDayHigh },
+      { label: "Prev Day Low", v: f.prevDayLow },
+      { label: "Opening Range High", v: f.orHigh },
+      { label: "Opening Range Low", v: f.orLow },
+    ].filter((x) => x.v != null && isFinite(x.v as number));
+    if (cands.length) {
+      const near = cands
+        .map((x) => ({ label: x.label, distPct: (((x.v as number) - price) / price) * 100 }))
+        .reduce((a, b) => (Math.abs(b.distPct) < Math.abs(a.distPct) ? b : a));
+      levelNote = `${Math.abs(near.distPct).toFixed(2)}% ${near.distPct >= 0 ? "below" : "above"} ${near.label}`;
+    }
+  }
+
+  return {
+    price,
+    changePct: q?.changePct ?? null,
+    weightPct: input.weights["NVDA"] ?? null,
+    pp: c?.pp ?? null,
+    sharePct,
+    role,
+    roleLabel,
+    levelNote,
+    perp: analyzePerp(input.perp, { changePct: q?.changePct ?? null, prevClose: q?.prevClose ?? null }, "NVDA"),
+  };
 }

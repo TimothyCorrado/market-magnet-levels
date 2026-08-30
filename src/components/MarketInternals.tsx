@@ -51,7 +51,12 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
 
   const data = useMemo(() => {
     if (!q.data) return null;
-    return analyzeInternals({ quotes: q.data.quotes, features: q.data.features, updatedAt: q.data.updatedAt });
+    return analyzeInternals({
+      quotes: q.data.quotes,
+      features: q.data.features,
+      perps: q.data.perps,
+      updatedAt: q.data.updatedAt,
+    });
   }, [q.data]);
 
   const trend = useMemo(() => {
@@ -190,6 +195,106 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
                     Weights estimated from live market caps ({data.weightsSource === "fallback" ? "fallback table in use" : "live"}). Trend
                     Quality measures participation behind the current move — it is not a forecast.
                   </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* ---------------- NVDA focus + 24/7 S&P perp ---------------- */}
+          <div className="grid gap-2 sm:grid-cols-2">
+            <div className="rounded-md border border-border/60 p-2">
+              <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">NVDA Focus</span>
+                <span className="text-[11px] font-semibold text-foreground">
+                  {data.nvda.price?.toFixed(2) ?? "—"}{" "}
+                  <span className={tone(data.nvda.changePct)}>{pct(data.nvda.changePct)}</span>
+                </span>
+              </div>
+              <div className="space-y-1 text-[11px]">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Index impact</span>
+                  <span className="font-medium">
+                    {data.nvda.weightPct == null ? "—" : `${data.nvda.weightPct.toFixed(1)}% wt`} ·{" "}
+                    <span className={tone(data.nvda.pp)}>
+                      {data.nvda.pp == null ? "—" : `${data.nvda.pp >= 0 ? "+" : ""}${data.nvda.pp.toFixed(3)}pp`}
+                    </span>
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Share of mega-cap move</span>
+                  <span className="font-medium">{data.nvda.sharePct.toFixed(0)}%</span>
+                </div>
+                {data.nvda.levelNote && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Nearest level</span>
+                    <span className="font-medium">{data.nvda.levelNote}</span>
+                  </div>
+                )}
+                <p className="pt-0.5 text-[11px] text-foreground">{data.nvda.roleLabel}</p>
+                {data.nvda.perp.ctx && (
+                  <p className="text-[10px] text-muted-foreground">
+                    24/7 NVDA perp {pct(data.nvda.perp.changePct)} ·{" "}
+                    {data.nvda.perp.verdict === "CONFIRMS"
+                      ? "✅ confirms cash"
+                      : data.nvda.perp.verdict === "DIVERGENCE"
+                        ? "⚠️ diverging from cash"
+                        : "➖ flat"}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-md border border-border/60 p-2">
+              <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  S&amp;P Perp (24/7, Hyperliquid)
+                </span>
+                <span className="text-[11px] font-semibold text-foreground">
+                  {data.perp.ctx?.mark?.toFixed(1) ?? "—"}{" "}
+                  <span className={tone(data.perp.changePct)}>{pct(data.perp.changePct)}</span>
+                </span>
+              </div>
+              {!data.perp.ctx ? (
+                <p className="text-[11px] text-muted-foreground">{data.perp.note}</p>
+              ) : (
+                <div className="space-y-1 text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Implied SPY</span>
+                    <span className="font-medium">
+                      {data.perp.impliedPrice == null ? "—" : data.perp.impliedPrice.toFixed(2)}
+                      {data.perp.impliedGap != null && (
+                        <span className={tone(data.perp.impliedGap)}>
+                          {" "}
+                          ({data.perp.impliedGap >= 0 ? "+" : ""}
+                          {data.perp.impliedGap.toFixed(2)})
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Cash agreement</span>
+                    <span className="font-medium">
+                      {data.perp.verdict === "CONFIRMS"
+                        ? "✅ Confirms"
+                        : data.perp.verdict === "DIVERGENCE"
+                          ? "⚠️ Divergence"
+                          : "➖ Flat"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Funding (annualized)</span>
+                    <span className="font-medium">
+                      {data.perp.ctx.fundingAnnualPct == null ? "—" : `${data.perp.ctx.fundingAnnualPct.toFixed(1)}%`} ·{" "}
+                      {data.perp.positioning}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Premium vs oracle</span>
+                    <span className="font-medium">
+                      {data.perp.ctx.premiumPct == null ? "—" : `${data.perp.ctx.premiumPct >= 0 ? "+" : ""}${data.perp.ctx.premiumPct.toFixed(3)}%`}
+                    </span>
+                  </div>
+                  <p className="pt-0.5 text-[10px] text-muted-foreground">{data.perp.note}</p>
                 </div>
               )}
             </div>
