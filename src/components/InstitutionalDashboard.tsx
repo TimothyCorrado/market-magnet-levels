@@ -8,11 +8,18 @@ import { useServerFn } from "@tanstack/react-start";
 import type { OptionsData } from "@/lib/options.functions";
 import {
   computeGEX,
-  computeOIWalls,
+  
   type GexStructure,
   type GexRow,
   type GammaFlipDebug,
 } from "@/lib/gex-engine";
+import {
+  computeLevelSet,
+  computeGammaFlipCurve,
+  type LevelPick,
+} from "@/lib/level-engine";
+import { LevelAuditTable } from "@/components/LevelAuditTable";
+
 
 import {
   saveChainSnapshot,
@@ -312,16 +319,90 @@ export function InstitutionalDashboard({
   // The effective window pct: null for structural (full chain), else fraction.
   const windowPct: number | null = wallMode === "structural" ? null : activeWindow;
 
-  // SPX OI walls computed on its native scale.
-  const spxActiveOI = useMemo(() => {
-    if (!spxGex) return null;
-    return computeOIWalls(spxGex.rows, spxGex.spot, windowPct);
-  }, [spxGex, windowPct]);
-  // SPY OI walls
-  const spyActiveOI = useMemo(() => {
-    if (!spyGex) return null;
-    return computeOIWalls(spyGex.rows, spyGex.spot, windowPct);
-  }, [spyGex, windowPct]);
+  // ── Canonical level engine ────────────────────────────────────────────────
+  // Every institutional level is scored independently from the SAME canonical
+  // strike-level GEX table produced by computeGEX(). SPX and SPY never mix.
+  const spxLevelSet = useMemo(
+    () =>
+      spxGex
+        ? computeLevelSet({
+            rows: spxGex.rows,
+            spot: spxGex.spot,
+            windowPct,
+            expirations: spxConfirm?.spxChain?.expiration ? [spxConfirm.spxChain.expiration] : [],
+          })
+        : null,
+    [spxGex, windowPct, spxConfirm?.spxChain?.expiration],
+  );
+  const spyLevelSet = useMemo(
+    () =>
+      spyGex
+        ? computeLevelSet({
+            rows: spyGex.rows,
+            spot: spyGex.spot,
+            windowPct,
+            expirations: data.expiration ? [data.expiration] : [],
+          })
+        : null,
+    [spyGex, windowPct, data.expiration],
+  );
+
+  // Gamma Flip — true aggregate gamma curve zero crossing (not a strike rank).
+  const spxFlip = useMemo(
+    () =>
+      spxConfirm?.spxChain && spxGex
+        ? computeGammaFlipCurve({
+            strikes: spxConfirm.spxChain.strikes,
+            spot: spxGex.spot,
+            expirationIso: spxConfirm.spxChain.expiration,
+          })
+        : null,
+    [spxConfirm?.spxChain, spxGex],
+  );
+  const spyFlip = useMemo(
+    () =>
+      spyGex
+        ? computeGammaFlipCurve({
+            strikes: data.strikes,
+            spot: spyGex.spot,
+            expirationIso: data.expiration,
+          })
+        : null,
+    [data, spyGex],
+  );
+
+  // Adapter kept for the existing audit strip / structure map consumers.
+  const spxActiveOI = useMemo(
+    () =>
+      spxLevelSet
+        ? {
+            callWall: spxLevelSet.callWall.strike,
+            putWall: spxLevelSet.putWall.strike,
+            magnet: spxLevelSet.magnet.strike,
+            rowsUsed: spxLevelSet.rowsInScope,
+            rowsTotal: spxLevelSet.rowsTotal,
+            minStrike: spxLevelSet.minStrike,
+            maxStrike: spxLevelSet.maxStrike,
+          }
+        : null,
+    [spxLevelSet],
+  );
+  const spyActiveOI = useMemo(
+    () =>
+      spyLevelSet
+        ? {
+            callWall: spyLevelSet.callWall.strike,
+            putWall: spyLevelSet.putWall.strike,
+            magnet: spyLevelSet.magnet.strike,
+            rowsUsed: spyLevelSet.rowsInScope,
+            rowsTotal: spyLevelSet.rowsTotal,
+            minStrike: spyLevelSet.minStrike,
+            maxStrike: spyLevelSet.maxStrike,
+          }
+        : null,
+    [spyLevelSet],
+  );
+
 
   // Delta scope mirrors wall mode by default; users can override.
   const [deltaScope, setDeltaScope] = useState<"active" | "full">("active");
@@ -429,19 +510,20 @@ export function InstitutionalDashboard({
   );
 
   const spxLevels = {
-    callWall: spxActiveOI?.callWall ?? null,
-    putWall: spxActiveOI?.putWall ?? null,
-    magnet: spxActiveOI?.magnet ?? null,
-    gammaWall: spxGex?.gammaWall ?? null,
-    gammaFlip: spxGex?.gammaFlip ?? null,
+    callWall: spxLevelSet?.callWall.strike ?? null,
+    putWall: spxLevelSet?.putWall.strike ?? null,
+    magnet: spxLevelSet?.magnet.strike ?? null,
+    gammaWall: spxLevelSet?.gammaWall.strike ?? null,
+    gammaFlip: spxFlip?.strike ?? null,
   };
   const spyLevels = {
-    callWall: spyActiveOI?.callWall ?? null,
-    putWall: spyActiveOI?.putWall ?? null,
-    magnet: spyActiveOI?.magnet ?? null,
-    gammaWall: spyGex?.gammaWall ?? null,
-    gammaFlip: spyGex?.gammaFlip ?? null,
+    callWall: spyLevelSet?.callWall.strike ?? null,
+    putWall: spyLevelSet?.putWall.strike ?? null,
+    magnet: spyLevelSet?.magnet.strike ?? null,
+    gammaWall: spyLevelSet?.gammaWall.strike ?? null,
+    gammaFlip: spyFlip?.strike ?? null,
   };
+
 
   const spxDetails = useMemo(() => {
     const chain = spxConfirm?.spxChain;
@@ -739,18 +821,19 @@ export function InstitutionalDashboard({
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <LevelList title={`SPX Institutional — ${wallMode === "active" ? "Active" : "Structural"} OI`} tone="primary">
-            <LevelDetailRow label="SPX Call Wall" detail={spxDetails.callWall ?? null} value={spxLevels.callWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPX Put Wall" detail={spxDetails.putWall ?? null} value={spxLevels.putWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPX Magnet" detail={spxDetails.magnet ?? null} value={spxLevels.magnet} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPX Gamma Wall" detail={spxDetails.gammaWall ?? null} value={spxLevels.gammaWall} spot={spxGex?.spot ?? null} method="GEX" />
-            <LevelDetailRow label="SPX Gamma Flip" detail={spxDetails.gammaFlip ?? null} value={spxLevels.gammaFlip} spot={spxGex?.spot ?? null} method="GEX" unreliableNote={spxGex && spxGex.gammaFlipConfidence !== "high" ? spxGex.gammaFlipNote : null} />
+            <LevelDetailRow label="SPX Call Wall" detail={spxDetails.callWall ?? null} value={spxLevels.callWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} pick={spxLevelSet?.callWall ?? null} />
+            <LevelDetailRow label="SPX Put Wall" detail={spxDetails.putWall ?? null} value={spxLevels.putWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} pick={spxLevelSet?.putWall ?? null} />
+            <LevelDetailRow label="SPX Magnet" detail={spxDetails.magnet ?? null} value={spxLevels.magnet} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} pick={spxLevelSet?.magnet ?? null} />
+            <LevelDetailRow label="SPX Gamma Wall" detail={spxDetails.gammaWall ?? null} value={spxLevels.gammaWall} spot={spxGex?.spot ?? null} method="GEX" pick={spxLevelSet?.gammaWall ?? null} />
+            <LevelDetailRow label="SPX Gamma Flip" detail={spxDetails.gammaFlip ?? null} value={spxLevels.gammaFlip} spot={spxGex?.spot ?? null} method="GEX" flip={spxFlip} unreliableNote={spxFlip && spxFlip.strike == null ? (spxFlip.note ?? "No reliable gamma flip nearby") : null} />
           </LevelList>
           <LevelList title={`SPY Confirmation — ${wallMode === "active" ? "Active" : "Structural"} OI`}>
-            <LevelDetailRow label="SPY Call Wall" detail={spyDetails.callWall ?? null} value={spyLevels.callWall} spot={spot} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPY Put Wall" detail={spyDetails.putWall ?? null} value={spyLevels.putWall} spot={spot} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPY Magnet" detail={spyDetails.magnet ?? null} value={spyLevels.magnet} spot={spot} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPY Gamma Wall" detail={spyDetails.gammaWall ?? null} value={spyLevels.gammaWall} spot={spot} method="GEX" />
-            <LevelDetailRow label="SPY Gamma Flip" detail={spyDetails.gammaFlip ?? null} value={spyLevels.gammaFlip} spot={spot} method="GEX" unreliableNote={spyGex && spyGex.gammaFlipConfidence !== "high" ? spyGex.gammaFlipNote : null} />
+            <LevelDetailRow label="SPY Call Wall" detail={spyDetails.callWall ?? null} value={spyLevels.callWall} spot={spot} method="OI" mode={wallMode} pick={spyLevelSet?.callWall ?? null} />
+            <LevelDetailRow label="SPY Put Wall" detail={spyDetails.putWall ?? null} value={spyLevels.putWall} spot={spot} method="OI" mode={wallMode} pick={spyLevelSet?.putWall ?? null} />
+            <LevelDetailRow label="SPY Magnet" detail={spyDetails.magnet ?? null} value={spyLevels.magnet} spot={spot} method="OI" mode={wallMode} pick={spyLevelSet?.magnet ?? null} />
+            <LevelDetailRow label="SPY Gamma Wall" detail={spyDetails.gammaWall ?? null} value={spyLevels.gammaWall} spot={spot} method="GEX" pick={spyLevelSet?.gammaWall ?? null} />
+            <LevelDetailRow label="SPY Gamma Flip" detail={spyDetails.gammaFlip ?? null} value={spyLevels.gammaFlip} spot={spot} method="GEX" flip={spyFlip} unreliableNote={spyFlip && spyFlip.strike == null ? (spyFlip.note ?? "No reliable gamma flip nearby") : null} />
+
           </LevelList>
         </div>
         {/* Compact structure map — why these strikes matter */}
@@ -787,11 +870,17 @@ export function InstitutionalDashboard({
                 )}
               </div>
               <div>
-                Call Wall = highest Call OI {wallMode === "active" ? "in active window" : "across chain"} · Put Wall = highest Put OI · Magnet = highest Total OI
+                Call Wall = call-side score (call OI + call GEX + proximity) · Put Wall = put-side score (put OI + |put GEX| + proximity) ·
+                Magnet = independent composite (total OI + positive net GEX + distance penalty + neighbour cluster) ·
+                Gamma Wall = max |net GEX| · Gamma Flip = aggregate gamma zero crossing.{" "}
+                {wallMode === "active" ? "Active window applies to walls and magnet only." : "Full chain in scope."}
               </div>
             </div>
           );
         })()}
+
+        <LevelAuditTable spx={spxLevelSet} spy={spyLevelSet} spxFlip={spxFlip} spyFlip={spyFlip} />
+
         <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-secondary/30 px-2 py-1 text-[11px]">
           <span className="text-muted-foreground">
             <span className="font-semibold text-foreground">Top Confluence:</span>{" "}
