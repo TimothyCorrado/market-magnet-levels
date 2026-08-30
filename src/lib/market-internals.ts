@@ -38,10 +38,29 @@ export type BarFeatures = {
   volumeFading: boolean;
 };
 
+/** Hyperliquid HIP-3 perp asset context (24/7 extended-hours proxy). */
+export type PerpCtx = {
+  name: string;
+  mark: number | null;
+  oracle: number | null;
+  prevDayPx: number | null;
+  changePct: number | null;
+  /** Mark vs oracle, in %. Positive = perps bid above the spot reference. */
+  premiumPct: number | null;
+  fundingHourly: number | null;
+  fundingAnnualPct: number | null;
+  openInterest: number | null;
+  dayNotionalVolume: number | null;
+};
+
+export const HL_SP500 = "xyz:SP500";
+export const HL_NVDA = "xyz:NVDA";
+
 export const MEGACAPS = [
   "NVDA", "MSFT", "AAPL", "AMZN", "META", "GOOGL", "GOOG", "AVGO",
   "TSLA", "BRK-B", "JPM", "LLY", "V", "XOM", "UNH",
 ];
+
 
 export const SECTORS: { symbol: string; name: string; spWeight: number }[] = [
   { symbol: "XLK", name: "Technology", spWeight: 0.34 },
