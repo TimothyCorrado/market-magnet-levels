@@ -311,24 +311,10 @@ export function analyzeInternals(input: {
   const score = dir === 0 ? Math.round(parts.reduce((a, p) => a + p.points, 0) * 0.6) : parts.reduce((a, p) => a + p.points, 0);
   const qualityLabel = score >= 75 ? "STRONG" : score >= 55 ? "SOLID" : score >= 40 ? "MIXED" : "FRAGILE";
 
-  // ---- alert prioritisation: weight warnings by relevance to the SPY move
-  for (const s of sectors) {
-    const aligned = s.changePct != null && dir !== 0 && Math.sign(s.changePct) === dir;
-    const influential = s.spWeight >= 0.09 || s.driverSharePct >= 15;
-    if (s.status === "HEALTHY") {
-      s.priority = "LOW";
-    } else if (s.risk >= 60 && aligned && influential) {
-      s.priority = "HIGH";
-    } else if (s.risk >= 70 || (s.risk >= 50 && influential)) {
-      s.priority = "MEDIUM";
-    } else {
-      s.priority = "LOW";
-    }
-  }
-  const order = { HIGH: 0, MEDIUM: 1, LOW: 2 } as const;
-  const alerts = sectors
-    .filter((s) => s.status !== "HEALTHY")
-    .sort((a, b) => order[a.priority] - order[b.priority] || b.risk - a.risk);
+  // ---- top alerts: confirmed reactions first, then genuine proximity
+  const alerts = levelWatch
+    .filter((s) => s.level != null)
+    .sort((a, b) => (b.tone !== "NEUTRAL" ? 1 : 0) - (a.tone !== "NEUTRAL" ? 1 : 0) || b.score - a.score);
 
   const statusLine = buildStatusLine({
     dir,
@@ -361,17 +347,18 @@ export function analyzeInternals(input: {
       weights,
       contribs,
       spyChangePct: spyChg,
-      features,
+      levelNote: nvdaSignal?.level ? nvdaSignal.headline : null,
       perp: input.perps?.[HL_NVDA],
     }),
     sectors,
-    alerts,
+    levelWatch: alerts,
     statusLine,
     weightsSource: source,
     partial: Array.from(new Set(partial)),
     updatedAt: input.updatedAt,
   };
 }
+
 
 function buildStatusLine(a: {
   dir: number;
