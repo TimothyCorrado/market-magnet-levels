@@ -300,77 +300,82 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
             </div>
           </div>
 
-          {/* ---------------- Sector Reversal Watch ---------------- */}
+          {/* ---------------- Sector Reversal Watch (time-based levels only) -------- */}
           <div className="rounded-md border border-border/60 p-2">
             <div className="mb-1.5 flex items-baseline justify-between gap-2">
               <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Sector Reversal Watch</span>
-              <span className="text-[10px] text-muted-foreground">
-                {data.alerts.filter((a) => a.priority === "HIGH").length} high · {data.alerts.length} flagged
-              </span>
+              {data.levelWatch.length > 4 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAll((v) => !v)}
+                  className="text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                >
+                  {showAll ? "Show top" : "View all"}
+                </button>
+              )}
             </div>
 
+            {data.levelWatch.length === 0 && (
+              <p className="text-[11px] text-muted-foreground">No sector or NVDA level in play right now.</p>
+            )}
+
             <div className="space-y-1">
-              {data.sectors
-                .slice()
-                .sort((a, b) => b.risk - a.risk || b.spWeight - a.spWeight)
-                .map((s) => {
-                  const open = expanded === s.symbol;
-                  return (
-                    <div key={s.symbol} className="rounded border border-border/40">
-                      <button
-                        type="button"
-                        onClick={() => setExpanded(open ? null : s.symbol)}
-                        className="flex w-full items-center justify-between gap-2 px-1.5 py-1 text-left"
-                      >
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <span>{STATUS_ICON[s.status]}</span>
-                          <span className="text-[11px] font-medium text-foreground">{s.symbol}</span>
-                          <span className="truncate text-[10px] text-muted-foreground">{s.statusLabel}</span>
-                        </span>
-                        <span className="flex shrink-0 items-center gap-2 text-[10px]">
-                          <span className={tone(s.changePct)}>{pct(s.changePct)}</span>
-                          {s.priority !== "LOW" && s.status !== "HEALTHY" && (
-                            <span
-                              className={`rounded px-1 py-px ${
-                                s.priority === "HIGH" ? "bg-rose-500/15 text-rose-500" : "bg-amber-500/15 text-amber-500"
-                              }`}
-                            >
-                              {s.priority}
-                            </span>
-                          )}
-                          <span className="text-muted-foreground">risk {s.risk}</span>
-                        </span>
-                      </button>
-                      {open && (
-                        <div className="space-y-0.5 border-t border-border/40 px-2 py-1.5 text-[10px] text-muted-foreground">
-                          <div>
-                            {s.name} · S&amp;P weight {(s.spWeight * 100).toFixed(1)}% · drives {s.driverSharePct.toFixed(0)}% of today&apos;s sector move
-                          </div>
-                          {s.nearestLabel && (
-                            <div>
-                              Nearest level: {s.nearestLabel} ({s.distancePct == null ? "—" : `${s.distancePct >= 0 ? "+" : ""}${s.distancePct.toFixed(2)}%`})
-                            </div>
-                          )}
-                          {s.reasons.map((r) => (
-                            <div key={r}>• {r}</div>
-                          ))}
-                          {s.partial && <div className="text-amber-500">⚠️ Intraday bars unavailable — level set limited to session stats.</div>}
+              {(showAll ? data.levelWatch : data.levelWatch.slice(0, 4)).map((s) => {
+                const open = expanded === s.symbol;
+                return (
+                  <div key={s.symbol} className="rounded border border-border/40">
+                    <button
+                      type="button"
+                      onClick={() => setExpanded(open ? null : s.symbol)}
+                      className="flex w-full items-center justify-between gap-2 px-1.5 py-1 text-left"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span>{TONE_ICON[s.tone]}</span>
+                        <span className="text-[11px] font-medium text-foreground">{s.symbol}</span>
+                        <span className={`truncate text-[10px] ${TONE_TEXT[s.tone]}`}>{s.headline}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2 text-[10px] text-muted-foreground">
+                        {s.isDriver && <span className="rounded bg-muted px-1 py-px">driver</span>}
+                        {s.distancePct != null && (
+                          <span>
+                            {s.distancePct >= 0 ? "+" : ""}
+                            {s.distancePct.toFixed(2)}%
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    {open && (
+                      <div className="space-y-0.5 border-t border-border/40 px-2 py-1.5 text-[10px] text-muted-foreground">
+                        <div>
+                          {s.name} · S&amp;P weight {(s.spWeight * 100).toFixed(1)}% · drives {s.driverSharePct.toFixed(0)}% of today&apos;s sector move
                         </div>
-                      )}
-                    </div>
-                  );
-                })}
+                        {s.reasons.map((r) => (
+                          <div key={r}>• {r}</div>
+                        ))}
+                        {s.allLevels.slice(0, 6).map((l) => (
+                          <div key={l.label}>
+                            {l.label} {l.price.toFixed(2)} ({l.distancePct >= 0 ? "+" : ""}
+                            {l.distancePct.toFixed(2)}%)
+                          </div>
+                        ))}
+                        {s.partial && <div>Daily history unavailable — intraday high/low only.</div>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {!q.data?.barsAvailable && (
-              <p className="mt-1.5 text-[10px] text-amber-500">
-                ⚠️ Intraday chart data is temporarily rate-limited — reversal detection is running on session high/low/open/prev-close only.
+              <p className="mt-1.5 text-[10px] text-muted-foreground">
+                Daily history is temporarily rate-limited — level detection is running on the live session high/low only.
               </p>
             )}
             {data.partial.length > 0 && (
               <p className="mt-1 text-[10px] text-muted-foreground">Missing quotes: {data.partial.join(", ")}</p>
             )}
           </div>
+
         </div>
       )}
     </section>
