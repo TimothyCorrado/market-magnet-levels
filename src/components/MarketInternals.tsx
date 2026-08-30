@@ -390,7 +390,7 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
           <div className="rounded-md border border-border/60 p-2">
             <div className="mb-1.5 flex items-baseline justify-between gap-2">
               <span className="text-[10px] uppercase tracking-wide text-muted-foreground">Sector Reversal Watch</span>
-              {data.levelWatch.length > 4 && (
+              {cashLive && data.levelWatch.length > 4 && (
                 <button
                   type="button"
                   onClick={() => setShowAll((v) => !v)}
@@ -401,11 +401,39 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
               )}
             </div>
 
-            {data.levelWatch.length === 0 && (
+            {!cashLive && (
+              <div className="space-y-1">
+                <p className="text-[11px] font-medium text-amber-500">⏸ Paused — Cash Market Closed</p>
+                <p className="text-[10px] text-muted-foreground">
+                  Sector ETFs and NVDA cash are not trading, so no new reversal, breakout or breakdown signals are generated.
+                  Levels stay tracked and resume at the 8:30 AM CT open.
+                </p>
+                {data.nvda.perp.ctx && (
+                  <p className="text-[10px] text-muted-foreground">
+                    Perp vs cash level estimate: NVDA 24/7 perp {pct(data.nvda.perp.changePct)} vs last cash close — weekend context
+                    only, the cash stock has not moved.
+                  </p>
+                )}
+                {data.levelWatch.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAll((v) => !v)}
+                    className="text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  >
+                    {showAll ? "Hide last cash session" : "View Last Cash Session"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {cashLive && data.levelWatch.length === 0 && (
               <p className="text-[11px] text-muted-foreground">No sector or NVDA level in play right now.</p>
             )}
 
-            <div className="space-y-1">
+            <div className={`space-y-1 ${!cashLive && !showAll ? "hidden" : "mt-1"}`}>
+              {!cashLive && (
+                <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Last cash session signals</p>
+              )}
               {(showAll ? data.levelWatch : data.levelWatch.slice(0, 4)).map((s) => {
                 const open = expanded === s.symbol;
                 return (
