@@ -1,11 +1,12 @@
-// Server-only Yahoo chart fetcher with cookie/crumb session + backoff.
-// Yahoo rate-limits anonymous requests from datacenter IPs (HTTP 429), so we
-// reuse an authenticated session the same way the options fetcher does.
+// Server-only Yahoo fetcher for index calibration.
+// Yahoo's v8 chart endpoint is rate-limited (HTTP 429) from server IPs, so we
+// use the v7 quote endpoint (the same path the options fetcher uses
+// successfully) with a cookie + crumb session and exponential backoff.
 
 const BROWSER_HEADERS: Record<string, string> = {
   "User-Agent":
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36",
-  Accept: "application/json,text/plain,*/*",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  Accept: "application/json, text/plain, */*",
   "Accept-Language": "en-US,en;q=0.9",
 };
 
@@ -31,25 +32,38 @@ async function getSession() {
   return session;
 }
 
-export async function fetchChart(symbol: string): Promise<any | null> {
-  const path = `v8/finance/chart/${encodeURIComponent(symbol)}?interval=1m&range=1d`;
-  let delay = 400;
+export type IndexQuote = { symbol: string; price: number | null; ts: number | null };
+
+/** Batch quote for SPY / ^XSP / ^GSPC — single request keeps clocks aligned. */
+export async function fetchQuotes(symbols: string[]): Promise<Record<string, IndexQuote>> {
+  const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(
+    symbols.join(","),
+  )}`;
+  let delay = 500;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const s = await getSession().catch(() => null);
-      const url = `https://query2.finance.yahoo.com/${path}${s ? `&crumb=${encodeURIComponent(s.crumb)}` : ""}`;
-      const res = await fetch(url, {
-        headers: { ...BROWSER_HEADERS, ...(s ? { Cookie: s.cookie } : {}) },
+      const s = await getSession();
+      const res = await fetch(`${url}&crumb=${encodeURIComponent(s.crumb)}`, {
+        headers: { ...BROWSER_HEADERS, Cookie: s.cookie },
       });
-      console.warn(`[yahoo-chart] ${symbol} attempt ${attempt} status ${res.status} session ${s ? "yes" : "no"}`);
-      if (res.ok) return await res.json();
       if (res.status === 401 || res.status === 403) session = null;
-      if (res.status !== 429 && res.status < 500) return null;
+      if (res.ok) {
+        const json: any = await res.json();
+        const out: Record<string, IndexQuote> = {};
+        for (const r of json?.quoteResponse?.result ?? []) {
+          out[r.symbol] = {
+            symbol: r.symbol,
+            price: typeof r.regularMarketPrice === "number" ? r.regularMarketPrice : null,
+            ts: typeof r.regularMarketTime === "number" ? r.regularMarketTime * 1000 : null,
+          };
+        }
+        return out;
+      }
     } catch {
       /* retry */
     }
     await new Promise((r) => setTimeout(r, delay));
     delay *= 2;
   }
-  return null;
+  return {};
 }
