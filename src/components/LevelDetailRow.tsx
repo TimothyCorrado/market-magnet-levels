@@ -223,7 +223,9 @@ export function LevelDetailRow({
               >
                 {detail.changeStatus}
               </span>
+            </div>
           </div>
+
 
           {/* Selection math — why THIS strike won, from the canonical engine */}
           {pick && (
