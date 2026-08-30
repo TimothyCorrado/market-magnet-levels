@@ -120,8 +120,15 @@ function calibrate(
   }
 
   // Quote-only mode (no minute series): the batch quote returns SPY and the
-  // index from one request, so accept them as a pair when the clocks are close.
-  if (!sync && spy.price != null && spy.ts != null && Math.abs(idx.ts - spy.ts) <= 15 * 60_000) {
+  // index from one request. Index venues (Cboe global hours for XSP) keep
+  // printing after the SPY close, so pair them whenever both quotes belong to
+  // the same CT session day — the skew is reported to the UI.
+  if (
+    !sync &&
+    spy.price != null &&
+    spy.ts != null &&
+    (Math.abs(idx.ts - spy.ts) <= 15 * 60_000 || dayCT(idx.ts) === dayCT(spy.ts))
+  ) {
     sync = { price: spy.price, ts: spy.ts };
   }
 
