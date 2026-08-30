@@ -32,12 +32,8 @@ import {
   fmtCompactSigned,
   perRowInterpretation,
 } from "@/lib/institutional-analysis";
-import { MarketBiasCards } from "@/components/MarketBiasCards";
-import { BiasFlipLevels } from "@/components/BiasFlipLevels";
 import { MarketCatalystsCard } from "@/components/MarketCatalysts";
 import { MarketNewsCard } from "@/components/MarketNews";
-import { MarketStabilityCard } from "@/components/MarketStability";
-import { ExpirationBreakdown } from "@/components/ExpirationBreakdown";
 import {
   computeMarketBias,
   scopeChanges,
@@ -405,6 +401,7 @@ export function InstitutionalDashboard({
 
   // ── Shared bias state: OWNED HERE so both MarketBiasCards and BiasFlipLevels
   // consume the exact same scope, rows, and computed bias at the live spot.
+  const [deltaOpen, setDeltaOpen] = useState(false);
   const [biasScope, setBiasScope] = useState<ExpScope>("intraday");
   const scopedBiasChanges = useMemo(
     () => scopeChanges(allChanges, biasScope),
@@ -570,27 +567,6 @@ export function InstitutionalDashboard({
     <div className="space-y-2">
       <MarketCatalystsCard />
       <MarketNewsCard />
-      <MarketStabilityCard positioningBias={biasLive.classification} />
-      <MarketBiasCards
-        bias={biasLive}
-        dealer={dealerAll}
-        scope={biasScope}
-        onScopeChange={setBiasScope}
-        latestDate={latestDate}
-        latestCapturedAt={latestCapturedAt}
-        priorCapturedAt={priorCapturedAt}
-      />
-      <BiasFlipLevels
-        scopedChanges={scopedBiasChanges}
-        baselineBias={biasLive}
-        scope={biasScope}
-        spySpot={spySpot}
-        spxSpot={spxSpot}
-        hasSpot={spot != null}
-        isStale={!hasPrior}
-        latestDate={latestDate}
-        latestCapturedAt={latestCapturedAt}
-      />
 
 
       {!hasPrior ? (
@@ -707,184 +683,7 @@ export function InstitutionalDashboard({
             )}
           </section>
 
-          {/* ============== Calls vs Puts by Expiration ============== */}
-          <ExpirationBreakdown
-            spyToday={spyDiff.data?.today ?? []}
-            spyPrior={spyDiff.data?.prior ?? []}
-            spxToday={spxDiff.data?.today ?? []}
-            spxPrior={spxDiff.data?.prior ?? []}
-            spySpot={spySpot}
-            spxSpot={spxSpot}
-            latestCapturedAt={latestCapturedAt}
-            priorCapturedAt={priorCapturedAt}
-          />
 
-          {/* ============== Institutional Positioning Delta ============== */}
-          <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
-
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 space-y-1">
-                <h3 className="text-sm font-semibold leading-tight">Institutional Positioning Delta</h3>
-                <ComparisonTimestamps priorIso={priorCapturedAt ?? priorDate} latestIso={latestCapturedAt ?? latestDate} />
-                <p className="text-[10px] text-muted-foreground">
-                  Comparison:{" "}
-                  <span className={
-                    comparisonMode === "exact" ? "text-emerald-300"
-                    : comparisonMode === "prior-day-cross-exp" ? "text-sky-300"
-                    : "text-amber-300"
-                  }>{comparisonLabel}</span>
-                  {" · "}Ranked by largest absolute OI change ·{" "}
-                  {deltaScope === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Full Chain"}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <FilterGroup
-                  label="Scope"
-                  value={deltaScope}
-                  onChange={(v) => setDeltaScope(v as "active" | "full")}
-                  options={[
-                    { v: "active", l: "Active" },
-                    { v: "full", l: "Full" },
-                  ]}
-                />
-                <FilterGroup
-                  label="Exp"
-                  value={expFilter}
-                  onChange={(v) => setExpFilter(v as ExpFilter)}
-                  options={[
-                    { v: "nearest", l: "Nearest" },
-                    { v: "weekly", l: "Weekly" },
-                    { v: "monthly", l: "Monthly" },
-                  ]}
-                />
-              </div>
-            </div>
-
-
-            {filtered.length === 0 ? (
-              <div className="text-[11px] text-muted-foreground">No changes match the current filters.</div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-[11px]">
-                  <thead className="text-left text-[10px] uppercase tracking-wide text-muted-foreground">
-                    <tr>
-                      <th className="px-1.5 py-0.5">Sym</th>
-                      <th className="px-1.5 py-0.5">Strike</th>
-                      <th className="px-1.5 py-0.5">Exp</th>
-                      <th className="px-1.5 py-0.5 text-right">Call Prev</th>
-                      <th className="px-1.5 py-0.5 text-right">Call Curr</th>
-                      <th className="px-1.5 py-0.5 text-right">Δ Call</th>
-                      <th className="px-1.5 py-0.5 text-right">Put Prev</th>
-                      <th className="px-1.5 py-0.5 text-right">Put Curr</th>
-                      <th className="px-1.5 py-0.5 text-right">Δ Put</th>
-                      <th className="px-1.5 py-0.5 text-right">Δ Net GEX</th>
-                      <th className="px-1.5 py-0.5 text-right">Dist</th>
-                      <th className="px-1.5 py-0.5">Institutional</th>
-                      <th className="px-1.5 py-0.5">Dealer Impact</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.slice(0, 50).map((c, i) => {
-                      const interp = perRowInterpretation(c);
-                      const instTone = interp.institutional.startsWith("Upside")
-                        ? "text-emerald-300"
-                        : interp.institutional.startsWith("Downside") || interp.institutional.startsWith("Put build")
-                          ? "text-rose-300"
-                          : interp.institutional.includes("removal") || interp.institutional.includes("reduced") || interp.institutional.includes("cut")
-                            ? "text-amber-300"
-                            : interp.institutional === "Strangle build"
-                              ? "text-sky-300"
-                              : "text-muted-foreground";
-                      const dealerTone =
-                        c.deltaNetGEX > 0 ? "text-emerald-300" :
-                        c.deltaNetGEX < 0 ? "text-rose-300" : "text-muted-foreground";
-                      const highlight =
-                        i === 0
-                          ? "bg-primary/5 border-l-2 border-primary"
-                          : i < 3
-                            ? "bg-secondary/30"
-                            : "";
-                      return (
-                        <tr
-                          key={`${c.symbol}-${c.expiration}-${c.strike}`}
-                          className={`border-t border-border/40 font-mono ${highlight}`}
-                        >
-                          <td className="px-1.5 py-0.5 font-semibold">{c.symbol}</td>
-                          <td className="px-1.5 py-0.5">{c.strike}</td>
-                          <td
-                            className="px-1.5 py-0.5 text-muted-foreground whitespace-nowrap"
-                            title={[
-                              `Expiration: ${c.expiration}`,
-                              `Previous snapshot: ${fmtCTFull(c.previousSnapshotAt)}`,
-                              `Current snapshot: ${fmtCTFull(c.currentSnapshotAt)}`,
-                            ].join("\n")}
-                          >
-                            {c.expiration}
-                            {c.currentSnapshotAt && (
-                              <span className="ml-1 text-[9px] text-foreground/70">
-                                🕒 {fmtCTTime(c.currentSnapshotAt)}
-                              </span>
-                            )}
-                          </td>
-
-                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
-                            {fmtInt(c.callOIYesterday)}
-                          </td>
-                          <td className="px-1.5 py-0.5 text-right">{fmtInt(c.callOIToday)}</td>
-                          <td
-                            className={`px-1.5 py-0.5 text-right ${c.deltaCallOI > 0 ? "text-emerald-300" : c.deltaCallOI < 0 ? "text-rose-300" : ""}`}
-                          >
-                            {fmtSigned(c.deltaCallOI)}
-                          </td>
-                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
-                            {fmtInt(c.putOIYesterday)}
-                          </td>
-                          <td className="px-1.5 py-0.5 text-right">{fmtInt(c.putOIToday)}</td>
-                          <td
-                            className={`px-1.5 py-0.5 text-right ${c.deltaPutOI > 0 ? "text-rose-300" : c.deltaPutOI < 0 ? "text-emerald-300" : ""}`}
-                          >
-                            {fmtSigned(c.deltaPutOI)}
-                          </td>
-                          <td
-                            className={`px-1.5 py-0.5 text-right ${dealerTone}`}
-                          >
-                            {fmtCompactSigned(c.deltaNetGEX)}
-                          </td>
-                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
-                            {c.distanceFromSpot != null
-                              ? `${c.distanceFromSpot >= 0 ? "+" : ""}${c.distanceFromSpot.toFixed(2)}`
-                              : "—"}
-                          </td>
-                          <td className={`px-1.5 py-0.5 ${instTone}`}>{interp.institutional}</td>
-                          <td className={`px-1.5 py-0.5 ${dealerTone}`}>{interp.dealer}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                {filtered.length > 50 && (
-                  <div className="mt-1 text-[10px] text-muted-foreground">
-                    Showing top 50 of {filtered.length} changes
-                  </div>
-                )}
-                {import.meta.env.DEV && filtered[0] && (
-                  <details className="mt-1 text-[10px] text-muted-foreground">
-                    <summary className="cursor-pointer">Dev: raw snapshot timestamps (top row)</summary>
-                    <pre className="mt-1 whitespace-pre-wrap font-mono text-[10px]">
-{JSON.stringify({
-  expirationDate: filtered[0].expiration,
-  rawPreviousSnapshotAt: filtered[0].previousSnapshotAt,
-  rawCurrentSnapshotAt: filtered[0].currentSnapshotAt,
-  formattedPreviousSnapshotAt: fmtCTFull(filtered[0].previousSnapshotAt),
-  formattedCurrentSnapshotAt: fmtCTFull(filtered[0].currentSnapshotAt),
-}, null, 2)}
-                    </pre>
-                  </details>
-                )}
-
-              </div>
-            )}
-          </section>
         </>
       )}
 
@@ -1027,7 +826,183 @@ export function InstitutionalDashboard({
         </div>
       </section>
 
+      {hasPrior && (
+          {/* ============== Institutional Positioning Delta ============== */}
+          <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
 
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setDeltaOpen((o) => !o)}
+                  aria-expanded={deltaOpen}
+                  className="flex items-center gap-1.5 text-sm font-semibold leading-tight text-foreground hover:text-primary"
+                >
+                  <span className="text-[10px] text-muted-foreground">{deltaOpen ? "▼" : "▶"}</span>
+                  Institutional Positioning Delta
+                </button>
+                <ComparisonTimestamps priorIso={priorCapturedAt ?? priorDate} latestIso={latestCapturedAt ?? latestDate} />
+                <p className="text-[10px] text-muted-foreground">
+                  Comparison:{" "}
+                  <span className={
+                    comparisonMode === "exact" ? "text-emerald-300"
+                    : comparisonMode === "prior-day-cross-exp" ? "text-sky-300"
+                    : "text-amber-300"
+                  }>{comparisonLabel}</span>
+                  {" · "}Ranked by largest absolute OI change ·{" "}
+                  {deltaScope === "active" ? `Active ±${(activeWindow * 100).toFixed(0)}%` : "Full Chain"}
+                </p>
+              </div>
+              {deltaOpen && (
+              <div className="flex items-center gap-2">
+                <FilterGroup
+                  label="Scope"
+                  value={deltaScope}
+                  onChange={(v) => setDeltaScope(v as "active" | "full")}
+                  options={[
+                    { v: "active", l: "Active" },
+                    { v: "full", l: "Full" },
+                  ]}
+                />
+                <FilterGroup
+                  label="Exp"
+                  value={expFilter}
+                  onChange={(v) => setExpFilter(v as ExpFilter)}
+                  options={[
+                    { v: "nearest", l: "Nearest" },
+                    { v: "weekly", l: "Weekly" },
+                    { v: "monthly", l: "Monthly" },
+                  ]}
+                />
+              </div>
+              )}
+            </div>
+
+            {deltaOpen && (filtered.length === 0 ? (
+              <div className="text-[11px] text-muted-foreground">No changes match the current filters.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px]">
+                  <thead className="text-left text-[10px] uppercase tracking-wide text-muted-foreground">
+                    <tr>
+                      <th className="px-1.5 py-0.5">Sym</th>
+                      <th className="px-1.5 py-0.5">Strike</th>
+                      <th className="px-1.5 py-0.5">Exp</th>
+                      <th className="px-1.5 py-0.5 text-right">Call Prev</th>
+                      <th className="px-1.5 py-0.5 text-right">Call Curr</th>
+                      <th className="px-1.5 py-0.5 text-right">Δ Call</th>
+                      <th className="px-1.5 py-0.5 text-right">Put Prev</th>
+                      <th className="px-1.5 py-0.5 text-right">Put Curr</th>
+                      <th className="px-1.5 py-0.5 text-right">Δ Put</th>
+                      <th className="px-1.5 py-0.5 text-right">Δ Net GEX</th>
+                      <th className="px-1.5 py-0.5 text-right">Dist</th>
+                      <th className="px-1.5 py-0.5">Institutional</th>
+                      <th className="px-1.5 py-0.5">Dealer Impact</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.slice(0, 50).map((c, i) => {
+                      const interp = perRowInterpretation(c);
+                      const instTone = interp.institutional.startsWith("Upside")
+                        ? "text-emerald-300"
+                        : interp.institutional.startsWith("Downside") || interp.institutional.startsWith("Put build")
+                          ? "text-rose-300"
+                          : interp.institutional.includes("removal") || interp.institutional.includes("reduced") || interp.institutional.includes("cut")
+                            ? "text-amber-300"
+                            : interp.institutional === "Strangle build"
+                              ? "text-sky-300"
+                              : "text-muted-foreground";
+                      const dealerTone =
+                        c.deltaNetGEX > 0 ? "text-emerald-300" :
+                        c.deltaNetGEX < 0 ? "text-rose-300" : "text-muted-foreground";
+                      const highlight =
+                        i === 0
+                          ? "bg-primary/5 border-l-2 border-primary"
+                          : i < 3
+                            ? "bg-secondary/30"
+                            : "";
+                      return (
+                        <tr
+                          key={`${c.symbol}-${c.expiration}-${c.strike}`}
+                          className={`border-t border-border/40 font-mono ${highlight}`}
+                        >
+                          <td className="px-1.5 py-0.5 font-semibold">{c.symbol}</td>
+                          <td className="px-1.5 py-0.5">{c.strike}</td>
+                          <td
+                            className="px-1.5 py-0.5 text-muted-foreground whitespace-nowrap"
+                            title={[
+                              `Expiration: ${c.expiration}`,
+                              `Previous snapshot: ${fmtCTFull(c.previousSnapshotAt)}`,
+                              `Current snapshot: ${fmtCTFull(c.currentSnapshotAt)}`,
+                            ].join("\n")}
+                          >
+                            {c.expiration}
+                            {c.currentSnapshotAt && (
+                              <span className="ml-1 text-[9px] text-foreground/70">
+                                🕒 {fmtCTTime(c.currentSnapshotAt)}
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
+                            {fmtInt(c.callOIYesterday)}
+                          </td>
+                          <td className="px-1.5 py-0.5 text-right">{fmtInt(c.callOIToday)}</td>
+                          <td
+                            className={`px-1.5 py-0.5 text-right ${c.deltaCallOI > 0 ? "text-emerald-300" : c.deltaCallOI < 0 ? "text-rose-300" : ""}`}
+                          >
+                            {fmtSigned(c.deltaCallOI)}
+                          </td>
+                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
+                            {fmtInt(c.putOIYesterday)}
+                          </td>
+                          <td className="px-1.5 py-0.5 text-right">{fmtInt(c.putOIToday)}</td>
+                          <td
+                            className={`px-1.5 py-0.5 text-right ${c.deltaPutOI > 0 ? "text-rose-300" : c.deltaPutOI < 0 ? "text-emerald-300" : ""}`}
+                          >
+                            {fmtSigned(c.deltaPutOI)}
+                          </td>
+                          <td
+                            className={`px-1.5 py-0.5 text-right ${dealerTone}`}
+                          >
+                            {fmtCompactSigned(c.deltaNetGEX)}
+                          </td>
+                          <td className="px-1.5 py-0.5 text-right text-muted-foreground">
+                            {c.distanceFromSpot != null
+                              ? `${c.distanceFromSpot >= 0 ? "+" : ""}${c.distanceFromSpot.toFixed(2)}`
+                              : "—"}
+                          </td>
+                          <td className={`px-1.5 py-0.5 ${instTone}`}>{interp.institutional}</td>
+                          <td className={`px-1.5 py-0.5 ${dealerTone}`}>{interp.dealer}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {filtered.length > 50 && (
+                  <div className="mt-1 text-[10px] text-muted-foreground">
+                    Showing top 50 of {filtered.length} changes
+                  </div>
+                )}
+                {import.meta.env.DEV && filtered[0] && (
+                  <details className="mt-1 text-[10px] text-muted-foreground">
+                    <summary className="cursor-pointer">Dev: raw snapshot timestamps (top row)</summary>
+                    <pre className="mt-1 whitespace-pre-wrap font-mono text-[10px]">
+{JSON.stringify({
+  expirationDate: filtered[0].expiration,
+  rawPreviousSnapshotAt: filtered[0].previousSnapshotAt,
+  rawCurrentSnapshotAt: filtered[0].currentSnapshotAt,
+  formattedPreviousSnapshotAt: fmtCTFull(filtered[0].previousSnapshotAt),
+  formattedCurrentSnapshotAt: fmtCTFull(filtered[0].currentSnapshotAt),
+}, null, 2)}
+                    </pre>
+                  </details>
+                )}
+
+              </div>
+            ))}
+          </section>
+      )}
 
       {/* ============== FOOTER: Compact Data Verification Strip ============== */}
       <VerificationStrip
