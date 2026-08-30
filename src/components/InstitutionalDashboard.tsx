@@ -827,7 +827,6 @@ export function InstitutionalDashboard({
       </section>
 
       {hasPrior && (
-          {/* ============== Institutional Positioning Delta ============== */}
           <section className="rounded-lg border border-border bg-card px-3 py-2 space-y-1.5">
 
             <div className="flex flex-wrap items-start justify-between gap-2">
