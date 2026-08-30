@@ -821,18 +821,19 @@ export function InstitutionalDashboard({
         </p>
         <div className="grid gap-2 sm:grid-cols-2">
           <LevelList title={`SPX Institutional — ${wallMode === "active" ? "Active" : "Structural"} OI`} tone="primary">
-            <LevelDetailRow label="SPX Call Wall" detail={spxDetails.callWall ?? null} value={spxLevels.callWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPX Put Wall" detail={spxDetails.putWall ?? null} value={spxLevels.putWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPX Magnet" detail={spxDetails.magnet ?? null} value={spxLevels.magnet} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPX Gamma Wall" detail={spxDetails.gammaWall ?? null} value={spxLevels.gammaWall} spot={spxGex?.spot ?? null} method="GEX" />
-            <LevelDetailRow label="SPX Gamma Flip" detail={spxDetails.gammaFlip ?? null} value={spxLevels.gammaFlip} spot={spxGex?.spot ?? null} method="GEX" unreliableNote={spxGex && spxGex.gammaFlipConfidence !== "high" ? spxGex.gammaFlipNote : null} />
+            <LevelDetailRow label="SPX Call Wall" detail={spxDetails.callWall ?? null} value={spxLevels.callWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} pick={spxLevelSet?.callWall ?? null} />
+            <LevelDetailRow label="SPX Put Wall" detail={spxDetails.putWall ?? null} value={spxLevels.putWall} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} pick={spxLevelSet?.putWall ?? null} />
+            <LevelDetailRow label="SPX Magnet" detail={spxDetails.magnet ?? null} value={spxLevels.magnet} spot={spxGex?.spot ?? null} method="OI" mode={wallMode} pick={spxLevelSet?.magnet ?? null} />
+            <LevelDetailRow label="SPX Gamma Wall" detail={spxDetails.gammaWall ?? null} value={spxLevels.gammaWall} spot={spxGex?.spot ?? null} method="GEX" pick={spxLevelSet?.gammaWall ?? null} />
+            <LevelDetailRow label="SPX Gamma Flip" detail={spxDetails.gammaFlip ?? null} value={spxLevels.gammaFlip} spot={spxGex?.spot ?? null} method="GEX" flip={spxFlip} unreliableNote={spxFlip && spxFlip.strike == null ? (spxFlip.note ?? "No reliable gamma flip nearby") : null} />
           </LevelList>
           <LevelList title={`SPY Confirmation — ${wallMode === "active" ? "Active" : "Structural"} OI`}>
-            <LevelDetailRow label="SPY Call Wall" detail={spyDetails.callWall ?? null} value={spyLevels.callWall} spot={spot} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPY Put Wall" detail={spyDetails.putWall ?? null} value={spyLevels.putWall} spot={spot} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPY Magnet" detail={spyDetails.magnet ?? null} value={spyLevels.magnet} spot={spot} method="OI" mode={wallMode} />
-            <LevelDetailRow label="SPY Gamma Wall" detail={spyDetails.gammaWall ?? null} value={spyLevels.gammaWall} spot={spot} method="GEX" />
-            <LevelDetailRow label="SPY Gamma Flip" detail={spyDetails.gammaFlip ?? null} value={spyLevels.gammaFlip} spot={spot} method="GEX" unreliableNote={spyGex && spyGex.gammaFlipConfidence !== "high" ? spyGex.gammaFlipNote : null} />
+            <LevelDetailRow label="SPY Call Wall" detail={spyDetails.callWall ?? null} value={spyLevels.callWall} spot={spot} method="OI" mode={wallMode} pick={spyLevelSet?.callWall ?? null} />
+            <LevelDetailRow label="SPY Put Wall" detail={spyDetails.putWall ?? null} value={spyLevels.putWall} spot={spot} method="OI" mode={wallMode} pick={spyLevelSet?.putWall ?? null} />
+            <LevelDetailRow label="SPY Magnet" detail={spyDetails.magnet ?? null} value={spyLevels.magnet} spot={spot} method="OI" mode={wallMode} pick={spyLevelSet?.magnet ?? null} />
+            <LevelDetailRow label="SPY Gamma Wall" detail={spyDetails.gammaWall ?? null} value={spyLevels.gammaWall} spot={spot} method="GEX" pick={spyLevelSet?.gammaWall ?? null} />
+            <LevelDetailRow label="SPY Gamma Flip" detail={spyDetails.gammaFlip ?? null} value={spyLevels.gammaFlip} spot={spot} method="GEX" flip={spyFlip} unreliableNote={spyFlip && spyFlip.strike == null ? (spyFlip.note ?? "No reliable gamma flip nearby") : null} />
+
           </LevelList>
         </div>
         {/* Compact structure map — why these strikes matter */}
