@@ -186,6 +186,8 @@ export function analyzeInternals(input: {
   quotes: Record<string, Quote>;
   features: Record<string, BarFeatures | null>;
   perps?: Record<string, PerpCtx>;
+  /** ~6 months of daily bars per symbol for the time-based level engine. */
+  daily?: Record<string, DailyBar[]>;
   updatedAt: string;
 }): Internals {
   const { quotes, features } = input;
