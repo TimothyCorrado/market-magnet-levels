@@ -9,6 +9,7 @@
 // which is explicitly NOT a directional prediction.
 
 import { evaluateLevels, type DailyBar, type LevelSignal } from "@/lib/level-watch";
+import { getSessionState, type SessionState } from "@/lib/market-session";
 
 export type { DailyBar, LevelSignal };
 
@@ -173,6 +174,11 @@ export type Internals = {
   sectors: SectorRead[];
   /** Sector ETFs + NVDA evaluated against objective time-based highs/lows. */
   levelWatch: LevelSignal[];
+  /** Cash-session awareness: what is live right now vs. last cash session. */
+  session: SessionState;
+  cashLive: boolean;
+  /** True when sector/NVDA cash reversal detection is paused (cash market closed). */
+  levelWatchPaused: boolean;
   statusLine: string;
   weightsSource: "live-market-cap" | "fallback";
   partial: string[];
@@ -188,9 +194,13 @@ export function analyzeInternals(input: {
   perps?: Record<string, PerpCtx>;
   /** ~6 months of daily bars per symbol for the time-based level engine. */
   daily?: Record<string, DailyBar[]>;
+  /** Cash/futures session state; defaults to "now" in America/Chicago. */
+  session?: SessionState;
   updatedAt: string;
 }): Internals {
   const { quotes, features } = input;
+  const session = input.session ?? getSessionState();
+  const cashLive = session.cashLive;
   const partial: string[] = [];
   const spyQ = quotes["SPY"];
   const qqqQ = quotes["QQQ"];
@@ -331,11 +341,18 @@ export function analyzeInternals(input: {
           : `${dirWord} — Concentrated ${techLed ? "Tech " : ""}Leadership`;
 
   // ---- reversal pressure: confirmed counter-trend reactions at tracked levels
-  const counter = levelWatch.filter(
-    (s) => s.tone !== "NEUTRAL" && (dir >= 0 ? s.tone === "RED" : s.tone === "GREEN"),
-  );
+  // Cash market closed → never generate new reversal pressure from stale quotes.
+  const counter = cashLive
+    ? levelWatch.filter((s) => s.tone !== "NEUTRAL" && (dir >= 0 ? s.tone === "RED" : s.tone === "GREEN"))
+    : [];
   const counterWeight = counter.reduce((a, s) => Math.max(a, s.driverSharePct + (s.isDriver ? 25 : 0)), 0);
-  const reversalRiskLabel = counter.length && counterWeight >= 20 ? "Elevated" : counter.length ? "Moderate" : "Low";
+  const reversalRiskLabel = !cashLive
+    ? "Paused"
+    : counter.length && counterWeight >= 20
+      ? "Elevated"
+      : counter.length
+        ? "Moderate"
+        : "Low";
 
 
   // ---- trend quality (participation & confirmation behind the CURRENT move)
@@ -355,7 +372,7 @@ export function analyzeInternals(input: {
     {
       label: "Sector reversal risk",
       value: reversalRiskLabel,
-      points: reversalRiskLabel === "Low" ? 10 : reversalRiskLabel === "Moderate" ? 5 : 0,
+      points: reversalRiskLabel === "Low" || reversalRiskLabel === "Paused" ? 10 : reversalRiskLabel === "Moderate" ? 5 : 0,
     },
   ];
   const score = dir === 0 ? Math.round(parts.reduce((a, p) => a + p.points, 0) * 0.6) : parts.reduce((a, p) => a + p.points, 0);
@@ -374,6 +391,7 @@ export function analyzeInternals(input: {
     reversalRiskLabel,
     alerts,
     concentration,
+    cashLive,
   });
 
   return {
@@ -391,17 +409,22 @@ export function analyzeInternals(input: {
       input.perps?.[HL_SP500],
       { changePct: spyChg, prevClose: spyQ?.prevClose ?? null },
       "S&P 500",
+      cashLive,
     ),
     nvda: nvdaFocus({
       quotes,
       weights,
       contribs,
       spyChangePct: spyChg,
-      levelNote: nvdaSignal?.level ? nvdaSignal.headline : null,
+      levelNote: cashLive && nvdaSignal?.level ? nvdaSignal.headline : null,
       perp: input.perps?.[HL_NVDA],
+      cashLive,
     }),
     sectors,
     levelWatch: alerts,
+    session,
+    cashLive,
+    levelWatchPaused: !cashLive,
     statusLine,
     weightsSource: source,
     partial: Array.from(new Set(partial)),
@@ -418,7 +441,13 @@ function buildStatusLine(a: {
   reversalRiskLabel: string;
   alerts: LevelSignal[];
   concentration: Internals["concentration"];
+  cashLive: boolean;
 }): string {
+  if (!a.cashLive) {
+    return a.dir === 0
+      ? "Last cash session closed mixed — cash internals are not live."
+      : `Last cash session finished ${a.dir > 0 ? "higher" : "lower"} — ${a.leadershipLabel.toLowerCase()}. Cash internals are not live.`;
+  }
   const flagged = a.alerts.find((s) => s.tone !== "NEUTRAL");
   if (flagged) {
     return `${flagged.symbol}: ${flagged.headline}.`;
@@ -492,6 +521,7 @@ export function analyzePerp(
   ctx: PerpCtx | null | undefined,
   cash: { changePct: number | null; prevClose: number | null } | null,
   label: string,
+  cashLive = true,
 ): PerpRead {
   if (!ctx || ctx.mark == null) {
     return {
@@ -505,7 +535,7 @@ export function analyzePerp(
   const impliedPrice = prevClose != null && chg != null ? prevClose * (1 + chg / 100) : null;
   const impliedGap = impliedPrice != null && prevClose != null ? impliedPrice - prevClose : null;
 
-  const cashChg = cash?.changePct ?? null;
+  const cashChg = cashLive ? (cash?.changePct ?? null) : null;
   const verdict: PerpRead["verdict"] =
     chg == null || cashChg == null
       ? "NO DATA"
@@ -521,8 +551,9 @@ export function analyzePerp(
     fund > 3 || prem > 0.05 ? "LONGS PAYING" : fund < -3 || prem < -0.05 ? "SHORTS PAYING" : "BALANCED";
 
   const dirWord = chg == null ? "flat" : chg > FLAT ? "bid" : chg < -FLAT ? "offered" : "flat";
-  const note =
-    verdict === "DIVERGENCE"
+  const note = !cashLive
+    ? `${label} perp is the only live feed — cash market is closed, treat as weekend price discovery.`
+    : verdict === "DIVERGENCE"
       ? `24/7 ${label} perp is ${dirWord} against the cash session — watch for a catch-up move.`
       : positioning === "LONGS PAYING"
         ? `${label} perp trading at a premium with longs paying funding — crowded upside.`
@@ -557,6 +588,7 @@ export function nvdaFocus(input: {
   /** Headline from the time-based level engine, if a tracked level is in play. */
   levelNote: string | null;
   perp: PerpCtx | null | undefined;
+  cashLive?: boolean;
 }): NvdaFocus {
   const q = input.quotes["NVDA"];
   const c = input.contribs.find((x) => x.symbol === "NVDA") ?? null;
@@ -597,6 +629,11 @@ export function nvdaFocus(input: {
     role,
     roleLabel,
     levelNote,
-    perp: analyzePerp(input.perp, { changePct: q?.changePct ?? null, prevClose: q?.prevClose ?? null }, "NVDA"),
+    perp: analyzePerp(
+      input.perp,
+      { changePct: q?.changePct ?? null, prevClose: q?.prevClose ?? null },
+      "NVDA",
+      input.cashLive ?? true,
+    ),
   };
 }
