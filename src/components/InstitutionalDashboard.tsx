@@ -870,11 +870,17 @@ export function InstitutionalDashboard({
                 )}
               </div>
               <div>
-                Call Wall = highest Call OI {wallMode === "active" ? "in active window" : "across chain"} · Put Wall = highest Put OI · Magnet = highest Total OI
+                Call Wall = call-side score (call OI + call GEX + proximity) · Put Wall = put-side score (put OI + |put GEX| + proximity) ·
+                Magnet = independent composite (total OI + positive net GEX + distance penalty + neighbour cluster) ·
+                Gamma Wall = max |net GEX| · Gamma Flip = aggregate gamma zero crossing.{" "}
+                {wallMode === "active" ? "Active window applies to walls and magnet only." : "Full chain in scope."}
               </div>
             </div>
           );
         })()}
+
+        <LevelAuditTable spx={spxLevelSet} spy={spyLevelSet} spxFlip={spxFlip} spyFlip={spyFlip} />
+
         <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-secondary/30 px-2 py-1 text-[11px]">
           <span className="text-muted-foreground">
             <span className="font-semibold text-foreground">Top Confluence:</span>{" "}
