@@ -22,21 +22,10 @@ export type Quote = {
 };
 
 export type BarFeatures = {
-  vwap: number | null;
-  ema9: number | null;
-  prevDayHigh: number | null;
-  prevDayLow: number | null;
-  preHigh: number | null;
-  preLow: number | null;
-  orHigh: number | null;
-  orLow: number | null;
-  swingHighs: number[];
-  swingLows: number[];
   /** Recent 5-minute bars, oldest → newest (max 12). */
   recent: { t: number; o: number; h: number; l: number; c: number; v: number }[];
-  momentumSlowing: boolean;
-  volumeFading: boolean;
 };
+
 
 /** Hyperliquid HIP-3 perp asset context (24/7 extended-hours proxy). */
 export type PerpCtx = {
