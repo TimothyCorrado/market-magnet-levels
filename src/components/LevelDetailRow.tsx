@@ -86,6 +86,8 @@ export function LevelDetailRow({
   method,
   mode,
   unreliableNote = null,
+  pick = null,
+  flip = null,
 }: {
   label: string;
   detail: LevelDetail | null;
@@ -95,7 +97,12 @@ export function LevelDetailRow({
   mode?: "active" | "structural";
   /** When set, the numeric level is replaced by this caveat (unreliable level). */
   unreliableNote?: string | null;
+  /** Selection math from the canonical level engine (why THIS strike won). */
+  pick?: LevelPick | null;
+  /** Gamma-flip curve result (for the Gamma Flip row only). */
+  flip?: GammaFlipResult | null;
 }) {
+
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const dist = value != null && spot != null ? value - spot : null;
