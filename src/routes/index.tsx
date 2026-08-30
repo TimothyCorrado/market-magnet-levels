@@ -2240,6 +2240,9 @@ function Dashboard() {
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-4">
         <IndexGapBar liveSpy={live.price ?? data?.price ?? null} />
 
+        <MarketInternalsCard marketOpen={marketOpen} />
+
+
 
 
         {query.isLoading && (
