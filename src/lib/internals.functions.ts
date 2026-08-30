@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { fetchRichQuotes, fetchBars } from "@/lib/yahoo-chart.server";
-import { fetchHlPerps, type PerpCtx } from "@/lib/hyperliquid.server";
+import { fetchHlPerps } from "@/lib/hyperliquid.server";
 import {
   MEGACAPS,
   SECTORS,
@@ -9,6 +9,7 @@ import {
   extractBarFeatures,
   type BarFeatures,
   type Quote,
+  type PerpCtx,
 } from "@/lib/market-internals";
 
 export type InternalsSnapshot = {

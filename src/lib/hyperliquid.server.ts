@@ -2,19 +2,7 @@
 // Used as an extended-hours sentiment proxy for the S&P 500 and NVDA when
 // US cash markets are closed. Public, unauthenticated read-only endpoint.
 
-export type PerpCtx = {
-  name: string;
-  mark: number | null;
-  oracle: number | null;
-  prevDayPx: number | null;
-  changePct: number | null;
-  /** Mark vs oracle, in %. Positive = perps bid above spot reference. */
-  premiumPct: number | null;
-  fundingHourly: number | null;
-  fundingAnnualPct: number | null;
-  openInterest: number | null;
-  dayNotionalVolume: number | null;
-};
+import type { PerpCtx } from "@/lib/market-internals";
 
 const API = "https://api.hyperliquid.xyz/info";
 
