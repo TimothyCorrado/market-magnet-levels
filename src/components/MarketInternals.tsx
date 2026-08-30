@@ -156,11 +156,11 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
 
               <div className="space-y-1 text-[11px]">
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Mega-cap alignment</span>
+                  <span className="text-muted-foreground">{cashLive ? "Mega-cap alignment" : "Last cash session mega-cap alignment"}</span>
                   <span className="font-medium">{data.megaAligned.aligned}/{data.megaAligned.total}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Sector breadth</span>
+                  <span className="text-muted-foreground">{cashLive ? "Sector breadth" : "Last cash session sector breadth"}</span>
                   <span className="font-medium">
                     <span className="text-emerald-500">{data.breadth.up}↑</span> /{" "}
                     <span className="text-rose-500">{data.breadth.down}↓</span> / {data.breadth.flat}→
@@ -231,11 +231,61 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
             </div>
           </div>
 
+          {/* ---------------- Live feeds while cash is closed ---------------- */}
+          {!cashLive && (
+            <div className="rounded-md border border-emerald-500/40 bg-emerald-500/5 p-2">
+              <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-500">
+                  {session.futuresLive ? "Live Now — Futures & Perps" : "Weekend Live — 24/7 Perps"}
+                </span>
+                <span className="rounded bg-emerald-500/15 px-1 py-px text-[9px] font-semibold uppercase text-emerald-500">Live</span>
+              </div>
+              <div className="space-y-1 text-[11px]">
+                {session.futuresLive && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">ES/MES futures (primary)</span>
+                    <span className="font-medium">
+                      {es.data ? es.data.price.toFixed(2) : "—"}{" "}
+                      <span className={tone(es.data?.overnightPct ?? null)}>{pct(es.data?.overnightPct ?? null)}</span>
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">
+                    S&amp;P perp 24/7 {session.futuresLive ? "(supplementary)" : "(price discovery)"}
+                  </span>
+                  <span className="font-medium">
+                    {data.perp.ctx?.mark?.toFixed(1) ?? "—"}{" "}
+                    <span className={tone(data.perp.changePct)}>{pct(data.perp.changePct)}</span>
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Implied SPY (from perp)</span>
+                  <span className="font-medium">{data.perp.impliedPrice?.toFixed(2) ?? "—"}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">NVDA perp 24/7</span>
+                  <span className="font-medium">
+                    {data.nvda.perp.ctx?.mark?.toFixed(2) ?? "—"}{" "}
+                    <span className={tone(data.nvda.perp.changePct)}>{pct(data.nvda.perp.changePct)}</span>
+                  </span>
+                </div>
+                <p className="pt-0.5 text-[10px] text-muted-foreground">
+                  {session.futuresLive
+                    ? "Futures carry the confirmation weight while cash is closed; the perp is supplementary."
+                    : "Weekend sentiment only — perps are not official SPX or NVDA prices."}
+                </p>
+              </div>
+            </div>
+          )}
+
           {/* ---------------- NVDA focus + 24/7 S&P perp ---------------- */}
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="rounded-md border border-border/60 p-2">
               <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">NVDA Focus</span>
+                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                  NVDA Cash{!cashLive && <span className="ml-1 text-amber-500">· last cash session</span>}
+                </span>
                 <span className="text-[11px] font-semibold text-foreground">
                   {data.nvda.price?.toFixed(2) ?? "—"}{" "}
                   <span className={tone(data.nvda.changePct)}>{pct(data.nvda.changePct)}</span>
@@ -262,7 +312,12 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
                   </div>
                 )}
                 <p className="pt-0.5 text-[11px] text-foreground">{data.nvda.roleLabel}</p>
-                {data.nvda.perp.ctx && (
+                {!cashLive && (
+                  <p className="text-[10px] text-amber-500">
+                    Last regular-session quote — not a live NVDA stock price.
+                  </p>
+                )}
+                {cashLive && data.nvda.perp.ctx && (
                   <p className="text-[10px] text-muted-foreground">
                     24/7 NVDA perp {pct(data.nvda.perp.changePct)} ·{" "}
                     {data.nvda.perp.verdict === "CONFIRMS"
