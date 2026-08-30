@@ -4,9 +4,14 @@
 //   DIRECT CONTRIBUTION — constituent weight x stock move (mega-caps only)
 //   BREADTH             — how many names / sectors participate
 //   QQQ CONFIRMATION    — independent confirmation, never a constituent
-//   SECTOR REVERSAL     — proximity/reaction to technical levels
+//   LEVEL WATCH         — reaction to objective time-based highs/lows only
 // TREND QUALITY combines them into "how well supported is the CURRENT move",
 // which is explicitly NOT a directional prediction.
+
+import { evaluateLevels, type DailyBar, type LevelSignal } from "@/lib/level-watch";
+
+export type { DailyBar, LevelSignal };
+
 
 export type Quote = {
   symbol: string;
