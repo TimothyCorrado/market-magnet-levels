@@ -134,9 +134,6 @@ export function IndexGapBar({ liveSpy }: { liveSpy: number | null }) {
           <span className="text-amber-300">Waiting for synchronized index data</span>
         )}
         {q.data?.fetchedAt && <span>Updated: {fmtCTTime(q.data.fetchedAt, true)}</span>}
-        {(q.data?.notes ?? []).map((n) => (
-          <span key={n} className="text-amber-300/80">{n}</span>
-        ))}
       </div>
 
       {open && <Converter liveSpy={spy} xsp={xsp} spx={spx} />}
