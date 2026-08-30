@@ -32,6 +32,8 @@ import { GammaMatrix } from "@/components/GammaMatrix";
 import { V2Dashboard } from "@/components/V2Dashboard";
 import { InstitutionalDashboard } from "@/components/InstitutionalDashboard";
 import { IndexGapBar } from "@/components/IndexGapBar";
+import { MarketInternalsCard } from "@/components/MarketInternals";
+
 import { DataAgeIndicator } from "@/components/DataAge";
 import { fmtCTCompact } from "@/lib/format-ct";
 import { useAutoMaintenance } from "@/lib/auto-maintenance";
