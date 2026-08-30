@@ -67,3 +67,112 @@ export async function fetchQuotes(symbols: string[]): Promise<Record<string, Ind
   }
   return {};
 }
+
+export type RichQuote = {
+  symbol: string;
+  price: number | null;
+  changePct: number | null;
+  open: number | null;
+  dayHigh: number | null;
+  dayLow: number | null;
+  prevClose: number | null;
+  marketCap: number | null;
+  preMarketPrice: number | null;
+  ts: number | null;
+};
+
+/** Batched quote with the fields the internals engine needs. */
+export async function fetchRichQuotes(symbols: string[]): Promise<Record<string, RichQuote>> {
+  const out: Record<string, RichQuote> = {};
+  const chunks: string[][] = [];
+  for (let i = 0; i < symbols.length; i += 20) chunks.push(symbols.slice(i, i + 20));
+  const results = await Promise.all(
+    chunks.map(async (chunk) => {
+      const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(
+        chunk.join(","),
+      )}`;
+      let delay = 400;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const s = await getSession();
+          const res = await fetch(`${url}&crumb=${encodeURIComponent(s.crumb)}`, {
+            headers: { ...BROWSER_HEADERS, Cookie: s.cookie },
+          });
+          if (res.status === 401 || res.status === 403) session = null;
+          if (res.ok) return ((await res.json()) as any)?.quoteResponse?.result ?? [];
+        } catch {
+          /* retry */
+        }
+        await new Promise((r) => setTimeout(r, delay));
+        delay *= 2;
+      }
+      return [] as any[];
+    }),
+  );
+  for (const r of results.flat()) {
+    out[r.symbol] = {
+      symbol: r.symbol,
+      price: num(r.regularMarketPrice),
+      changePct: num(r.regularMarketChangePercent),
+      open: num(r.regularMarketOpen),
+      dayHigh: num(r.regularMarketDayHigh),
+      dayLow: num(r.regularMarketDayLow),
+      prevClose: num(r.regularMarketPreviousClose ?? r.previousClose),
+      marketCap: num(r.marketCap),
+      preMarketPrice: num(r.preMarketPrice),
+      ts: typeof r.regularMarketTime === "number" ? r.regularMarketTime * 1000 : null,
+    };
+  }
+  return out;
+}
+
+function num(v: unknown): number | null {
+  return typeof v === "number" && isFinite(v) ? v : null;
+}
+
+export type Bars = {
+  t: number[];
+  o: (number | null)[];
+  h: (number | null)[];
+  l: (number | null)[];
+  c: (number | null)[];
+  v: (number | null)[];
+  prevClose: number | null;
+};
+
+// The v8 chart endpoint is aggressively rate-limited from server IPs. Treat it
+// as a best-effort enrichment: on 429 we back off for a while and the engine
+// falls back to quote-only levels.
+let chartCooldownUntil = 0;
+
+export async function fetchBars(symbol: string, interval = "5m", range = "2d"): Promise<Bars | null> {
+  if (Date.now() < chartCooldownUntil) return null;
+  try {
+    const s = await getSession().catch(() => null);
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+      symbol,
+    )}?interval=${interval}&range=${range}${s ? `&crumb=${encodeURIComponent(s.crumb)}` : ""}`;
+    const res = await fetch(url, {
+      headers: { ...BROWSER_HEADERS, ...(s ? { Cookie: s.cookie } : {}) },
+    });
+    if (res.status === 429) {
+      chartCooldownUntil = Date.now() + 10 * 60_000;
+      return null;
+    }
+    if (!res.ok) return null;
+    const r = ((await res.json()) as any)?.chart?.result?.[0];
+    if (!r || !Array.isArray(r.timestamp)) return null;
+    const q = r.indicators?.quote?.[0] ?? {};
+    return {
+      t: r.timestamp.map((x: number) => x * 1000),
+      o: q.open ?? [],
+      h: q.high ?? [],
+      l: q.low ?? [],
+      c: q.close ?? [],
+      v: q.volume ?? [],
+      prevClose: num(r.meta?.chartPreviousClose),
+    };
+  } catch {
+    return null;
+  }
+}
