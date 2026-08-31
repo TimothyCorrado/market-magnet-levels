@@ -301,7 +301,7 @@ export function InstitutionalWalls({
         <span>Spot {spot != null ? spot.toFixed(2) : "—"}</span>
         <span>Exp {data?.expiration ?? "—"}</span>
         <span>Window ±{(WINDOW_PCT * 100).toFixed(0)}%</span>
-        <span>Updated {snapTs ? fmtCTTime(snapTs, true) : "—"} CT</span>
+        <span>Updated {snapTs ? fmtCTTime(snapTs, true) : "—"}</span>
         <button
           onClick={() => setDetails((d) => !d)}
           className="ml-auto rounded-md border border-border bg-secondary px-2 py-0.5 text-[10px] hover:text-foreground"
