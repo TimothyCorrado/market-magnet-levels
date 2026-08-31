@@ -148,13 +148,15 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<PositioningDiffResult> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
+    // Phase 1: metadata only. Selecting the heavy `strikes` JSONB for hundreds
+    // of rows blows past the Postgres statement timeout, so pick the rows first.
     const { data: rows, error } = await supabaseAdmin
       .from("chain_snapshots" as never)
-      .select("symbol,expiration,snap_date,snap_type,captured_at,spot,strikes")
+      .select("id,symbol,expiration,snap_date,snap_type,captured_at")
       .eq("symbol", data.symbol)
       .order("snap_date", { ascending: false })
       .order("captured_at", { ascending: false })
-      .limit(600);
+      .limit(400);
 
     if (error) throw new Error(error.message);
 
@@ -321,9 +323,31 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
       return best;
     };
 
+    // Phase 2: fetch the heavy payload only for the rows actually used.
+    const neededIds = Array.from(new Set([...today, ...prior].map((r) => r.id).filter(Boolean)));
+    const payloadById = new Map<string, { spot: number | null; strikes: SnapStrike[] }>();
+    if (neededIds.length > 0) {
+      const { data: full, error: fullErr } = await supabaseAdmin
+        .from("chain_snapshots" as never)
+        .select("id,spot,strikes")
+        .in("id", neededIds);
+      if (fullErr) throw new Error(fullErr.message);
+      for (const r of (full ?? []) as unknown as Array<{
+        id: string;
+        spot: number | null;
+        strikes: SnapStrike[];
+      }>) {
+        payloadById.set(r.id, { spot: r.spot ?? null, strikes: (r.strikes ?? []) as SnapStrike[] });
+      }
+    }
+    const hydrate = (r: ChainSnapshotRow): ChainSnapshotRow => {
+      const p = payloadById.get(r.id);
+      return { ...r, spot: p?.spot ?? null, strikes: p?.strikes ?? [] };
+    };
+
     return {
-      today,
-      prior,
+      today: today.map(hydrate),
+      prior: prior.map(hydrate),
       hasPrior: prior.length > 0,
       priorIsDailyClose: prior.length > 0 ? priorIsDailyCloseAgg : false,
       latestDate,
