@@ -238,6 +238,12 @@ export function InstitutionalWalls({
         </div>
       )}
       {q.isLoading && <div className="px-3 py-3 text-[12px] text-muted-foreground">Loading {inst} chain…</div>}
+      {noOI && (
+        <div className="border-b border-border px-3 py-2 text-[11px] text-amber-300">
+          No open interest reported for {inst} {data?.expiration} — walls are unavailable for this expiration. Select
+          another expiration above.
+        </div>
+      )}
 
       {levels && spot != null && (
         <div className="divide-y divide-border/60">
