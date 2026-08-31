@@ -28,10 +28,11 @@ type CalState = { label: "GOOD" | "OLDER" | "STALE"; ms: number | null; text: st
 function calState(cal: SyncCalibration | null): CalState {
   if (!cal) return { label: "STALE", ms: null, text: "No calibration" };
   const ms = Date.now() - new Date(cal.indexTs).getTime();
-  if (!cal.currentSession) return { label: "STALE", ms, text: "Prior session" };
-  if (ms < 30 * 60_000) return { label: "GOOD", ms, text: `${Math.max(0, Math.round(ms / 60_000))}m` };
-  if (ms < 60 * 60_000) return { label: "OLDER", ms, text: `${Math.round(ms / 60_000)}m old` };
-  return { label: "STALE", ms, text: `${Math.round(ms / 60_000)}m old` };
+  const age = ms < 90 * 60_000 ? `${Math.max(0, Math.round(ms / 60_000))}m` : `${(ms / 3_600_000).toFixed(1)}h`;
+  if (!cal.currentSession) return { label: "STALE", ms, text: `prior session, ${age} old` };
+  if (ms < 30 * 60_000) return { label: "GOOD", ms, text: age };
+  if (ms < 60 * 60_000) return { label: "OLDER", ms, text: `${age} old` };
+  return { label: "STALE", ms, text: `${age} old` };
 }
 
 const calTone = (l: CalState["label"]) =>
@@ -100,7 +101,7 @@ export function IndexGapBar({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 font-mono text-[10px] text-muted-foreground">
-        <span>SPY tick {spySession?.ts ? fmtCTTime(spySession.ts, true) : "—"} CT</span>
+        <span>SPY tick {spySession?.ts ? fmtCTTime(spySession.ts, true) : "—"}</span>
         {spySession && !spySession.live && <span className="text-amber-300">SPY not live — delayed reference</span>}
         <span>XSP ratio {xsp ? xsp.ratio.toFixed(5) : "—"}</span>
         <span>SPX ratio {spx ? spx.ratio.toFixed(5) : "—"}</span>
@@ -110,7 +111,7 @@ export function IndexGapBar({
         <span title="Informational only — conversions use the ratio.">
           SPX/10−SPY {spx ? `${spx.gap >= 0 ? "+" : ""}${spx.gap.toFixed(2)}` : "—"}
         </span>
-        {(xsp ?? spx) && <span>Calibrated {fmtCTTime((xsp ?? spx)!.indexTs, true)} CT</span>}
+        {(xsp ?? spx) && <span>Calibrated {fmtCTTime((xsp ?? spx)!.indexTs, true)}</span>}
       </div>
 
       <Converter liveSpy={spyPrice} xsp={xsp} spx={spx} />
