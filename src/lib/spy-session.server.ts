@@ -6,7 +6,7 @@
 //   3. Hyperliquid S&P perp-derived estimate (supplementary fallback)
 //   4. Last regular-session close, explicitly labelled as such
 
-import { fetchSessionQuote, fetchQuotes } from "@/lib/yahoo-chart.server";
+import { fetchSessionQuote } from "@/lib/yahoo-chart.server";
 import { fetchHlPerps } from "@/lib/hyperliquid.server";
 import { HL_SP500 } from "@/lib/market-internals";
 import {
@@ -195,36 +195,34 @@ export async function resolveSpyPrice(): Promise<SpyPrice> {
 
   notes.push("No fresh SPY print available — showing a derived reference.");
 
-  // 2. ES / MES derived estimate.
-  if (scheduled !== "CLOSED" || true) {
-    try {
-      const q = await fetchQuotes(["ES=F", "SPY"]);
-      const es = q["ES=F"];
-      const spyRef = regularPrice ?? q["SPY"]?.price ?? null;
-      if (es?.price && spyRef) {
-        // Calibrate on the SPY reference: ES ≈ SPY × k at the last common print.
-        const k = es.price / spyRef;
-        // Only a same-scale sanity band keeps a bad tick from poisoning the anchor.
-        if (k > 8 && k < 12) {
-          const est = es.price / k;
-          const change = prevClose != null ? est - prevClose : null;
-          return {
-            ...base,
-            price: +est.toFixed(2),
-            ts: es.ts ? new Date(es.ts).toISOString() : new Date().toISOString(),
-            source: "ES_ESTIMATE",
-            live: false,
-            session: "CLOSED",
-            sessionChange: change,
-            sessionChangePct: change != null && prevClose ? (change / prevClose) * 100 : null,
-            sessionHigh: null,
-            sessionLow: null,
-          };
-        }
+  // 2. ES / MES derived estimate: apply the futures' own move since its prior
+  // settle to the SPY regular-session reference.
+  try {
+    const es = await fetchSessionQuote("ES=F");
+    const esPrice = es?.regularPrice ?? null;
+    const esPrev = es?.prevClose ?? null;
+    const spyRef = regularPrice ?? prevClose;
+    if (esPrice && esPrev && spyRef) {
+      const move = esPrice / esPrev;
+      if (move > 0.9 && move < 1.1) {
+        const est = spyRef * move;
+        const change = est - spyRef;
+        return {
+          ...base,
+          price: +est.toFixed(2),
+          ts: es?.regularTs ? new Date(es.regularTs).toISOString() : new Date().toISOString(),
+          source: "ES_ESTIMATE",
+          live: false,
+          session: "CLOSED",
+          sessionChange: change,
+          sessionChangePct: (change / spyRef) * 100,
+          sessionHigh: null,
+          sessionLow: null,
+        };
       }
-    } catch {
-      /* try perp */
     }
+  } catch {
+    /* try perp */
   }
 
   // 3. Hyperliquid S&P perp derived estimate.
