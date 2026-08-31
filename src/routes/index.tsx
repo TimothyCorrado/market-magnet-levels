@@ -5,6 +5,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { fetchOptions, fetchSpotPrice, type OptionsData, type StrikeRow } from "@/lib/options.functions";
 import { fetchCboeSpxChain } from "@/lib/cboe.functions";
 import { useLivePrice } from "@/lib/useLivePrice";
+import { useSpySession } from "@/lib/useSpySession";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
 import { recordStructureSnap, finalizeDayValidation, classifyWindow } from "@/lib/day-validation.functions";
 import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/lib/outcomes.functions";
@@ -2248,9 +2249,9 @@ function Dashboard() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-4">
-        <IndexGapBar liveSpy={live.price ?? data?.price ?? null} />
+        <IndexGapBar liveSpy={spyAnchor} spy={spySession.data ?? null} />
 
-        <MarketInternalsCard marketOpen={marketOpen} />
+        <MarketInternalsCard marketOpen={marketOpen} spy={spySession.data ?? null} />
 
 
 
