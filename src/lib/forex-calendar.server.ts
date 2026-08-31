@@ -26,7 +26,7 @@ const FF_HOME = "https://www.forexfactory.com/calendar";
 
 /** Events promoted to HIGH regardless of the feed's own rating (SPY-critical). */
 const SPY_CRITICAL =
-  /(\bcpi\b|consumer price|core pce|\bpce\b|personal income|non.?farm payroll|employment situation|unemployment rate|average hourly earnings|\bppi\b|producer price|fomc|federal funds|interest rate decision|fed (chair|press conference)|powell|\bgdp\b|retail sales|ism (manufacturing|services|non-manufacturing))/i;
+  /(\bcpi\b|consumer price|core pce|\bpce\b|personal income|non.?farm payroll|employment situation|unemployment rate|average hourly earnings|\bppi\b|producer price|fomc|federal funds|interest rate decision|fed (chair|press conference)|powell|\bgdp\b|retail sales|ism (manufacturing|services|non-manufacturing) pmi)/i;
 
 /** Feed rows we always drop — noise for an equity-index dashboard. */
 const NOISE =
