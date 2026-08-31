@@ -549,16 +549,12 @@ export function earningsToCatalysts(
 }
 
 
-/** All catalysts from the start of the current month through +2 months. */
-export function buildCatalystCalendar(now: Date = new Date()): Catalyst[] {
-  const t = ctToday(now);
-  const out: Catalyst[] = [];
-  for (let i = 0; i <= 2; i++) {
-    const d = new Date(Date.UTC(t.y, t.m - 1 + i, 1));
-    out.push(...monthEvents(d.getUTCFullYear(), d.getUTCMonth() + 1));
-  }
-  return out.sort((a, b) => a.at.getTime() - b.at.getTime());
-}
+/**
+ * There is intentionally no offline / rule-based macro calendar any more.
+ * Macro catalysts are supplied exclusively by `verifiedToCatalysts` from the
+ * official BLS / BEA / Federal Reserve schedules.
+ */
+
 
 /* ────────────────────────────── risk scoring ───────────────────────────── */
 
