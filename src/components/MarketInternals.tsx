@@ -1,7 +1,7 @@
 // 🧭 SPY Market Internals — leadership, breadth, confirmation and sector
 // reversal risk. Describes the QUALITY of the current move, not a prediction.
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchInternals, type InternalsSnapshot } from "@/lib/internals.functions";
@@ -29,20 +29,10 @@ const TONE_TEXT: Record<Tone, string> = {
 };
 
 
-function Bar({ score }: { score: number }) {
-  const color = score >= 75 ? "bg-emerald-500" : score >= 55 ? "bg-lime-500" : score >= 40 ? "bg-amber-500" : "bg-rose-500";
-  return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-      <div className={`h-full ${color}`} style={{ width: `${Math.max(2, Math.min(100, score))}%` }} />
-    </div>
-  );
-}
-
 export function MarketInternalsCard({ marketOpen = true, spy: spySession = null }: Props) {
   const fn = useServerFn(fetchInternals);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const historyRef = useRef<{ t: number; breadthUp: number; megaAligned: number; quality: number }[]>([]);
 
   const q = useQuery<InternalsSnapshot>({
     queryKey: ["market-internals"],
@@ -74,17 +64,6 @@ export function MarketInternalsCard({ marketOpen = true, spy: spySession = null 
     if (ts == null) return null;
     return new Date(ts > 1e12 ? ts : ts * 1000).toISOString();
   }, [q.data]);
-
-  const trend = useMemo(() => {
-    if (!data) return null;
-    const t = Date.parse(data.updatedAt) || Date.now();
-    const h = historyRef.current;
-    if (!h.length || t - h[h.length - 1].t > 45_000) {
-      h.push({ t, breadthUp: data.breadth.up, megaAligned: data.megaAligned.aligned, quality: data.trendQuality.score });
-      if (h.length > 60) h.shift();
-    }
-    return leadershipTrend(h);
-  }, [data]);
 
   return (
     <section className="rounded-lg border border-border bg-card p-3">
