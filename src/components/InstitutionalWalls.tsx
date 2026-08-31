@@ -171,7 +171,15 @@ export function InstitutionalWalls({
 
   const spot = gex?.spot ?? null;
   const snapTs = data?.providerTimestamp ?? data?.localFetchTimestamp ?? data?.cachedAt ?? null;
-  const quality = dataQuality(data, gex, inWindow.length, snapTs);
+  const totalOI = inWindow.reduce((s, r) => s + r.callOI + r.putOI, 0);
+  const noOI = !!gex && inWindow.length > 0 && totalOI === 0;
+  const baseQuality = dataQuality(data, gex, inWindow.length, snapTs);
+  const quality = noOI
+    ? {
+        level: "LOW" as const,
+        reasons: ["No open interest reported for this expiration — levels cannot be derived.", ...baseQuality.reasons],
+      }
+    : baseQuality;
 
   const expOptions = (data?.expirations ?? []).slice(0, 6);
 
