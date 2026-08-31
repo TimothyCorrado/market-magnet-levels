@@ -5,7 +5,8 @@ import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchInternals, type InternalsSnapshot } from "@/lib/internals.functions";
-import { analyzeInternals, leadershipTrend } from "@/lib/market-internals";
+import { analyzeInternals } from "@/lib/market-internals";
+import { SpyTopMovers } from "@/components/SpyTopMovers";
 import type { Tone } from "@/lib/level-watch";
 import { getSessionState } from "@/lib/market-session";
 import { useFuturesQuote } from "@/lib/useFuturesQuote";
@@ -39,7 +40,6 @@ function Bar({ score }: { score: number }) {
 
 export function MarketInternalsCard({ marketOpen = true, spy: spySession = null }: Props) {
   const fn = useServerFn(fetchInternals);
-  const [showWhy, setShowWhy] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const historyRef = useRef<{ t: number; breadthUp: number; megaAligned: number; quality: number }[]>([]);
@@ -169,7 +169,7 @@ export function MarketInternalsCard({ marketOpen = true, spy: spySession = null 
       {data && (
         <div className="space-y-3">
           {/* ---------------- SPY Top Movers ---------------- */}
-          <TopMoversCard quotes={q.data?.quotes ?? {}} updatedAt={data.updatedAt} />
+          <SpyTopMovers quotes={q.data?.quotes ?? {}} updatedAt={data.updatedAt} />
 
 
           {/* ---------------- Live feeds while cash is closed ---------------- */}
