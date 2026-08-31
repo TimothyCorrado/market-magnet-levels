@@ -1,67 +1,64 @@
-// ⚡ Index Gap / Live Index Estimate
-// Compact top strip: live SPY anchor → estimated XSP / SPX + strike converter.
-// Estimates are ratio-driven from a timestamp-synchronized calibration.
+// INDEX GAP / LIVE INDEX CONVERTER
+// Live SPY is the anchor. XSP/SPX estimates and strike conversions are always
+// driven by a timestamp-synchronized ratio — never by a fixed dollar gap.
 
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { fetchIndexGap, type SyncCalibration } from "@/lib/index-gap.functions";
-import {
-  ageLabel,
-  calibAge,
-  convertStrike,
-  estimateIndex,
-  nearbyStrikes,
-} from "@/lib/index-gap";
+import { fetchIndexGap, type IndexGapResult, type SyncCalibration } from "@/lib/index-gap.functions";
+import { estimateIndex } from "@/lib/index-gap";
 import { fmtCTTime } from "@/lib/format-ct";
 import { SESSION_LABEL, spyBadge, sourceLabel, type SpyPrice } from "@/lib/spy-session";
 
 const EST_TIP =
-  "XSP and SPX estimates are calculated from live SPY using the most recent synchronized SPY/index relationship. These values are estimates and are not the official index or settlement values.";
-const ITM_TIP =
-  "Approximate SPY price at which the selected XSP/SPX strike is estimated to become at-the-money. Actual XSP/SPX index values determine option moneyness and settlement.";
+  "Estimated from live SPY using the most recent synchronized SPY/index ratio. These are estimates, not official index or settlement values.";
 
-function Cell({
-  label,
-  value,
-  tone,
-  title,
-}: {
-  label: string;
-  value: string;
-  tone?: string;
-  title?: string;
-}) {
+export function useIndexGap() {
+  const fn = useServerFn(fetchIndexGap);
+  return useQuery<IndexGapResult>({
+    queryKey: ["index-gap"],
+    queryFn: () => fn(),
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
+}
+
+type CalState = { label: "GOOD" | "OLDER" | "STALE"; ms: number | null; text: string };
+
+function calState(cal: SyncCalibration | null): CalState {
+  if (!cal) return { label: "STALE", ms: null, text: "No calibration" };
+  const ms = Date.now() - new Date(cal.indexTs).getTime();
+  const age = ms < 90 * 60_000 ? `${Math.max(0, Math.round(ms / 60_000))}m` : `${(ms / 3_600_000).toFixed(1)}h`;
+  if (!cal.currentSession) return { label: "STALE", ms, text: `prior session, ${age} old` };
+  if (ms < 30 * 60_000) return { label: "GOOD", ms, text: age };
+  if (ms < 60 * 60_000) return { label: "OLDER", ms, text: `${age} old` };
+  return { label: "STALE", ms, text: `${age} old` };
+}
+
+const calTone = (l: CalState["label"]) =>
+  l === "GOOD" ? "text-emerald-300" : l === "OLDER" ? "text-amber-300" : "text-rose-300";
+
+function Cell({ label, value, tone, title }: { label: string; value: string; tone?: string; title?: string }) {
   return (
-    <div className="min-w-[84px]" title={title}>
+    <div className="min-w-[80px]" title={title}>
       <div className="text-[9px] uppercase tracking-wider text-muted-foreground">{label}</div>
       <div className={`font-mono text-base leading-tight ${tone ?? "text-foreground"}`}>{value}</div>
     </div>
   );
 }
 
-function fmtAge(ms: number): string {
-  const m = Math.round(ms / 60_000);
-  if (m < 60) return `${m}m`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.round(h / 24)}d`;
-}
-
-export function IndexGapBar({ liveSpy, spy: spySession }: { liveSpy: number | null; spy?: SpyPrice | null }) {
-  const fn = useServerFn(fetchIndexGap);
-  const q = useQuery({
-    queryKey: ["index-gap"],
-    queryFn: () => fn(),
-    refetchInterval: 30_000,
-    staleTime: 15_000,
-  });
-
-  const xsp = q.data?.xsp ?? null;
-  const spx = q.data?.spx ?? null;
-  // Canonical anchor: the shared SPY reference. Never silently substitute a
-  // different price than the one the label describes.
-  const spy = spySession ? spySession.price : (liveSpy ?? q.data?.spy?.price ?? null);
+export function IndexGapBar({
+  liveSpy,
+  spy: spySession,
+  gap,
+}: {
+  liveSpy: number | null;
+  spy?: SpyPrice | null;
+  gap: ReturnType<typeof useIndexGap>;
+}) {
+  const xsp = gap.data?.xsp ?? null;
+  const spx = gap.data?.spx ?? null;
+  const spyPrice = spySession ? spySession.price : (liveSpy ?? gap.data?.spy?.price ?? null);
   const anchorLabel = spySession ? spyBadge(spySession) : "SPY Live";
   const anchorTone = !spySession
     ? "text-emerald-300"
@@ -71,119 +68,54 @@ export function IndexGapBar({ liveSpy, spy: spySession }: { liveSpy: number | nu
         ? "text-rose-300"
         : "text-amber-300";
 
-
-  const estXsp = estimateIndex(spy, xsp);
-  const estSpx = estimateIndex(spy, spx);
-
-  const [open, setOpen] = useState(false);
-
-  const calSrc: SyncCalibration | null = xsp ?? spx;
-  const age = calibAge(calSrc?.indexTs);
+  const estXsp = estimateIndex(spyPrice, xsp);
+  const estSpx = estimateIndex(spyPrice, spx);
+  const cal = calState(xsp ?? spx);
 
   return (
-    <div className="rounded-lg border border-border bg-card">
+    <section className="rounded-lg border border-border bg-card">
       <div className="flex flex-wrap items-end gap-x-5 gap-y-2 px-3 py-2">
         <Cell
           label={anchorLabel}
-          value={spy != null ? `$${spy.toFixed(2)}` : "Unavailable"}
+          value={spyPrice != null ? `$${spyPrice.toFixed(2)}` : "Unavailable"}
           tone={anchorTone}
           title={
             spySession
               ? [
-                  `Price: ${spySession.price != null ? spySession.price.toFixed(2) : "unavailable"}`,
                   `Source: ${sourceLabel(spySession.source)}`,
                   `Source timestamp: ${spySession.ts ? fmtCTTime(spySession.ts, true) : "—"}`,
-                  `SPY trading session: ${SESSION_LABEL[spySession.scheduledSession]}${spySession.overnightSessionOpen ? " — Overnight open" : ""}`,
-                  `Actual overnight SPY quote: ${spySession.feed.overnightAvailable ? "available" : "unavailable from current provider"}`,
-                  `Regular session reference: ${spySession.regularPrice != null ? spySession.regularPrice.toFixed(2) : "—"}`,
+                  `SPY session: ${SESSION_LABEL[spySession.scheduledSession]}`,
                   `Confidence: ${spySession.confidence}`,
                 ].join("\n")
               : "Live SPY reference price"
           }
         />
-
+        <Cell label="Est XSP" value={estXsp != null ? estXsp.toFixed(2) : "—"} tone="text-primary" title={EST_TIP} />
+        <Cell label="Est SPX" value={estSpx != null ? estSpx.toFixed(1) : "—"} tone="text-primary" title={EST_TIP} />
         <Cell
-          label="Est XSP"
-          value={estXsp != null ? estXsp.toFixed(2) : "—"}
-          tone="text-primary"
-          title={EST_TIP}
+          label="Calibration"
+          value={`${cal.label}${cal.label === "STALE" && !xsp && !spx ? "" : ` — ${cal.text}`}`}
+          tone={calTone(cal.label)}
+          title="Age of the synchronized SPY↔index quote pair used for the ratio. 0–30m GOOD, 30–60m OLDER, older or prior session STALE."
         />
-        <Cell
-          label="Est SPX"
-          value={estSpx != null ? estSpx.toFixed(0) : "—"}
-          tone="text-primary"
-          title={EST_TIP}
-        />
-        <Cell
-          label="XSP Gap"
-          value={xsp ? `${xsp.gap >= 0 ? "+" : ""}${xsp.gap.toFixed(2)}` : "—"}
-          title="Informational only — conversions use the ratio, not this gap."
-        />
-        <Cell
-          label="SPX/10 Gap"
-          value={spx ? `${spx.gap >= 0 ? "+" : ""}${spx.gap.toFixed(2)}` : "—"}
-          title="Informational only — conversions use the ratio, not this gap."
-        />
-        <button
-          onClick={() => setOpen((o) => !o)}
-          className="ml-auto rounded-md border border-border bg-secondary px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
-        >
-          {open ? "Hide" : "Strike Converter"}
-        </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 font-mono text-[10px] text-muted-foreground">
-        <span title={spySession ? sourceLabel(spySession.source) : undefined}>
-          SPY tape:{" "}
-          {spySession
-            ? spySession.overnightSessionOpen && !spySession.live
-              ? "OVERNIGHT — OPEN"
-              : spySession.live
-                ? `Live · ${SESSION_LABEL[spySession.session]} session`
-                : `${SESSION_LABEL[spySession.scheduledSession]} · no actual SPY print`
-            : "Live"}
+        <span>SPY tick {spySession?.ts ? fmtCTTime(spySession.ts, true) : "—"}</span>
+        {spySession && !spySession.live && <span className="text-amber-300">SPY not live — delayed reference</span>}
+        <span>XSP ratio {xsp ? xsp.ratio.toFixed(5) : "—"}</span>
+        <span>SPX ratio {spx ? spx.ratio.toFixed(5) : "—"}</span>
+        <span title="Informational only — conversions use the ratio.">
+          XSP−SPY {xsp ? `${xsp.gap >= 0 ? "+" : ""}${xsp.gap.toFixed(2)}` : "—"}
         </span>
-        {spySession && !spySession.isActualSpyPrice && spySession.overnightSessionOpen && (
-          <span className="text-amber-300" title={spySession.feed.note}>
-            Actual overnight quote: unavailable from current feed
-          </span>
-        )}
-        {spySession?.ts && <span>SPY tick: {fmtCTTime(spySession.ts, true)}</span>}
-        {spySession && !spySession.live && spySession.regularPrice != null && (
-          <span className="text-amber-300">
-            Regular session reference ${spySession.regularPrice.toFixed(2)}
-          </span>
-        )}
-
-        <span>XSP: {xsp ? "Estimated" : "Unavailable"}</span>
-        <span>SPX: {spx ? "Estimated" : "Unavailable"}</span>
-        {calSrc ? (
-          <>
-            <span>Calibrated: {fmtCTTime(calSrc.indexTs)}</span>
-            <span
-              className={
-                age.level === "normal"
-                  ? "text-emerald-300"
-                  : age.level === "older"
-                    ? "text-amber-300"
-                    : "text-rose-300"
-              }
-            >
-              {age.ms != null ? `${fmtAge(age.ms)} old · ` : ""}
-              {ageLabel(age.level)}
-            </span>
-            {!calSrc.currentSession && (
-              <span className="text-amber-300">Prior-session calibration (lower confidence)</span>
-            )}
-          </>
-        ) : (
-          <span className="text-amber-300">Waiting for synchronized index data</span>
-        )}
-        {q.data?.fetchedAt && <span>Updated: {fmtCTTime(q.data.fetchedAt, true)}</span>}
+        <span title="Informational only — conversions use the ratio.">
+          SPX/10−SPY {spx ? `${spx.gap >= 0 ? "+" : ""}${spx.gap.toFixed(2)}` : "—"}
+        </span>
+        {(xsp ?? spx) && <span>Calibrated {fmtCTTime((xsp ?? spx)!.indexTs, true)}</span>}
       </div>
 
-      {open && <Converter liveSpy={spy} xsp={xsp} spx={spx} />}
-    </div>
+      <Converter liveSpy={spyPrice} xsp={xsp} spx={spx} />
+    </section>
   );
 }
 
@@ -201,38 +133,37 @@ function Converter({
   const [strike, setStrike] = useState("");
 
   const cal = inst === "XSP" ? xsp : spx;
-  const step = inst === "XSP" ? 1 : 10;
-  const est = estimateIndex(liveSpy, cal);
 
-  const conv = useMemo(() => {
+  const out = useMemo(() => {
     const k = parseFloat(strike);
-    if (liveSpy == null || !cal || !isFinite(k)) return null;
-    return convertStrike({ liveSpy, cal, strike: k, type });
-  }, [liveSpy, cal, strike, type]);
-
-  const near = useMemo(() => {
-    if (est == null) return [];
-    return nearbyStrikes(est, step, 3);
-  }, [est, step]);
+    if (liveSpy == null || !cal || !isFinite(k) || cal.ratio <= 0) return null;
+    const spyLevel = k / cal.ratio;
+    const dist = spyLevel - liveSpy;
+    return { spyLevel, dist, distPct: (dist / liveSpy) * 100 };
+  }, [liveSpy, cal, strike]);
 
   return (
     <div className="space-y-2 border-t border-border px-3 py-2">
       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span className="text-[9px] uppercase tracking-wider text-muted-foreground">Strike Converter</span>
         {(["XSP", "SPX"] as const).map((i) => (
           <button
             key={i}
             onClick={() => setInst(i)}
-            className={`rounded-md border px-2 py-0.5 ${inst === i ? "border-primary bg-primary/15 text-primary" : "border-border bg-secondary text-muted-foreground"}`}
+            className={`rounded-md border px-2 py-0.5 ${
+              inst === i ? "border-primary bg-primary/15 text-primary" : "border-border bg-secondary text-muted-foreground"
+            }`}
           >
             {i}
           </button>
         ))}
-        <span className="mx-1 text-muted-foreground">|</span>
         {(["call", "put"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setType(t)}
-            className={`rounded-md border px-2 py-0.5 uppercase ${type === t ? "border-primary bg-primary/15 text-primary" : "border-border bg-secondary text-muted-foreground"}`}
+            className={`rounded-md border px-2 py-0.5 uppercase ${
+              type === t ? "border-primary bg-primary/15 text-primary" : "border-border bg-secondary text-muted-foreground"
+            }`}
           >
             {t}
           </button>
@@ -248,68 +179,28 @@ function Converter({
 
       {!cal && (
         <div className="text-[11px] text-amber-300">
-          {inst} estimation unavailable — waiting for synchronized index data.
+          {inst} conversion unavailable — waiting for synchronized index data.
         </div>
       )}
 
-      {cal && conv && (
+      {cal && out && (
         <div className="flex flex-wrap items-end gap-x-5 gap-y-2 rounded-md border border-border bg-secondary/40 px-3 py-2">
-          <Cell
-            label="Contract"
-            value={`${parseFloat(strike)} ${inst} ${type.toUpperCase()}`}
-          />
-          <Cell label={`Est ${inst}`} value={conv.estIndex.toFixed(inst === "XSP" ? 2 : 0)} title={EST_TIP} />
-          <Cell
-            label={conv.itm ? "Estimated ITM" : "Estimated OTM"}
-            value={`${conv.itm ? "+" : "-"}${conv.indexDistance.toFixed(inst === "XSP" ? 2 : 1)}`}
-            tone={conv.itm ? "text-emerald-300" : "text-rose-300"}
-          />
-          <div title={ITM_TIP}>
-            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">
-              SPY ITM ≈
-            </div>
+          <div>
+            <div className="text-[9px] uppercase tracking-wider text-muted-foreground">Approx SPY Level</div>
             <div className="font-mono text-2xl font-semibold leading-tight text-primary">
-              ${conv.spyItmLevel.toFixed(2)}
+              ${out.spyLevel.toFixed(2)}
             </div>
           </div>
+          <Cell label="Live SPY" value={liveSpy != null ? liveSpy.toFixed(2) : "—"} />
           <Cell
-            label="Live Distance"
-            value={
-              conv.itm
-                ? "Estimated ITM"
-                : `SPY needs ${conv.spyNeeded >= 0 ? "+" : "-"}$${Math.abs(conv.spyNeeded).toFixed(2)}`
-            }
-            tone={conv.itm ? "text-emerald-300" : "text-foreground"}
+            label="Distance"
+            value={`${out.dist >= 0 ? "+" : ""}${out.dist.toFixed(2)} / ${out.dist >= 0 ? "+" : ""}${out.distPct.toFixed(2)}%`}
           />
-        </div>
-      )}
-
-      {cal && liveSpy != null && near.length > 0 && (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {(["call", "put"] as const).map((t) => (
-            <div key={t}>
-              <div className="text-[9px] uppercase tracking-wider text-muted-foreground">
-                {t}s
-              </div>
-              <div className="space-y-0.5 font-mono text-[11px]">
-                {near.map((k) => {
-                  const c = convertStrike({ liveSpy, cal, strike: k, type: t });
-                  if (!c) return null;
-                  return (
-                    <div key={`${t}-${k}`} className="flex items-center gap-2">
-                      <span className="w-16 text-foreground">{k}</span>
-                      <span className={c.itm ? "text-emerald-300" : "text-muted-foreground"}>
-                        {c.itm ? "ITM" : "OTM"} ~{c.indexDistance.toFixed(inst === "XSP" ? 2 : 1)}
-                      </span>
-                      <span className="text-muted-foreground">
-                        SPY ≈ ${c.spyItmLevel.toFixed(2)}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+          <div className="text-[10px] text-muted-foreground">
+            {type === "call"
+              ? "Approx ITM when SPY is above this level."
+              : "Approx ITM when SPY is below this level."}
+          </div>
         </div>
       )}
     </div>
