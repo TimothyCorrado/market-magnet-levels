@@ -148,13 +148,15 @@ export const getPositioningDiff = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<PositioningDiffResult> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
+    // Phase 1: metadata only. Selecting the heavy `strikes` JSONB for hundreds
+    // of rows blows past the Postgres statement timeout, so pick the rows first.
     const { data: rows, error } = await supabaseAdmin
       .from("chain_snapshots" as never)
-      .select("symbol,expiration,snap_date,snap_type,captured_at,spot,strikes")
+      .select("id,symbol,expiration,snap_date,snap_type,captured_at")
       .eq("symbol", data.symbol)
       .order("snap_date", { ascending: false })
       .order("captured_at", { ascending: false })
-      .limit(600);
+      .limit(400);
 
     if (error) throw new Error(error.message);
 
