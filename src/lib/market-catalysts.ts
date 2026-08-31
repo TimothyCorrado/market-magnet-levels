@@ -346,6 +346,20 @@ export const CATALYST_META = {
     qqqMove: "0.6–1.5%",
     assets: TECH_ASSETS,
   },
+  macro_major: {
+    category: "Economy",
+    impact: 4,
+    description: "High-impact US macroeconomic release from the economic calendar.",
+    spyMove: "0.4–1%",
+    qqqMove: "0.5–1.2%",
+  },
+  macro_other: {
+    category: "Economy",
+    impact: 2,
+    description: "Scheduled US macroeconomic release from the economic calendar.",
+    spyMove: "0.1–0.4%",
+    qqqMove: "0.1–0.5%",
+  },
 } satisfies Record<string, Meta>;
 
 /* ─────────────────────────── schedule generators ───────────────────────── */
