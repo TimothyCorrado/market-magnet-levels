@@ -14,6 +14,7 @@ import {
   nearbyStrikes,
 } from "@/lib/index-gap";
 import { fmtCTTime } from "@/lib/format-ct";
+import { SESSION_LABEL, spyBadge, sourceLabel, type SpyPrice } from "@/lib/spy-session";
 
 const EST_TIP =
   "XSP and SPX estimates are calculated from live SPY using the most recent synchronized SPY/index relationship. These values are estimates and are not the official index or settlement values.";
@@ -47,7 +48,7 @@ function fmtAge(ms: number): string {
   return `${Math.round(h / 24)}d`;
 }
 
-export function IndexGapBar({ liveSpy }: { liveSpy: number | null }) {
+export function IndexGapBar({ liveSpy, spy: spySession }: { liveSpy: number | null; spy?: SpyPrice | null }) {
   const fn = useServerFn(fetchIndexGap);
   const q = useQuery({
     queryKey: ["index-gap"],
@@ -58,7 +59,14 @@ export function IndexGapBar({ liveSpy }: { liveSpy: number | null }) {
 
   const xsp = q.data?.xsp ?? null;
   const spx = q.data?.spx ?? null;
-  const spy = liveSpy ?? q.data?.spy?.price ?? null;
+  // Anchor priority: actual fresh SPY tick (regular / extended / overnight)
+  // → caller-provided live price → last synchronized SPY reference.
+  const spy =
+    spySession?.live && spySession.price != null
+      ? spySession.price
+      : (liveSpy ?? q.data?.spy?.price ?? null);
+  const anchorLabel = spySession ? spyBadge(spySession) : "SPY Live";
+  const anchorTone = spySession && !spySession.live ? "text-amber-300" : "text-emerald-300";
 
   const estXsp = estimateIndex(spy, xsp);
   const estSpx = estimateIndex(spy, spx);
@@ -72,10 +80,10 @@ export function IndexGapBar({ liveSpy }: { liveSpy: number | null }) {
     <div className="rounded-lg border border-border bg-card">
       <div className="flex flex-wrap items-end gap-x-5 gap-y-2 px-3 py-2">
         <Cell
-          label="SPY Live"
+          label={anchorLabel}
           value={spy != null ? `$${spy.toFixed(2)}` : "—"}
-          tone="text-emerald-300"
-          title="Live SPY reference price"
+          tone={anchorTone}
+          title={spySession ? sourceLabel(spySession.source) : "Live SPY reference price"}
         />
         <Cell
           label="Est XSP"
@@ -108,7 +116,15 @@ export function IndexGapBar({ liveSpy }: { liveSpy: number | null }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 font-mono text-[10px] text-muted-foreground">
-        <span>SPY: Live</span>
+        <span title={spySession ? sourceLabel(spySession.source) : undefined}>
+          SPY: {spySession ? (spySession.live ? `Live · ${SESSION_LABEL[spySession.session]} session` : "Not live · derived") : "Live"}
+        </span>
+        {spySession?.ts && <span>SPY tick: {fmtCTTime(spySession.ts, true)}</span>}
+        {spySession && !spySession.live && spySession.regularPrice != null && (
+          <span className="text-amber-300">
+            Regular session reference ${spySession.regularPrice.toFixed(2)}
+          </span>
+        )}
         <span>XSP: {xsp ? "Estimated" : "Unavailable"}</span>
         <span>SPX: {spx ? "Estimated" : "Unavailable"}</span>
         {calSrc ? (

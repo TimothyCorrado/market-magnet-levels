@@ -176,3 +176,55 @@ export async function fetchBars(symbol: string, interval = "5m", range = "2d"): 
     return null;
   }
 }
+
+export type SessionQuote = {
+  symbol: string;
+  marketState: string | null;
+  regularPrice: number | null;
+  regularTs: number | null;
+  prevClose: number | null;
+  dayHigh: number | null;
+  dayLow: number | null;
+  preMarketPrice: number | null;
+  preMarketTs: number | null;
+  postMarketPrice: number | null;
+  postMarketTs: number | null;
+};
+
+/** Single-symbol quote including pre/post market fields and market state. */
+export async function fetchSessionQuote(symbol: string): Promise<SessionQuote | null> {
+  const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(symbol)}`;
+  let delay = 400;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const s = await getSession();
+      const res = await fetch(`${url}&crumb=${encodeURIComponent(s.crumb)}`, {
+        headers: { ...BROWSER_HEADERS, Cookie: s.cookie },
+      });
+      if (res.status === 401 || res.status === 403) session = null;
+      if (res.ok) {
+        const r = ((await res.json()) as any)?.quoteResponse?.result?.[0];
+        if (!r) return null;
+        const secs = (v: unknown) => (typeof v === "number" && isFinite(v) ? v * 1000 : null);
+        return {
+          symbol: r.symbol ?? symbol,
+          marketState: typeof r.marketState === "string" ? r.marketState : null,
+          regularPrice: num(r.regularMarketPrice),
+          regularTs: secs(r.regularMarketTime),
+          prevClose: num(r.regularMarketPreviousClose ?? r.previousClose),
+          dayHigh: num(r.regularMarketDayHigh),
+          dayLow: num(r.regularMarketDayLow),
+          preMarketPrice: num(r.preMarketPrice),
+          preMarketTs: secs(r.preMarketTime),
+          postMarketPrice: num(r.postMarketPrice),
+          postMarketTs: secs(r.postMarketTime),
+        };
+      }
+    } catch {
+      /* retry */
+    }
+    await new Promise((r) => setTimeout(r, delay));
+    delay *= 2;
+  }
+  return null;
+}
