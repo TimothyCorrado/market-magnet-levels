@@ -10,6 +10,7 @@
 // Intl, never hardcoded offsets.
 
 import type { EarningsRecord, EarningsTimeStatus } from "./earnings-types";
+import type { EconEventKind, VerifiedEconEvent } from "./econ-types";
 import { isMegaCap } from "./earnings-types";
 
 const CT = "America/Chicago";
@@ -49,6 +50,11 @@ export function ctToday(now: Date = new Date()): Civil {
   }).format(now);
   const [y, m, d] = p.split("-").map(Number);
   return { y, m, d };
+}
+
+/** CT civil date of an arbitrary instant (used for official ET releases). */
+export function ctCivilOf(at: Date): Civil {
+  return ctToday(at);
 }
 
 const civilKey = (c: Civil) => `${c.y}-${String(c.m).padStart(2, "0")}-${String(c.d).padStart(2, "0")}`;
@@ -131,6 +137,16 @@ export type Catalyst = {
     sessionLabel: string;
     verifiedAt: string;
     sourceUrl: string;
+  };
+  /** provenance for officially scheduled macro releases */
+  verification?: {
+    source: string;
+    sourceUrl: string;
+    officialDate: string;
+    officialTime: string;
+    verifiedAt: string;
+    confidence: "high" | "medium" | "low";
+    note?: string;
   };
   /** true → show "A/C ~3:05 PM CT". */
   afterClose: boolean;
@@ -323,13 +339,6 @@ export const CATALYST_META = {
 
 /* ─────────────────────────── schedule generators ───────────────────────── */
 
-/** Published FOMC decision dates (day 2 of each meeting). */
-const FOMC_DATES: Record<number, [number, number][]> = {
-  2025: [[1, 29], [3, 19], [5, 7], [6, 18], [7, 30], [9, 17], [10, 29], [12, 10]],
-  2026: [[1, 28], [3, 18], [4, 29], [6, 17], [7, 29], [9, 16], [10, 28], [12, 9]],
-  2027: [[1, 27], [3, 17], [4, 28], [6, 16], [7, 28], [9, 15], [10, 27], [12, 8]],
-};
-
 // NOTE: there is intentionally NO static earnings schedule here. Corporate
 // earnings dates are retrieved live (see src/lib/earnings.server.ts) and
 // converted with `earningsToCatalysts`. Hardcoded / estimated company dates
@@ -451,11 +460,11 @@ export function verifiedToCatalysts(events: VerifiedEconEvent[]): Catalyst[] {
     if (!e.verified) continue; // unverified events never reach the UI
     const at = new Date(e.at);
     if (Number.isNaN(at.getTime())) continue;
-    const meta = CATALYST_META[e.kind] as Meta;
+    const meta = CATALYST_META[e.kind as CatalystKind] as Meta;
     const date = ctCivilOf(at);
     out.push({
       id: `${e.source}:${e.id}`,
-      kind: e.kind,
+      kind: e.kind as CatalystKind,
       title: e.eventName || ECON_TITLE[e.kind],
       category: meta.category,
       impact: meta.impact,
@@ -466,7 +475,7 @@ export function verifiedToCatalysts(events: VerifiedEconEvent[]): Catalyst[] {
       estimated: false,
       official: true,
       durationMin: DURATION_BY_CATEGORY[meta.category],
-      core: CORE_KINDS.includes(e.kind),
+      core: CORE_KINDS.includes(e.kind as CatalystKind),
       source: e.source,
       description: meta.description,
       spyMove: meta.spyMove,
@@ -877,13 +886,15 @@ export function buildCatalystView(
   now: Date = new Date(),
   opts: {
     showAll?: boolean;
+    /** verified macro catalysts (official sources only, never inferred) */
     all?: Catalyst[];
     /** live, verified earnings catalysts (never static) */
     earnings?: Catalyst[];
   } = {},
 ): CatalystView {
   const todayISO = civilKey(ctToday(now));
-  const macro = opts.all ?? buildCatalystCalendar(now);
+  // No fallback schedule: without verified official events there is no macro.
+  const macro = opts.all ?? [];
   // Strict CT calendar-date gate: anything dated before today is excluded
   // outright — it can never reach Today, Upcoming, or Completed Today.
   const every = [...macro, ...(opts.earnings ?? [])].filter((e) => e.dateISO >= todayISO);
