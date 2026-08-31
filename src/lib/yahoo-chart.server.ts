@@ -78,6 +78,11 @@ export type RichQuote = {
   prevClose: number | null;
   marketCap: number | null;
   preMarketPrice: number | null;
+  preMarketChangePct: number | null;
+  preMarketTs: number | null;
+  postMarketPrice: number | null;
+  postMarketChangePct: number | null;
+  postMarketTs: number | null;
   ts: number | null;
 };
 
