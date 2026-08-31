@@ -12,6 +12,7 @@ import { HL_SP500 } from "@/lib/market-internals";
 import {
   isFreshFor,
   spyScheduledSession,
+  spyOvernightSessionOpen,
   type SpyPrice,
   type SpyTradingSession,
 } from "@/lib/spy-session";
@@ -95,6 +96,7 @@ async function fetchNightQuote(): Promise<NightQuote | null> {
 
 export async function resolveSpyPrice(): Promise<SpyPrice> {
   const scheduled = spyScheduledSession();
+  const overnightOpen = spyOvernightSessionOpen();
   const notes: string[] = [];
 
   const [yq, night] = await Promise.all([
@@ -167,11 +169,26 @@ export async function resolveSpyPrice(): Promise<SpyPrice> {
     .filter((c) => isFreshFor(c.session, c.ts))
     .sort((a, b) => b.ts - a.ts)[0];
 
+  const overnightPrint = !!fresh && fresh.session === "OVERNIGHT";
+  const feed = {
+    provider: "Yahoo Finance (regular / pre / post) + Webull tape (overnight ATS)",
+    // Webull publishes the 20:00–04:00 ET overnight ATS tape; Yahoo does not.
+    overnightSupported: true,
+    overnightAvailable: overnightPrint,
+    note: overnightPrint
+      ? "Overnight SPY prints available from the broker tape."
+      : overnightOpen
+        ? "SPY overnight session is OPEN, but our current feed is not returning overnight ATS prints. This is a data-feed limitation, not a closed market."
+        : "Overnight SPY tape not currently in session.",
+  };
+
   const base = {
     regularPrice,
     regularTs: regularTs ? new Date(regularTs).toISOString() : null,
     previousClose: prevClose,
     scheduledSession: scheduled,
+    overnightSessionOpen: overnightOpen,
+    feed,
     notes,
     fetchedAt: new Date().toISOString(),
   };
@@ -185,6 +202,8 @@ export async function resolveSpyPrice(): Promise<SpyPrice> {
       ts: new Date(fresh.ts).toISOString(),
       source: fresh.source,
       live: true,
+      isActualSpyPrice: true,
+      confidence: "high",
       session: fresh.session,
       sessionChange: change,
       sessionChangePct: change != null && ref ? (change / ref) * 100 : null,
@@ -193,10 +212,17 @@ export async function resolveSpyPrice(): Promise<SpyPrice> {
     };
   }
 
-  notes.push("No fresh SPY print available — showing a derived reference.");
+  if (overnightOpen) {
+    notes.push(
+      "SPY overnight session is OPEN — actual overnight SPY quote unavailable from the current feed.",
+    );
+  } else {
+    notes.push("No fresh SPY print available — showing a derived reference.");
+  }
 
   // 2. ES / MES derived estimate: apply the futures' own move since its prior
-  // settle to the SPY regular-session reference.
+  // settle to the SPY regular-session reference. The result must genuinely be
+  // ES-derived — never the unchanged regular close under an ES label.
   try {
     const es = await fetchSessionQuote("ES=F");
     const esPrice = es?.regularPrice ?? null;
@@ -207,13 +233,18 @@ export async function resolveSpyPrice(): Promise<SpyPrice> {
       if (move > 0.9 && move < 1.1) {
         const est = spyRef * move;
         const change = est - spyRef;
+        notes.push(
+          `ES/MES ${esPrice.toFixed(2)} vs prior settle ${esPrev.toFixed(2)} (${((move - 1) * 100).toFixed(2)}%) applied to SPY reference ${spyRef.toFixed(2)}.`,
+        );
         return {
           ...base,
           price: +est.toFixed(2),
           ts: es?.regularTs ? new Date(es.regularTs).toISOString() : new Date().toISOString(),
           source: "ES_ESTIMATE",
           live: false,
-          session: "CLOSED",
+          isActualSpyPrice: false,
+          confidence: "medium",
+          session: overnightOpen ? "OVERNIGHT" : "CLOSED",
           sessionChange: change,
           sessionChangePct: (change / spyRef) * 100,
           sessionHigh: null,
@@ -221,11 +252,12 @@ export async function resolveSpyPrice(): Promise<SpyPrice> {
         };
       }
     }
+    notes.push("ES/MES estimate unavailable (no usable futures move).");
   } catch {
-    /* try perp */
+    notes.push("ES/MES estimate unavailable (futures fetch failed).");
   }
 
-  // 3. Hyperliquid S&P perp derived estimate.
+  // 3. Hyperliquid S&P perp derived estimate (secondary confirmation).
   try {
     const perps = await fetchHlPerps([HL_SP500]);
     const p = perps[HL_SP500];
@@ -233,32 +265,56 @@ export async function resolveSpyPrice(): Promise<SpyPrice> {
       const ratio = p.prevDayPx ? regularPrice / p.prevDayPx : null;
       if (ratio && ratio > 0) {
         const est = p.mark * ratio;
-        const change = regularPrice != null ? est - regularPrice : null;
+        const change = est - regularPrice;
         return {
           ...base,
           price: +est.toFixed(2),
           ts: new Date().toISOString(),
           source: "PERP_ESTIMATE",
           live: false,
-          session: "CLOSED",
+          isActualSpyPrice: false,
+          confidence: "low",
+          session: overnightOpen ? "OVERNIGHT" : "CLOSED",
           sessionChange: change,
-          sessionChangePct: change != null && regularPrice ? (change / regularPrice) * 100 : null,
+          sessionChangePct: (change / regularPrice) * 100,
           sessionHigh: null,
           sessionLow: null,
         };
       }
     }
   } catch {
-    /* fall through to last close */
+    /* fall through */
   }
 
-  // 4. Last regular close — clearly not "live".
+  // 4a. A SPY tape session is scheduled open but nothing could be derived —
+  // never present the regular close as a current price.
+  if (overnightOpen || scheduled !== "CLOSED") {
+    notes.push("SPY estimate unavailable — no actual, futures- or perp-derived price.");
+    return {
+      ...base,
+      price: null,
+      ts: null,
+      source: "UNAVAILABLE",
+      live: false,
+      isActualSpyPrice: false,
+      confidence: "none",
+      session: overnightOpen ? "OVERNIGHT" : scheduled,
+      sessionChange: null,
+      sessionChangePct: null,
+      sessionHigh: null,
+      sessionLow: null,
+    };
+  }
+
+  // 4b. Market fully closed — last regular close, clearly not "live".
   return {
     ...base,
     price: regularPrice,
     ts: base.regularTs,
     source: "SPY_LAST_CLOSE",
     live: false,
+    isActualSpyPrice: false,
+    confidence: "low",
     session: "CLOSED",
     sessionChange: regularPrice != null && prevClose != null ? regularPrice - prevClose : null,
     sessionChangePct:
@@ -267,3 +323,4 @@ export async function resolveSpyPrice(): Promise<SpyPrice> {
     sessionLow: yq?.dayLow ?? null,
   };
 }
+

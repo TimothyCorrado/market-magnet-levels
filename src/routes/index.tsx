@@ -6,6 +6,7 @@ import { fetchOptions, fetchSpotPrice, type OptionsData, type StrikeRow } from "
 import { fetchCboeSpxChain } from "@/lib/cboe.functions";
 import { useLivePrice } from "@/lib/useLivePrice";
 import { useSpySession } from "@/lib/useSpySession";
+import { spyBadge } from "@/lib/spy-session";
 import { saveSnapshot, listSnapshots } from "@/lib/snapshots.functions";
 import { recordStructureSnap, finalizeDayValidation, classifyWindow } from "@/lib/day-validation.functions";
 import { upsertSetupOutcome, listSetupOutcomes, type SetupOutcomeRow } from "@/lib/outcomes.functions";
@@ -2104,10 +2105,14 @@ function Dashboard() {
 
   // Canonical session-aware SPY price (regular / extended / overnight tape).
   const spySession = useSpySession();
+  // getCurrentSpyReference — one canonical value for every consumer.
   const spyAnchor =
-    spySession.data?.live && spySession.data.price != null
+    spySession.data && spySession.data.source !== "UNAVAILABLE" && spySession.data.price != null
       ? spySession.data.price
-      : (live.price ?? data?.price ?? null);
+      : spySession.data?.source === "UNAVAILABLE"
+        ? null
+        : (live.price ?? data?.price ?? null);
+
 
 
   // Regime recompute tick (every 30s) so dashboard-level regime stays in sync
@@ -2212,13 +2217,10 @@ function Dashboard() {
         </div>
         <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-4 gap-y-1 border-t border-border px-4 py-2 font-mono text-[11px] sm:grid-cols-4 lg:grid-cols-5">
           <HeaderKV
-            label="SPY"
-            value={
-              (live.price ?? data?.price) != null
-                ? `$${(live.price ?? data!.price).toFixed(2)}`
-                : "—"
-            }
+            label={spySession.data ? spyBadge(spySession.data) : "SPY"}
+            value={spyAnchor != null ? `$${spyAnchor.toFixed(2)}` : "—"}
           />
+
           <HeaderKV
             label="SPX"
             value={spxConfirm?.spxPrice != null ? spxConfirm.spxPrice.toFixed(2) : "—"}
