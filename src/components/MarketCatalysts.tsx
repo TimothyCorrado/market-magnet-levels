@@ -32,9 +32,9 @@ import {
 } from "@/lib/trade-timing";
 
 import { fmtCTFull } from "@/lib/format-ct";
-import { earningsToCatalysts, verifiedToCatalysts } from "@/lib/market-catalysts";
+import { earningsToCatalysts, forexToCatalysts } from "@/lib/market-catalysts";
 import { getEarningsCalendar } from "@/lib/earnings.functions";
-import { getEconomicCalendar } from "@/lib/econ-calendar.functions";
+import { getForexCalendar } from "@/lib/forex-calendar.functions";
 import { useQuery } from "@tanstack/react-query";
 
 function envTone(level: MarketEnvironmentLevel): string {
@@ -83,6 +83,20 @@ function Tooltip({ c, updated }: { c: Catalyst; updated: Date }) {
           {c.official ? "Official scheduled time" : "Estimated"}
         </span>
       </div>
+      {c.econ && (
+        <div className="mt-1 text-muted-foreground">
+          <span className="text-foreground">{c.econ.impact} impact</span> · {c.econ.currency}
+          {" · "}Prev {c.econ.previous ?? "—"} · Fcst {c.econ.forecast ?? "—"} · Act{" "}
+          {c.econ.actual ?? "—"}
+          <div className={c.econ.verification === "conflict" ? "text-amber-300" : "text-muted-foreground"}>
+            {c.econ.verification === "verified"
+              ? "✓ Cross-checked against the official government schedule"
+              : c.econ.verification === "conflict"
+                ? "⚠ Calendar conflict — verification required"
+                : "Official cross-check not available"}
+          </div>
+        </div>
+      )}
       {c.earnings && (
         <div className="text-muted-foreground">
           {c.earnings.sessionLabel} ·{" "}
@@ -228,7 +242,13 @@ function Row({ c, now }: { c: Catalyst; now: Date }) {
       </span>
       <span className="min-w-0 flex-1 truncate text-foreground">{c.title}</span>
       <span className="shrink-0 text-[9px] text-muted-foreground">
-        {c.verification ? `✓ ${c.verification.source}` : c.estimated ? "ESTIMATED" : ""}
+        {c.econ
+          ? c.econ.verification === "conflict"
+            ? "⚠ CONFLICT"
+            : c.econ.impact.toUpperCase()
+          : c.estimated
+            ? "ESTIMATED"
+            : "EARNINGS"}
       </span>
       <span className={`hidden shrink-0 text-[9px] sm:inline ${impactTone(c.impact)}`}>
         {impactStars(c.impact)}
@@ -273,11 +293,11 @@ export function MarketCatalystsCard() {
     refetchOnWindowFocus: true,
   });
 
-  // Verified official economic schedule (BLS / BEA / Federal Reserve).
-  // Nothing is inferred: if a source fails, its events are simply absent.
+  // Forex-style economic calendar — the single source of truth for macro
+  // event dates/times. Nothing is inferred: if it fails, no macro is shown.
   const econQuery = useQuery({
-    queryKey: ["econ-calendar"],
-    queryFn: () => getEconomicCalendar(),
+    queryKey: ["forex-calendar"],
+    queryFn: () => getForexCalendar(),
     staleTime: SIX_HOURS,
     refetchInterval: SIX_HOURS,
     refetchOnWindowFocus: true,
@@ -301,10 +321,11 @@ export function MarketCatalystsCard() {
   }, [ctDay]);
 
   const econAvailable = econQuery.data?.available ?? false;
-  const econPartial = econQuery.data?.partial ?? false;
-  const failedSources = (econQuery.data?.sources ?? []).filter((s) => !s.ok).map((s) => s.source);
+  const econProvider = econQuery.data?.provider ?? "Forex Calendar";
+  const econUpdated = econQuery.data?.fetchedAt ? new Date(econQuery.data.fetchedAt) : null;
+  const conflicts = (econQuery.data?.events ?? []).filter((e) => e.verification === "conflict");
   const macro = useMemo(
-    () => verifiedToCatalysts(econQuery.data?.events ?? []),
+    () => forexToCatalysts(econQuery.data?.events ?? []),
     [econQuery.data],
   );
 
@@ -553,12 +574,12 @@ export function MarketCatalystsCard() {
 
       {!econAvailable && !econQuery.isLoading && (
         <div className="mt-1.5 rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-1 text-[10px] text-rose-300">
-          Catalyst calendar verification unavailable — no economic events are shown or scored.
+          Economic calendar temporarily unavailable.
         </div>
       )}
-      {econAvailable && econPartial && (
+      {econAvailable && conflicts.length > 0 && (
         <div className="mt-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-300">
-          Some catalyst dates could not be verified ({failedSources.join(", ")} unavailable)
+          Calendar conflict — verification required ({conflicts.map((c) => c.title).join(", ")})
         </div>
       )}
 
@@ -568,11 +589,16 @@ export function MarketCatalystsCard() {
         </div>
       )}
 
-      <div className="mt-1.5 text-[9px] leading-snug text-muted-foreground">
-        All times America/Chicago (CT), converted from the official Eastern-Time schedules
-        published by BLS, BEA and the Federal Reserve. Economic release times are official
-        scheduled times. Corporate
-        earnings times may be estimated unless officially published.
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 text-[9px] leading-snug text-muted-foreground">
+        <span>
+          Economic Source: <span className="text-foreground">{econProvider}</span> · USD events only
+        </span>
+        <span>Updated: {econUpdated ? fmtCTFull(econUpdated) : "—"}</span>
+      </div>
+      <div className="mt-0.5 text-[9px] leading-snug text-muted-foreground">
+        All times America/Chicago (CT), converted from the calendar feed&apos;s own timestamps.
+        Economic events come only from the calendar feed — never inferred. Corporate earnings are
+        tracked separately and may be estimated unless officially published.
       </div>
     </div>
   );
