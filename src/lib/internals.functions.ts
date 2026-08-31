@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { fetchRichQuotes, fetchBars } from "@/lib/yahoo-chart.server";
 import { fetchHlPerps } from "@/lib/hyperliquid.server";
+import { MOVER_UNIVERSE } from "@/lib/top-movers";
 import {
   MEGACAPS,
   SECTORS,
