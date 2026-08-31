@@ -1,11 +1,12 @@
 // 🧭 SPY Market Internals — leadership, breadth, confirmation and sector
 // reversal risk. Describes the QUALITY of the current move, not a prediction.
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchInternals, type InternalsSnapshot } from "@/lib/internals.functions";
-import { analyzeInternals, leadershipTrend } from "@/lib/market-internals";
+import { analyzeInternals } from "@/lib/market-internals";
+import { SpyTopMovers } from "@/components/SpyTopMovers";
 import type { Tone } from "@/lib/level-watch";
 import { getSessionState } from "@/lib/market-session";
 import { useFuturesQuote } from "@/lib/useFuturesQuote";
@@ -28,21 +29,10 @@ const TONE_TEXT: Record<Tone, string> = {
 };
 
 
-function Bar({ score }: { score: number }) {
-  const color = score >= 75 ? "bg-emerald-500" : score >= 55 ? "bg-lime-500" : score >= 40 ? "bg-amber-500" : "bg-rose-500";
-  return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-      <div className={`h-full ${color}`} style={{ width: `${Math.max(2, Math.min(100, score))}%` }} />
-    </div>
-  );
-}
-
 export function MarketInternalsCard({ marketOpen = true, spy: spySession = null }: Props) {
   const fn = useServerFn(fetchInternals);
-  const [showWhy, setShowWhy] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const historyRef = useRef<{ t: number; breadthUp: number; megaAligned: number; quality: number }[]>([]);
 
   const q = useQuery<InternalsSnapshot>({
     queryKey: ["market-internals"],
@@ -74,17 +64,6 @@ export function MarketInternalsCard({ marketOpen = true, spy: spySession = null 
     if (ts == null) return null;
     return new Date(ts > 1e12 ? ts : ts * 1000).toISOString();
   }, [q.data]);
-
-  const trend = useMemo(() => {
-    if (!data) return null;
-    const t = Date.parse(data.updatedAt) || Date.now();
-    const h = historyRef.current;
-    if (!h.length || t - h[h.length - 1].t > 45_000) {
-      h.push({ t, breadthUp: data.breadth.up, megaAligned: data.megaAligned.aligned, quality: data.trendQuality.score });
-      if (h.length > 60) h.shift();
-    }
-    return leadershipTrend(h);
-  }, [data]);
 
   return (
     <section className="rounded-lg border border-border bg-card p-3">
@@ -168,115 +147,9 @@ export function MarketInternalsCard({ marketOpen = true, spy: spySession = null 
 
       {data && (
         <div className="space-y-3">
-          {/* ---------------- Leadership & Breadth ---------------- */}
-          <div className="rounded-md border border-border/60 p-2">
-            <div className="mb-1.5 flex items-baseline justify-between gap-2">
-              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                {cashLive ? "Leadership & Breadth" : "Last Cash Session · Leadership & Breadth"}
-              </span>
-              <span className="text-[11px] font-semibold text-foreground">{data.leadershipLabel}</span>
-            </div>
+          {/* ---------------- SPY Top Movers ---------------- */}
+          <SpyTopMovers quotes={q.data?.quotes ?? {}} updatedAt={data.updatedAt} />
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <div className="space-y-1">
-                <div className="text-[10px] uppercase text-muted-foreground">Top Contributors (weight × move)</div>
-                {data.contributors.length === 0 && <div className="text-[11px] text-muted-foreground">None positive</div>}
-                {data.contributors.map((c) => (
-                  <div key={c.symbol} className="flex items-baseline justify-between text-[11px]">
-                    <span className="font-medium text-foreground">{c.symbol}</span>
-                    <span className="text-muted-foreground">
-                      {c.weightPct.toFixed(1)}% × <span className={tone(c.changePct)}>{pct(c.changePct)}</span> ={" "}
-                      <span className="font-medium text-emerald-500">+{c.pp.toFixed(3)}pp</span>
-                    </span>
-                  </div>
-                ))}
-                {data.detractors.map((c) => (
-                  <div key={c.symbol} className="flex items-baseline justify-between text-[11px]">
-                    <span className="font-medium text-foreground">{c.symbol}</span>
-                    <span className="text-muted-foreground">
-                      {c.weightPct.toFixed(1)}% × <span className={tone(c.changePct)}>{pct(c.changePct)}</span> ={" "}
-                      <span className="font-medium text-rose-500">{c.pp.toFixed(3)}pp</span>
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="space-y-1 text-[11px]">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">{cashLive ? "Mega-cap alignment" : "Last cash session mega-cap alignment"}</span>
-                  <span className="font-medium">{data.megaAligned.aligned}/{data.megaAligned.total}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">{cashLive ? "Sector breadth" : "Last cash session sector breadth"}</span>
-                  <span className="font-medium">
-                    <span className="text-emerald-500">{data.breadth.up}↑</span> /{" "}
-                    <span className="text-rose-500">{data.breadth.down}↓</span> / {data.breadth.flat}→
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Strongest / Weakest</span>
-                  <span className="font-medium">
-                    {data.breadth.strongest?.symbol ?? "—"} / {data.breadth.weakest?.symbol ?? "—"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">QQQ confirmation</span>
-                  <span className="font-medium">
-                    {data.qqq.verdict === "CONFIRMS" ? "✅ Confirms" : data.qqq.verdict === "DIVERGENCE" ? "⚠️ Divergence" : "➖ Flat"}{" "}
-                    <span className={tone(data.qqq.changePct)}>{pct(data.qqq.changePct)}</span>
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Concentration</span>
-                  <span className="font-medium">
-                    {data.concentration.level}
-                    {data.concentration.symbol ? ` · ${data.concentration.symbol} ${data.concentration.sharePct.toFixed(0)}%` : ""}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {data.concentration.note && (
-              <p className="mt-1.5 text-[10px] text-amber-500">⚠️ {data.concentration.note}</p>
-            )}
-
-            <div className="mt-2">
-              <div className="mb-1 flex items-baseline justify-between text-[11px]">
-                <span className="text-muted-foreground">{cashLive ? "Trend Quality" : "Last Cash Session Trend Quality"}</span>
-                <span className="font-semibold text-foreground">
-                  {data.trendQuality.score}/100 · {data.trendQuality.label}
-                </span>
-              </div>
-              <Bar score={data.trendQuality.score} />
-              <p className="mt-1.5 text-[11px] text-foreground">{data.statusLine}</p>
-              {trend && (
-                <p className="text-[10px] text-muted-foreground">
-                  {trend.state === "WEAKENING" ? "📉" : trend.state === "STRENGTHENING" ? "📈" : "➖"} Leadership {trend.state.toLowerCase()} — {trend.note}
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowWhy((v) => !v)}
-                className="mt-1 text-[10px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
-              >
-                {showWhy ? "Hide scoring" : "Why this score?"}
-              </button>
-              {showWhy && (
-                <div className="mt-1 space-y-0.5 rounded bg-muted/40 p-1.5">
-                  {data.trendQuality.parts.map((p) => (
-                    <div key={p.label} className="flex justify-between text-[10px]">
-                      <span className="text-muted-foreground">{p.label} ({p.value})</span>
-                      <span className="font-medium">+{p.points}</span>
-                    </div>
-                  ))}
-                  <p className="pt-1 text-[10px] text-muted-foreground">
-                    Weights estimated from live market caps ({data.weightsSource === "fallback" ? "fallback table in use" : "live"}). Trend
-                    Quality measures participation behind the current move — it is not a forecast.
-                  </p>
-                </div>
-              )}
-            </div>
-          </div>
 
           {/* ---------------- Live feeds while cash is closed ---------------- */}
           {!cashLive && (

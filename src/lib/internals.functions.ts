@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { fetchRichQuotes, fetchBars } from "@/lib/yahoo-chart.server";
 import { fetchHlPerps } from "@/lib/hyperliquid.server";
+import { MOVER_UNIVERSE } from "@/lib/top-movers";
 import {
   MEGACAPS,
   SECTORS,
@@ -25,7 +26,9 @@ export type InternalsSnapshot = {
 
 export const fetchInternals = createServerFn({ method: "GET" }).handler(
   async (): Promise<InternalsSnapshot> => {
-    const symbols = ["SPY", "QQQ", ...MEGACAPS, ...SECTORS.map((s) => s.symbol)];
+    const symbols = Array.from(
+      new Set(["SPY", "QQQ", ...MEGACAPS, ...MOVER_UNIVERSE, ...SECTORS.map((s) => s.symbol)]),
+    );
     const [quotes, perps] = await Promise.all([
       fetchRichQuotes(symbols) as Promise<Record<string, Quote>>,
       fetchHlPerps([HL_SP500, HL_NVDA]),
