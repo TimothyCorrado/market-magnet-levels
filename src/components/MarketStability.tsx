@@ -9,8 +9,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { fetchVixStats, type VixStats } from "@/lib/vix.functions";
 import { useFuturesQuote } from "@/lib/useFuturesQuote";
 import { fmtCTFull, fmtCTTime } from "@/lib/format-ct";
-import { computeCatalystRisk, verifiedToCatalysts } from "@/lib/market-catalysts";
-import { getEconomicCalendar } from "@/lib/econ-calendar.functions";
+import { computeCatalystRisk, forexToCatalysts } from "@/lib/market-catalysts";
+import { getForexCalendar } from "@/lib/forex-calendar.functions";
 import type { BiasClassification } from "@/lib/market-bias";
 import {
   ENV_META,
@@ -69,14 +69,14 @@ export function MarketStabilityCard({ marketOpen = true, positioningBias = null 
     return () => clearInterval(id);
   }, []);
 
-  // Verified official calendar only — no inferred macro schedule.
+  // Forex-style economic calendar only — no inferred macro schedule.
   const econ = useQuery({
-    queryKey: ["econ-calendar"],
-    queryFn: () => getEconomicCalendar(),
+    queryKey: ["forex-calendar"],
+    queryFn: () => getForexCalendar(),
     staleTime: 6 * 3600_000,
   });
   const catalystRisk = useMemo(
-    () => computeCatalystRisk(verifiedToCatalysts(econ.data?.events ?? []), now).risk,
+    () => computeCatalystRisk(forexToCatalysts(econ.data?.events ?? []), now).risk,
     [econ.data, now],
   );
 

@@ -10,7 +10,7 @@
 // Intl, never hardcoded offsets.
 
 import type { EarningsRecord, EarningsTimeStatus } from "./earnings-types";
-import type { EconEventKind, VerifiedEconEvent } from "./econ-types";
+import type { ForexEvent } from "./forex-calendar-types";
 import { isMegaCap } from "./earnings-types";
 
 const CT = "America/Chicago";
@@ -147,6 +147,17 @@ export type Catalyst = {
     verifiedAt: string;
     confidence: "high" | "medium" | "low";
     note?: string;
+  };
+  /** structured economic-calendar payload (forex-style feed) */
+  econ?: {
+    impact: "High" | "Medium" | "Low";
+    currency: string;
+    previous: string | null;
+    forecast: string | null;
+    actual: string | null;
+    provider: string;
+    verification: "verified" | "conflict" | "unchecked";
+    verificationNote?: string;
   };
   /** true → show "A/C ~3:05 PM CT". */
   afterClose: boolean;
@@ -335,6 +346,20 @@ export const CATALYST_META = {
     qqqMove: "0.6–1.5%",
     assets: TECH_ASSETS,
   },
+  macro_major: {
+    category: "Economy",
+    impact: 4,
+    description: "High-impact US macroeconomic release from the economic calendar.",
+    spyMove: "0.4–1%",
+    qqqMove: "0.5–1.2%",
+  },
+  macro_other: {
+    category: "Economy",
+    impact: 2,
+    description: "Scheduled US macroeconomic release from the economic calendar.",
+    spyMove: "0.1–0.4%",
+    qqqMove: "0.1–0.5%",
+  },
 } satisfies Record<string, Meta>;
 
 /* ─────────────────────────── schedule generators ───────────────────────── */
@@ -372,6 +397,7 @@ const CORE_KINDS: CatalystKind[] = [
   "auction_30y",
   "earnings_mega",
   "earnings_large",
+  "macro_major",
 ];
 
 const SOURCE_BY_CATEGORY: Record<CatalystCategory, string> = {
@@ -432,42 +458,72 @@ function make(
 }
 
 
-/* ────────────── verified economic release → catalyst conversion ────────── */
-
-const ECON_TITLE: Record<EconEventKind, string> = {
-  fomc: "FOMC Decision",
-  powell: "FOMC Chair Press Conference",
-  fed_minutes: "FOMC Minutes",
-  cpi: "CPI (Headline + Core)",
-  ppi: "PPI",
-  core_pce: "Core PCE (Personal Income & Outlays)",
-  nfp: "Nonfarm Payrolls (Employment Situation)",
-  jolts: "JOLTS Job Openings",
-  gdp: "GDP",
-};
+/* ──────────── forex economic calendar → catalyst conversion ────────────── */
 
 /**
- * Convert verified official-calendar events into catalysts.
- *
- * The event instant comes straight from the official schedule (Eastern Time
- * converted to a UTC instant upstream); the CT civil date is derived FROM that
- * instant, so an 8:30 AM ET release renders as 7:30 AM CT on the correct day.
- * Nothing here infers, shifts, or recurs a date.
+ * Map a calendar event NAME onto the app's known event kinds. This only picks
+ * the description / historical-move metadata — it never touches the date or
+ * time, which always come verbatim from the calendar feed.
  */
-export function verifiedToCatalysts(events: VerifiedEconEvent[]): Catalyst[] {
+const KIND_PATTERNS: { test: RegExp; kind: CatalystKind }[] = [
+  { test: /press conference/i, kind: "powell" },
+  { test: /fomc minutes|minutes of the/i, kind: "fed_minutes" },
+  { test: /fomc|federal funds|interest rate decision/i, kind: "fomc" },
+  { test: /fed .*(speech|speaks|testimony)|powell/i, kind: "fed_speaker" },
+  { test: /core pce|\bpce\b|personal income/i, kind: "core_pce" },
+  { test: /\bcpi\b|consumer price/i, kind: "cpi" },
+  { test: /\bppi\b|producer price/i, kind: "ppi" },
+  { test: /non.?farm payroll|employment situation/i, kind: "nfp" },
+  { test: /adp/i, kind: "adp" },
+  { test: /jobless claims/i, kind: "claims" },
+  { test: /\bgdp\b|gross domestic product/i, kind: "gdp" },
+  { test: /retail sales/i, kind: "retail_sales" },
+  { test: /ism manufacturing/i, kind: "ism_mfg" },
+  { test: /ism (services|non-manufacturing)/i, kind: "ism_svc" },
+  { test: /jolts/i, kind: "jolts" },
+  { test: /consumer confidence|michigan/i, kind: "consumer_confidence" },
+  { test: /housing starts|building permits/i, kind: "housing_starts" },
+  { test: /home sales/i, kind: "home_sales" },
+  { test: /10-year note auction/i, kind: "auction_10y" },
+  { test: /30-year bond auction/i, kind: "auction_30y" },
+];
+
+const IMPACT_SOURCE = "Forex economic calendar";
+
+/**
+ * Convert USD economic-calendar events into catalysts.
+ *
+ * The instant comes straight from the feed; the CT civil date is derived FROM
+ * that instant, so a release published at 8:30 AM ET renders as 7:30 AM CT on
+ * the correct day. Nothing here infers, shifts, or recurs a date.
+ */
+export function forexToCatalysts(events: ForexEvent[]): Catalyst[] {
   const out: Catalyst[] = [];
   for (const e of events) {
-    if (!e.verified) continue; // unverified events never reach the UI
+    if (e.currency !== "USD") continue; // USD-only dashboard
     const at = new Date(e.at);
     if (Number.isNaN(at.getTime())) continue;
-    const meta = CATALYST_META[e.kind as CatalystKind] as Meta;
+
+    const mapped = KIND_PATTERNS.find((p) => p.test.test(e.title))?.kind;
+    const kind: CatalystKind = mapped ?? (e.impact === "High" ? "macro_major" : "macro_other");
+    const meta = CATALYST_META[kind] as Meta;
+
+    // Impact comes from the calendar's own rating; the mapped kind only raises
+    // the ceiling for the handful of top-tier releases.
+    const impact: 1 | 2 | 3 | 4 | 5 =
+      e.impact === "High"
+        ? (Math.max(meta.impact, 4) as 4 | 5)
+        : e.impact === "Medium"
+          ? (Math.min(meta.impact, 3) as 1 | 2 | 3)
+          : 1;
+
     const date = ctCivilOf(at);
     out.push({
-      id: `${e.source}:${e.id}`,
-      kind: e.kind as CatalystKind,
-      title: e.eventName || ECON_TITLE[e.kind],
+      id: `econ:${e.id}`,
+      kind,
+      title: e.title,
       category: meta.category,
-      impact: meta.impact,
+      impact,
       at,
       date,
       dateISO: civilKey(date),
@@ -475,20 +531,30 @@ export function verifiedToCatalysts(events: VerifiedEconEvent[]): Catalyst[] {
       estimated: false,
       official: true,
       durationMin: DURATION_BY_CATEGORY[meta.category],
-      core: CORE_KINDS.includes(e.kind as CatalystKind),
-      source: e.source,
+      core: e.impact === "High" || (e.impact === "Medium" && CORE_KINDS.includes(kind)),
+      source: e.provider,
       description: meta.description,
       spyMove: meta.spyMove,
       qqqMove: meta.qqqMove,
       assets: meta.assets ?? INDEX_ASSETS,
       verification: {
-        source: e.source,
+        source: IMPACT_SOURCE,
         sourceUrl: e.sourceUrl,
-        officialDate: e.officialDate,
-        officialTime: e.officialTime,
-        verifiedAt: e.lastVerifiedAt,
-        confidence: e.confidence,
-        note: e.note,
+        officialDate: civilKey(date),
+        officialTime: clockCT(at) + " CT",
+        verifiedAt: e.at,
+        confidence: e.impact === "High" ? "high" : "medium",
+        note: e.verificationNote,
+      },
+      econ: {
+        impact: e.impact,
+        currency: e.currency,
+        previous: e.previous,
+        forecast: e.forecast,
+        actual: e.actual,
+        provider: e.provider,
+        verification: e.verification,
+        ...(e.verificationNote ? { verificationNote: e.verificationNote } : {}),
       },
     });
   }
