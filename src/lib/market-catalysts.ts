@@ -148,6 +148,17 @@ export type Catalyst = {
     confidence: "high" | "medium" | "low";
     note?: string;
   };
+  /** structured economic-calendar payload (forex-style feed) */
+  econ?: {
+    impact: "High" | "Medium" | "Low";
+    currency: string;
+    previous: string | null;
+    forecast: string | null;
+    actual: string | null;
+    provider: string;
+    verification: "verified" | "conflict" | "unchecked";
+    verificationNote?: string;
+  };
   /** true → show "A/C ~3:05 PM CT". */
   afterClose: boolean;
   /** the schedule is a published estimate rather than a confirmed timestamp */
