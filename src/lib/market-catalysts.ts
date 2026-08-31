@@ -423,58 +423,69 @@ function make(
 }
 
 
-function monthEvents(y: number, m: number): Catalyst[] {
+/* ────────────── verified economic release → catalyst conversion ────────── */
+
+const ECON_TITLE: Record<EconEventKind, string> = {
+  fomc: "FOMC Decision",
+  powell: "FOMC Chair Press Conference",
+  fed_minutes: "FOMC Minutes",
+  cpi: "CPI (Headline + Core)",
+  ppi: "PPI",
+  core_pce: "Core PCE (Personal Income & Outlays)",
+  nfp: "Nonfarm Payrolls (Employment Situation)",
+  jolts: "JOLTS Job Openings",
+  gdp: "GDP",
+};
+
+/**
+ * Convert verified official-calendar events into catalysts.
+ *
+ * The event instant comes straight from the official schedule (Eastern Time
+ * converted to a UTC instant upstream); the CT civil date is derived FROM that
+ * instant, so an 8:30 AM ET release renders as 7:30 AM CT on the correct day.
+ * Nothing here infers, shifts, or recurs a date.
+ */
+export function verifiedToCatalysts(events: VerifiedEconEvent[]): Catalyst[] {
   const out: Catalyst[] = [];
-  const rel = (kind: CatalystKind, title: string, date: Civil, impact?: 1 | 2 | 3 | 4 | 5) =>
-    out.push(make(kind, title, nextWeekday(date), RELEASE_HOUR, RELEASE_MIN, { impact }));
-
-  // Federal Reserve
-  for (const [fm, fd] of FOMC_DATES[y] ?? []) {
-    if (fm !== m) continue;
-    const date = { y, m: fm, d: fd };
-    out.push(make("fomc", "FOMC Decision", date, 13, 0, { estimated: false }));
-    out.push(make("powell", "Powell Press Conference", date, 13, 30, { estimated: false }));
-    // Minutes land three weeks later at 1:00 PM CT.
-    const minutes = addDays(date, 21);
-    out.push(make("fed_minutes", "FOMC Minutes", nextWeekday(minutes), 13, 0));
+  for (const e of events) {
+    if (!e.verified) continue; // unverified events never reach the UI
+    const at = new Date(e.at);
+    if (Number.isNaN(at.getTime())) continue;
+    const meta = CATALYST_META[e.kind] as Meta;
+    const date = ctCivilOf(at);
+    out.push({
+      id: `${e.source}:${e.id}`,
+      kind: e.kind,
+      title: e.eventName || ECON_TITLE[e.kind],
+      category: meta.category,
+      impact: meta.impact,
+      at,
+      date,
+      dateISO: civilKey(date),
+      afterClose: false,
+      estimated: false,
+      official: true,
+      durationMin: DURATION_BY_CATEGORY[meta.category],
+      core: CORE_KINDS.includes(e.kind),
+      source: e.source,
+      description: meta.description,
+      spyMove: meta.spyMove,
+      qqqMove: meta.qqqMove,
+      assets: meta.assets ?? INDEX_ASSETS,
+      verification: {
+        source: e.source,
+        sourceUrl: e.sourceUrl,
+        officialDate: e.officialDate,
+        officialTime: e.officialTime,
+        verifiedAt: e.lastVerifiedAt,
+        confidence: e.confidence,
+        note: e.note,
+      },
+    });
   }
-
-  // Inflation
-  const cpi = nextWeekday(nthDow(y, m, 3, 2)); // ~2nd Wednesday
-  rel("cpi", "CPI (Headline + Core)", cpi);
-  rel("ppi", "PPI", addDays(cpi, 1));
-  rel("core_pce", "Core PCE", lastBusinessDay(y, m));
-
-  // Employment
-  rel("nfp", "Nonfarm Payrolls (Jobs Report)", nthDow(y, m, 5, 1));
-  rel("adp", "ADP Employment", nthDow(y, m, 3, 1));
-  for (let n = 1; n <= 5; n++) {
-    const th = nthDow(y, m, 4, n);
-    if (th.d > new Date(Date.UTC(y, m, 0)).getUTCDate()) break;
-    rel("claims", "Initial Jobless Claims", th);
-  }
-
-  // Economy
-  rel("ism_mfg", "ISM Manufacturing PMI", nthBusinessDay(y, m, 1));
-  rel("ism_svc", "ISM Services PMI", nthBusinessDay(y, m, 3));
-  rel("retail_sales", "Retail Sales", { y, m, d: 15 });
-  rel("gdp", "GDP", lastDow(y, m, 4));
-  rel("consumer_confidence", "Consumer Confidence", lastDow(y, m, 2));
-  rel("jolts", "JOLTS Job Openings", { y, m, d: 6 });
-
-  // Housing
-  rel("housing_starts", "Housing Starts & Permits", { y, m, d: 17 });
-  rel("home_sales", "Existing Home Sales", { y, m, d: 22 });
-
-  // Treasury auctions (12:00 PM CT)
-  out.push(make("auction_10y", "10-Year Note Auction", nextWeekday({ y, m, d: 11 }), 12, 0));
-  out.push(make("auction_30y", "30-Year Bond Auction", nextWeekday({ y, m, d: 12 }), 12, 0));
-
-  // Earnings are NOT generated here — they come from live verified data.
-
-
-  return out;
+  return out.sort((a, b) => a.at.getTime() - b.at.getTime());
 }
+
 
 /* ─────────────────── live earnings → catalyst conversion ───────────────── */
 
