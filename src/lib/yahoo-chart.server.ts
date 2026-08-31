@@ -125,6 +125,11 @@ export async function fetchRichQuotes(symbols: string[]): Promise<Record<string,
       prevClose: num(r.regularMarketPreviousClose ?? r.previousClose),
       marketCap: num(r.marketCap),
       preMarketPrice: num(r.preMarketPrice),
+      preMarketChangePct: num(r.preMarketChangePercent),
+      preMarketTs: typeof r.preMarketTime === "number" ? r.preMarketTime * 1000 : null,
+      postMarketPrice: num(r.postMarketPrice),
+      postMarketChangePct: num(r.postMarketChangePercent),
+      postMarketTs: typeof r.postMarketTime === "number" ? r.postMarketTime * 1000 : null,
       ts: typeof r.regularMarketTime === "number" ? r.regularMarketTime * 1000 : null,
     };
   }
