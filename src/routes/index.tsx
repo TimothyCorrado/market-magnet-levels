@@ -2101,6 +2101,14 @@ function Dashboard() {
   const marketOpen = data?.session?.state === "REGULAR";
   const live = useLivePrice(ticker, marketOpen);
 
+  // Canonical session-aware SPY price (regular / extended / overnight tape).
+  const spySession = useSpySession();
+  const spyAnchor =
+    spySession.data?.live && spySession.data.price != null
+      ? spySession.data.price
+      : (live.price ?? data?.price ?? null);
+
+
   // Regime recompute tick (every 30s) so dashboard-level regime stays in sync
   // with live intraday series without forcing a new options fetch.
   const [regimeTick, setRegimeTick] = useState(0);
