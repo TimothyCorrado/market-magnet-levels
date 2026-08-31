@@ -10,8 +10,9 @@ import type { Tone } from "@/lib/level-watch";
 import { getSessionState } from "@/lib/market-session";
 import { useFuturesQuote } from "@/lib/useFuturesQuote";
 import { fmtCTFull, fmtCTCompact } from "@/lib/format-ct";
+import { SESSION_LABEL, spyBadge, sourceLabel, type SpyPrice } from "@/lib/spy-session";
 
-type Props = { marketOpen?: boolean };
+type Props = { marketOpen?: boolean; spy?: SpyPrice | null };
 
 const pct = (v: number | null | undefined, d = 2) =>
   v == null ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(d)}%`;
@@ -36,7 +37,7 @@ function Bar({ score }: { score: number }) {
   );
 }
 
-export function MarketInternalsCard({ marketOpen = true }: Props) {
+export function MarketInternalsCard({ marketOpen = true, spy: spySession = null }: Props) {
   const fn = useServerFn(fetchInternals);
   const [showWhy, setShowWhy] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -90,12 +91,34 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
       <header className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h2 className="text-xs font-semibold tracking-wide text-foreground">🧭 SPY MARKET INTERNALS</h2>
-          {data && (
-            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-              SPY {data.spy.price?.toFixed(2) ?? "—"}{" "}
-              <span className={tone(data.spy.changePct)}>{pct(data.spy.changePct)}</span>
-              {!cashLive && <span className="ml-1 uppercase">· last cash session</span>}
+          {spySession?.live && spySession.price != null ? (
+            <span
+              className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+              title={sourceLabel(spySession.source)}
+            >
+              <span className="font-semibold text-emerald-500">{spyBadge(spySession)}</span>{" "}
+              {spySession.price.toFixed(2)}{" "}
+              <span className={tone(spySession.sessionChangePct)}>{pct(spySession.sessionChangePct)}</span>
+              {spySession.sessionHigh != null && spySession.sessionLow != null && (
+                <span className="ml-1">
+                  H {spySession.sessionHigh.toFixed(2)} / L {spySession.sessionLow.toFixed(2)}
+                </span>
+              )}
+              {spySession.ts && <span className="ml-1">· {fmtCTCompact(spySession.ts)}</span>}
             </span>
+          ) : (
+            data && (
+              <span
+                className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                title={spySession ? sourceLabel(spySession.source) : undefined}
+              >
+                SPY {(spySession?.price ?? data.spy.price)?.toFixed(2) ?? "—"}{" "}
+                <span className={tone(data.spy.changePct)}>{pct(data.spy.changePct)}</span>
+                <span className="ml-1 uppercase">
+                  · {spySession && spySession.source !== "SPY_LAST_CLOSE" ? "estimated" : "last cash session"}
+                </span>
+              </span>
+            )
           )}
           <span
             className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
@@ -109,6 +132,15 @@ export function MarketInternalsCard({ marketOpen = true }: Props) {
           {q.isFetching ? "updating…" : data ? fmtCTFull(data.updatedAt) : ""}
         </span>
       </header>
+
+      <p className="mb-2 text-[10px] text-muted-foreground">
+        Cash session: {cashLive ? "OPEN" : "CLOSED"} · SPY tape:{" "}
+        {spySession ? SESSION_LABEL[spySession.scheduledSession].toUpperCase() : "—"}
+        {spySession && !spySession.live ? " (no fresh SPY print)" : ""}
+        {spySession?.live && spySession.session !== "REGULAR" && spySession.regularPrice != null
+          ? ` · regular ref ${spySession.regularPrice.toFixed(2)}`
+          : ""}
+      </p>
 
       <p className="mb-2 text-[10px] text-muted-foreground">
         {session.label} · ES/MES {session.futuresLive ? "live" : session.futures === "BREAK" ? "daily break" : "closed"} · S&amp;P perp live
