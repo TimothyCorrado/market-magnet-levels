@@ -123,6 +123,12 @@ function sessionMove(q: MoverQuote, mode: MoverSessionMode): { pct: number; ts: 
   return null;
 }
 
+/** Session-correct % move vs. previous regular close for a single symbol. */
+export function sessionMovePct(q: MoverQuote | undefined, mode: MoverSessionMode): number | null {
+  if (!q) return null;
+  return sessionMove(q, mode)?.pct ?? null;
+}
+
 export function computeTopMovers(input: {
   quotes: Record<string, MoverQuote>;
   spyChangePct: number | null;
