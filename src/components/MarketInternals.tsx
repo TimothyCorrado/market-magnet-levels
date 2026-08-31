@@ -107,18 +107,22 @@ export function MarketInternalsCard({ marketOpen = true, spy: spySession = null 
               {spySession.ts && <span className="ml-1">· {fmtCTCompact(spySession.ts)}</span>}
             </span>
           ) : (
-            data && (
-              <span
-                className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                title={spySession ? sourceLabel(spySession.source) : undefined}
-              >
-                SPY {(spySession?.price ?? data.spy.price)?.toFixed(2) ?? "—"}{" "}
-                <span className={tone(data.spy.changePct)}>{pct(data.spy.changePct)}</span>
-                <span className="ml-1 uppercase">
-                  · {spySession && spySession.source !== "SPY_LAST_CLOSE" ? "estimated" : "last cash session"}
-                </span>
+            <span
+              className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+              title={spySession ? sourceLabel(spySession.source) : undefined}
+            >
+              <span className="font-semibold text-amber-500">
+                {spySession ? spyBadge(spySession) : "SPY"}
+              </span>{" "}
+              {spySession?.price != null
+                ? spySession.price.toFixed(2)
+                : data?.spy.price != null && !spySession
+                  ? data.spy.price.toFixed(2)
+                  : "—"}{" "}
+              <span className={tone(spySession?.sessionChangePct ?? data?.spy.changePct ?? null)}>
+                {pct(spySession?.sessionChangePct ?? data?.spy.changePct ?? null)}
               </span>
-            )
+            </span>
           )}
           <span
             className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
@@ -135,12 +139,23 @@ export function MarketInternalsCard({ marketOpen = true, spy: spySession = null 
 
       <p className="mb-2 text-[10px] text-muted-foreground">
         Cash session: {cashLive ? "OPEN" : "CLOSED"} · SPY tape:{" "}
-        {spySession ? SESSION_LABEL[spySession.scheduledSession].toUpperCase() : "—"}
-        {spySession && !spySession.live ? " (no fresh SPY print)" : ""}
-        {spySession?.live && spySession.session !== "REGULAR" && spySession.regularPrice != null
+        {spySession?.overnightSessionOpen
+          ? "OVERNIGHT — OPEN"
+          : spySession
+            ? SESSION_LABEL[spySession.scheduledSession].toUpperCase()
+            : "—"}
+        {spySession && !spySession.isActualSpyPrice && spySession.overnightSessionOpen
+          ? " · actual overnight SPY quote unavailable from current feed"
+          : spySession && !spySession.live
+            ? " (no fresh SPY print)"
+            : ""}
+        {spySession && !spySession.live && spySession.regularPrice != null
           ? ` · regular ref ${spySession.regularPrice.toFixed(2)}`
-          : ""}
+          : spySession?.live && spySession.session !== "REGULAR" && spySession.regularPrice != null
+            ? ` · regular ref ${spySession.regularPrice.toFixed(2)}`
+            : ""}
       </p>
+
 
       <p className="mb-2 text-[10px] text-muted-foreground">
         {session.label} · ES/MES {session.futuresLive ? "live" : session.futures === "BREAK" ? "daily break" : "closed"} · S&amp;P perp live

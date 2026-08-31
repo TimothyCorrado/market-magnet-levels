@@ -17,7 +17,20 @@ export type SpyPriceSource =
   | "SPY_OVERNIGHT"
   | "SPY_LAST_CLOSE"
   | "ES_ESTIMATE"
-  | "PERP_ESTIMATE";
+  | "PERP_ESTIMATE"
+  | "UNAVAILABLE";
+
+/** What our data provider can and cannot deliver right now. */
+export type SpyFeedStatus = {
+  /** Primary quote provider for SPY. */
+  provider: string;
+  /** Does any wired provider publish the 20:00–04:00 ET overnight ATS tape? */
+  overnightSupported: boolean;
+  /** Did we actually receive an overnight print on this fetch? */
+  overnightAvailable: boolean;
+  /** Human-readable limitation note. */
+  note: string;
+};
 
 export type SpyPrice = {
   /** Canonical price to anchor every SPY-derived calculation. */
@@ -27,10 +40,17 @@ export type SpyPrice = {
   source: SpyPriceSource;
   /** True only when `price` is an actual, fresh SPY trade print. */
   live: boolean;
+  /** True when `price` came from the SPY tape itself (not a derived estimate). */
+  isActualSpyPrice: boolean;
+  /** Confidence in `price` as the current SPY reference. */
+  confidence: "high" | "medium" | "low" | "none";
   /** Actual SPY tape session the price came from (CLOSED when estimated). */
   session: SpyTradingSession;
   /** Scheduled SPY tape window right now, regardless of data availability. */
   scheduledSession: SpyTradingSession;
+  /** True while the SPY overnight ATS session is scheduled open (Sun–Thu 19:00–03:00 CT). */
+  overnightSessionOpen: boolean;
+  feed: SpyFeedStatus;
   /** Regular-session reference (last official close / current regular price). */
   regularPrice: number | null;
   regularTs: string | null;
@@ -43,6 +63,7 @@ export type SpyPrice = {
   notes: string[];
   fetchedAt: string;
 };
+
 
 const ET = "America/New_York";
 
@@ -83,6 +104,18 @@ export function spyScheduledSession(now: Date = new Date()): SpyTradingSession {
   return minutes >= NIGHT_OPEN || minutes < EXT_OPEN ? "OVERNIGHT" : "CLOSED";
 }
 
+/**
+ * Is the SPY overnight ATS session (20:00–04:00 ET, Sun–Thu) scheduled open?
+ * This is a *market* fact and is independent of whether our feed can see it.
+ */
+export function spyOvernightSessionOpen(now: Date = new Date()): boolean {
+  const { day, minutes } = etClock(now);
+  if (minutes >= NIGHT_OPEN) return day >= 0 && day <= 4; // Sun–Thu evening
+  if (minutes < EXT_OPEN) return day >= 1 && day <= 5; // Mon–Fri early morning
+  return false;
+}
+
+
 /** Max acceptable quote age for the price to count as an actual live tick. */
 export function freshnessWindowMs(session: SpyTradingSession): number {
   if (session === "REGULAR") return 5 * 60_000;
@@ -105,14 +138,16 @@ export const SESSION_LABEL: Record<SpyTradingSession, string> = {
   CLOSED: "Closed",
 };
 
-/** Short badge text, e.g. "SPY LIVE — NIGHT" or "SPY — LAST CLOSE". */
+/** Short badge text, e.g. "SPY LIVE — NIGHT" or "SPY EST — ES/MES". */
 export function spyBadge(p: SpyPrice | null | undefined): string {
-  if (!p || p.price == null) return "SPY —";
+  if (!p) return "SPY —";
+  if (p.source === "UNAVAILABLE" || p.price == null) return "SPY Estimate Unavailable";
   if (p.live) return `SPY LIVE — ${SESSION_LABEL[p.session].toUpperCase()}`;
   if (p.source === "ES_ESTIMATE") return "SPY EST — ES/MES";
   if (p.source === "PERP_ESTIMATE") return "SPY EST — S&P PERP";
   return "SPY — LAST CLOSE";
 }
+
 
 export function sourceLabel(s: SpyPriceSource): string {
   switch (s) {
@@ -128,5 +163,8 @@ export function sourceLabel(s: SpyPriceSource): string {
       return "Estimated from ES/MES futures (no fresh SPY tick)";
     case "PERP_ESTIMATE":
       return "Estimated from S&P 24/7 perp (no fresh SPY tick)";
+    case "UNAVAILABLE":
+      return "No current SPY price could be established from any source";
   }
 }
+

@@ -59,14 +59,18 @@ export function IndexGapBar({ liveSpy, spy: spySession }: { liveSpy: number | nu
 
   const xsp = q.data?.xsp ?? null;
   const spx = q.data?.spx ?? null;
-  // Anchor priority: actual fresh SPY tick (regular / extended / overnight)
-  // → caller-provided live price → last synchronized SPY reference.
-  const spy =
-    spySession?.live && spySession.price != null
-      ? spySession.price
-      : (liveSpy ?? q.data?.spy?.price ?? null);
+  // Canonical anchor: the shared SPY reference. Never silently substitute a
+  // different price than the one the label describes.
+  const spy = spySession ? spySession.price : (liveSpy ?? q.data?.spy?.price ?? null);
   const anchorLabel = spySession ? spyBadge(spySession) : "SPY Live";
-  const anchorTone = spySession && !spySession.live ? "text-amber-300" : "text-emerald-300";
+  const anchorTone = !spySession
+    ? "text-emerald-300"
+    : spySession.live
+      ? "text-emerald-300"
+      : spySession.source === "UNAVAILABLE"
+        ? "text-rose-300"
+        : "text-amber-300";
+
 
   const estXsp = estimateIndex(spy, xsp);
   const estSpx = estimateIndex(spy, spx);
@@ -81,10 +85,23 @@ export function IndexGapBar({ liveSpy, spy: spySession }: { liveSpy: number | nu
       <div className="flex flex-wrap items-end gap-x-5 gap-y-2 px-3 py-2">
         <Cell
           label={anchorLabel}
-          value={spy != null ? `$${spy.toFixed(2)}` : "—"}
+          value={spy != null ? `$${spy.toFixed(2)}` : "Unavailable"}
           tone={anchorTone}
-          title={spySession ? sourceLabel(spySession.source) : "Live SPY reference price"}
+          title={
+            spySession
+              ? [
+                  `Price: ${spySession.price != null ? spySession.price.toFixed(2) : "unavailable"}`,
+                  `Source: ${sourceLabel(spySession.source)}`,
+                  `Source timestamp: ${spySession.ts ? fmtCTTime(spySession.ts, true) : "—"}`,
+                  `SPY trading session: ${SESSION_LABEL[spySession.scheduledSession]}${spySession.overnightSessionOpen ? " — Overnight open" : ""}`,
+                  `Actual overnight SPY quote: ${spySession.feed.overnightAvailable ? "available" : "unavailable from current provider"}`,
+                  `Regular session reference: ${spySession.regularPrice != null ? spySession.regularPrice.toFixed(2) : "—"}`,
+                  `Confidence: ${spySession.confidence}`,
+                ].join("\n")
+              : "Live SPY reference price"
+          }
         />
+
         <Cell
           label="Est XSP"
           value={estXsp != null ? estXsp.toFixed(2) : "—"}
@@ -117,14 +134,27 @@ export function IndexGapBar({ liveSpy, spy: spySession }: { liveSpy: number | nu
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 font-mono text-[10px] text-muted-foreground">
         <span title={spySession ? sourceLabel(spySession.source) : undefined}>
-          SPY: {spySession ? (spySession.live ? `Live · ${SESSION_LABEL[spySession.session]} session` : "Not live · derived") : "Live"}
+          SPY tape:{" "}
+          {spySession
+            ? spySession.overnightSessionOpen && !spySession.live
+              ? "OVERNIGHT — OPEN"
+              : spySession.live
+                ? `Live · ${SESSION_LABEL[spySession.session]} session`
+                : `${SESSION_LABEL[spySession.scheduledSession]} · no actual SPY print`
+            : "Live"}
         </span>
+        {spySession && !spySession.isActualSpyPrice && spySession.overnightSessionOpen && (
+          <span className="text-amber-300" title={spySession.feed.note}>
+            Actual overnight quote: unavailable from current feed
+          </span>
+        )}
         {spySession?.ts && <span>SPY tick: {fmtCTTime(spySession.ts, true)}</span>}
         {spySession && !spySession.live && spySession.regularPrice != null && (
           <span className="text-amber-300">
             Regular session reference ${spySession.regularPrice.toFixed(2)}
           </span>
         )}
+
         <span>XSP: {xsp ? "Estimated" : "Unavailable"}</span>
         <span>SPX: {spx ? "Estimated" : "Unavailable"}</span>
         {calSrc ? (
