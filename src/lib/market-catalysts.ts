@@ -10,6 +10,7 @@
 // Intl, never hardcoded offsets.
 
 import type { EarningsRecord, EarningsTimeStatus } from "./earnings-types";
+import type { EconEventKind, VerifiedEconEvent } from "./econ-types";
 import { isMegaCap } from "./earnings-types";
 
 const CT = "America/Chicago";
@@ -49,6 +50,11 @@ export function ctToday(now: Date = new Date()): Civil {
   }).format(now);
   const [y, m, d] = p.split("-").map(Number);
   return { y, m, d };
+}
+
+/** CT civil date of an arbitrary instant (used for official ET releases). */
+export function ctCivilOf(at: Date): Civil {
+  return ctToday(at);
 }
 
 const civilKey = (c: Civil) => `${c.y}-${String(c.m).padStart(2, "0")}-${String(c.d).padStart(2, "0")}`;
@@ -131,6 +137,16 @@ export type Catalyst = {
     sessionLabel: string;
     verifiedAt: string;
     sourceUrl: string;
+  };
+  /** provenance for officially scheduled macro releases */
+  verification?: {
+    source: string;
+    sourceUrl: string;
+    officialDate: string;
+    officialTime: string;
+    verifiedAt: string;
+    confidence: "high" | "medium" | "low";
+    note?: string;
   };
   /** true → show "A/C ~3:05 PM CT". */
   afterClose: boolean;
@@ -323,13 +339,6 @@ export const CATALYST_META = {
 
 /* ─────────────────────────── schedule generators ───────────────────────── */
 
-/** Published FOMC decision dates (day 2 of each meeting). */
-const FOMC_DATES: Record<number, [number, number][]> = {
-  2025: [[1, 29], [3, 19], [5, 7], [6, 18], [7, 30], [9, 17], [10, 29], [12, 10]],
-  2026: [[1, 28], [3, 18], [4, 29], [6, 17], [7, 29], [9, 16], [10, 28], [12, 9]],
-  2027: [[1, 27], [3, 17], [4, 28], [6, 16], [7, 28], [9, 15], [10, 27], [12, 8]],
-};
-
 // NOTE: there is intentionally NO static earnings schedule here. Corporate
 // earnings dates are retrieved live (see src/lib/earnings.server.ts) and
 // converted with `earningsToCatalysts`. Hardcoded / estimated company dates
@@ -423,58 +432,69 @@ function make(
 }
 
 
-function monthEvents(y: number, m: number): Catalyst[] {
+/* ────────────── verified economic release → catalyst conversion ────────── */
+
+const ECON_TITLE: Record<EconEventKind, string> = {
+  fomc: "FOMC Decision",
+  powell: "FOMC Chair Press Conference",
+  fed_minutes: "FOMC Minutes",
+  cpi: "CPI (Headline + Core)",
+  ppi: "PPI",
+  core_pce: "Core PCE (Personal Income & Outlays)",
+  nfp: "Nonfarm Payrolls (Employment Situation)",
+  jolts: "JOLTS Job Openings",
+  gdp: "GDP",
+};
+
+/**
+ * Convert verified official-calendar events into catalysts.
+ *
+ * The event instant comes straight from the official schedule (Eastern Time
+ * converted to a UTC instant upstream); the CT civil date is derived FROM that
+ * instant, so an 8:30 AM ET release renders as 7:30 AM CT on the correct day.
+ * Nothing here infers, shifts, or recurs a date.
+ */
+export function verifiedToCatalysts(events: VerifiedEconEvent[]): Catalyst[] {
   const out: Catalyst[] = [];
-  const rel = (kind: CatalystKind, title: string, date: Civil, impact?: 1 | 2 | 3 | 4 | 5) =>
-    out.push(make(kind, title, nextWeekday(date), RELEASE_HOUR, RELEASE_MIN, { impact }));
-
-  // Federal Reserve
-  for (const [fm, fd] of FOMC_DATES[y] ?? []) {
-    if (fm !== m) continue;
-    const date = { y, m: fm, d: fd };
-    out.push(make("fomc", "FOMC Decision", date, 13, 0, { estimated: false }));
-    out.push(make("powell", "Powell Press Conference", date, 13, 30, { estimated: false }));
-    // Minutes land three weeks later at 1:00 PM CT.
-    const minutes = addDays(date, 21);
-    out.push(make("fed_minutes", "FOMC Minutes", nextWeekday(minutes), 13, 0));
+  for (const e of events) {
+    if (!e.verified) continue; // unverified events never reach the UI
+    const at = new Date(e.at);
+    if (Number.isNaN(at.getTime())) continue;
+    const meta = CATALYST_META[e.kind as CatalystKind] as Meta;
+    const date = ctCivilOf(at);
+    out.push({
+      id: `${e.source}:${e.id}`,
+      kind: e.kind as CatalystKind,
+      title: e.eventName || ECON_TITLE[e.kind],
+      category: meta.category,
+      impact: meta.impact,
+      at,
+      date,
+      dateISO: civilKey(date),
+      afterClose: false,
+      estimated: false,
+      official: true,
+      durationMin: DURATION_BY_CATEGORY[meta.category],
+      core: CORE_KINDS.includes(e.kind as CatalystKind),
+      source: e.source,
+      description: meta.description,
+      spyMove: meta.spyMove,
+      qqqMove: meta.qqqMove,
+      assets: meta.assets ?? INDEX_ASSETS,
+      verification: {
+        source: e.source,
+        sourceUrl: e.sourceUrl,
+        officialDate: e.officialDate,
+        officialTime: e.officialTime,
+        verifiedAt: e.lastVerifiedAt,
+        confidence: e.confidence,
+        note: e.note,
+      },
+    });
   }
-
-  // Inflation
-  const cpi = nextWeekday(nthDow(y, m, 3, 2)); // ~2nd Wednesday
-  rel("cpi", "CPI (Headline + Core)", cpi);
-  rel("ppi", "PPI", addDays(cpi, 1));
-  rel("core_pce", "Core PCE", lastBusinessDay(y, m));
-
-  // Employment
-  rel("nfp", "Nonfarm Payrolls (Jobs Report)", nthDow(y, m, 5, 1));
-  rel("adp", "ADP Employment", nthDow(y, m, 3, 1));
-  for (let n = 1; n <= 5; n++) {
-    const th = nthDow(y, m, 4, n);
-    if (th.d > new Date(Date.UTC(y, m, 0)).getUTCDate()) break;
-    rel("claims", "Initial Jobless Claims", th);
-  }
-
-  // Economy
-  rel("ism_mfg", "ISM Manufacturing PMI", nthBusinessDay(y, m, 1));
-  rel("ism_svc", "ISM Services PMI", nthBusinessDay(y, m, 3));
-  rel("retail_sales", "Retail Sales", { y, m, d: 15 });
-  rel("gdp", "GDP", lastDow(y, m, 4));
-  rel("consumer_confidence", "Consumer Confidence", lastDow(y, m, 2));
-  rel("jolts", "JOLTS Job Openings", { y, m, d: 6 });
-
-  // Housing
-  rel("housing_starts", "Housing Starts & Permits", { y, m, d: 17 });
-  rel("home_sales", "Existing Home Sales", { y, m, d: 22 });
-
-  // Treasury auctions (12:00 PM CT)
-  out.push(make("auction_10y", "10-Year Note Auction", nextWeekday({ y, m, d: 11 }), 12, 0));
-  out.push(make("auction_30y", "30-Year Bond Auction", nextWeekday({ y, m, d: 12 }), 12, 0));
-
-  // Earnings are NOT generated here — they come from live verified data.
-
-
-  return out;
+  return out.sort((a, b) => a.at.getTime() - b.at.getTime());
 }
+
 
 /* ─────────────────── live earnings → catalyst conversion ───────────────── */
 
@@ -538,16 +558,12 @@ export function earningsToCatalysts(
 }
 
 
-/** All catalysts from the start of the current month through +2 months. */
-export function buildCatalystCalendar(now: Date = new Date()): Catalyst[] {
-  const t = ctToday(now);
-  const out: Catalyst[] = [];
-  for (let i = 0; i <= 2; i++) {
-    const d = new Date(Date.UTC(t.y, t.m - 1 + i, 1));
-    out.push(...monthEvents(d.getUTCFullYear(), d.getUTCMonth() + 1));
-  }
-  return out.sort((a, b) => a.at.getTime() - b.at.getTime());
-}
+/**
+ * There is intentionally no offline / rule-based macro calendar any more.
+ * Macro catalysts are supplied exclusively by `verifiedToCatalysts` from the
+ * official BLS / BEA / Federal Reserve schedules.
+ */
+
 
 /* ────────────────────────────── risk scoring ───────────────────────────── */
 
@@ -870,13 +886,15 @@ export function buildCatalystView(
   now: Date = new Date(),
   opts: {
     showAll?: boolean;
+    /** verified macro catalysts (official sources only, never inferred) */
     all?: Catalyst[];
     /** live, verified earnings catalysts (never static) */
     earnings?: Catalyst[];
   } = {},
 ): CatalystView {
   const todayISO = civilKey(ctToday(now));
-  const macro = opts.all ?? buildCatalystCalendar(now);
+  // No fallback schedule: without verified official events there is no macro.
+  const macro = opts.all ?? [];
   // Strict CT calendar-date gate: anything dated before today is excluded
   // outright — it can never reach Today, Upcoming, or Completed Today.
   const every = [...macro, ...(opts.earnings ?? [])].filter((e) => e.dateISO >= todayISO);
