@@ -10,7 +10,7 @@
 // Intl, never hardcoded offsets.
 
 import type { EarningsRecord, EarningsTimeStatus } from "./earnings-types";
-import type { EconEventKind, VerifiedEconEvent } from "./econ-types";
+import type { ForexEvent } from "./forex-calendar-types";
 import { isMegaCap } from "./earnings-types";
 
 const CT = "America/Chicago";
@@ -397,6 +397,7 @@ const CORE_KINDS: CatalystKind[] = [
   "auction_30y",
   "earnings_mega",
   "earnings_large",
+  "macro_major",
 ];
 
 const SOURCE_BY_CATEGORY: Record<CatalystCategory, string> = {
@@ -553,8 +554,8 @@ export function forexToCatalysts(events: ForexEvent[]): Catalyst[] {
         actual: e.actual,
         provider: e.provider,
         verification: e.verification,
-        note: e.verificationNote,
-      } as Catalyst["econ"],
+        ...(e.verificationNote ? { verificationNote: e.verificationNote } : {}),
+      },
     });
   }
   return out.sort((a, b) => a.at.getTime() - b.at.getTime());
