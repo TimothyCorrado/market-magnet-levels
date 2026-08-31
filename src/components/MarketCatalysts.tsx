@@ -32,8 +32,9 @@ import {
 } from "@/lib/trade-timing";
 
 import { fmtCTFull } from "@/lib/format-ct";
-import { earningsToCatalysts } from "@/lib/market-catalysts";
+import { earningsToCatalysts, verifiedToCatalysts } from "@/lib/market-catalysts";
 import { getEarningsCalendar } from "@/lib/earnings.functions";
+import { getEconomicCalendar } from "@/lib/econ-calendar.functions";
 import { useQuery } from "@tanstack/react-query";
 
 function envTone(level: MarketEnvironmentLevel): string {
@@ -98,6 +99,23 @@ function Tooltip({ c, updated }: { c: Catalyst; updated: Date }) {
       <div className="mt-1.5 text-muted-foreground">
         Source: <span className="text-foreground">{c.source}</span>
       </div>
+      {c.verification && (
+        <>
+          <div className="text-muted-foreground">
+            Official date:{" "}
+            <span className="text-foreground">
+              {c.verification.officialDate} · {c.verification.officialTime}
+            </span>
+          </div>
+          <div className="text-emerald-400">
+            ✓ Verified {fmtCTFull(new Date(c.verification.verifiedAt))}
+          </div>
+          <div className="truncate text-muted-foreground">{c.verification.sourceUrl}</div>
+          {c.verification.note && (
+            <div className="text-muted-foreground">{c.verification.note}</div>
+          )}
+        </>
+      )}
       {c.earnings && (
         <>
           <div className="truncate text-muted-foreground">
@@ -209,6 +227,9 @@ function Row({ c, now }: { c: Catalyst; now: Date }) {
         {fmtCatalystTime(c)}
       </span>
       <span className="min-w-0 flex-1 truncate text-foreground">{c.title}</span>
+      <span className="shrink-0 text-[9px] text-muted-foreground">
+        {c.verification ? `✓ ${c.verification.source}` : c.estimated ? "ESTIMATED" : ""}
+      </span>
       <span className={`hidden shrink-0 text-[9px] sm:inline ${impactTone(c.impact)}`}>
         {impactStars(c.impact)}
       </span>
@@ -252,6 +273,16 @@ export function MarketCatalystsCard() {
     refetchOnWindowFocus: true,
   });
 
+  // Verified official economic schedule (BLS / BEA / Federal Reserve).
+  // Nothing is inferred: if a source fails, its events are simply absent.
+  const econQuery = useQuery({
+    queryKey: ["econ-calendar"],
+    queryFn: () => getEconomicCalendar(),
+    staleTime: SIX_HOURS,
+    refetchInterval: SIX_HOURS,
+    refetchOnWindowFocus: true,
+  });
+
   const ctDay = useMemo(
     () =>
       new Intl.DateTimeFormat("en-CA", {
@@ -265,8 +296,17 @@ export function MarketCatalystsCard() {
   // Central-Time midnight rollover invalidates the day's classification.
   useEffect(() => {
     earningsQuery.refetch();
+    econQuery.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ctDay]);
+
+  const econAvailable = econQuery.data?.available ?? false;
+  const econPartial = econQuery.data?.partial ?? false;
+  const failedSources = (econQuery.data?.sources ?? []).filter((s) => !s.ok).map((s) => s.source);
+  const macro = useMemo(
+    () => verifiedToCatalysts(econQuery.data?.events ?? []),
+    [econQuery.data],
+  );
 
   const earningsAvailable = earningsQuery.data?.available ?? false;
   const earnings = useMemo(
@@ -275,8 +315,8 @@ export function MarketCatalystsCard() {
   );
 
   const view = useMemo(
-    () => buildCatalystView(now, { showAll, earnings }),
-    [now, showAll, earnings],
+    () => buildCatalystView(now, { showAll, earnings, all: macro }),
+    [now, showAll, earnings, macro],
   );
 
   const timing = useMemo(
@@ -511,6 +551,17 @@ export function MarketCatalystsCard() {
         )}
       </div>
 
+      {!econAvailable && !econQuery.isLoading && (
+        <div className="mt-1.5 rounded border border-rose-500/30 bg-rose-500/10 px-1.5 py-1 text-[10px] text-rose-300">
+          Catalyst calendar verification unavailable — no economic events are shown or scored.
+        </div>
+      )}
+      {econAvailable && econPartial && (
+        <div className="mt-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-300">
+          Some catalyst dates could not be verified ({failedSources.join(", ")} unavailable)
+        </div>
+      )}
+
       {!earningsAvailable && !earningsQuery.isLoading && (
         <div className="mt-1.5 rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-300">
           Earnings schedule temporarily unavailable
@@ -518,7 +569,9 @@ export function MarketCatalystsCard() {
       )}
 
       <div className="mt-1.5 text-[9px] leading-snug text-muted-foreground">
-        All times America/Chicago (CT). Economic release times are official scheduled times. Corporate
+        All times America/Chicago (CT), converted from the official Eastern-Time schedules
+        published by BLS, BEA and the Federal Reserve. Economic release times are official
+        scheduled times. Corporate
         earnings times may be estimated unless officially published.
       </div>
     </div>
