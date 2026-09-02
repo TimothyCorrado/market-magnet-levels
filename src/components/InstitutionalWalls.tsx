@@ -1,55 +1,44 @@
-// INSTITUTIONAL WALLS — one compact card.
-// SPY and SPX chains stay strictly separate; every level is derived from the
-// canonical strike-level GEX table (gex-engine → level-engine).
+// INSTITUTIONAL WALLS — AUTO INTRADAY.
+//
+// No expiration selector. The engine automatically loads every 0–5 DTE
+// expiration for the selected instrument, weights nearer expirations more
+// heavily, and derives all levels from the weighted strike table.
+// SPY and SPX chains are never mixed; contracts are never double counted.
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { fetchOptions, type OptionsData } from "@/lib/options.functions";
-import { fetchCboeSpxChain } from "@/lib/cboe.functions";
-import { computeGEX, formatGEX, type GexRow } from "@/lib/gex-engine";
-import { computeGammaFlipCurve, computeLevelSet, FORMULAS } from "@/lib/level-engine";
+import { fetchIntradayChain, type IntradayChain } from "@/lib/intraday-chain.functions";
+import { formatGEX } from "@/lib/gex-engine";
+import { computeLevelSet, FORMULAS } from "@/lib/level-engine";
+import {
+  aggregateIntraday,
+  dteFromIso,
+  MAX_DTE,
+  RANGE_FORMULA,
+  WEIGHT_FORMULA,
+  type IntradayRow,
+} from "@/lib/intraday-walls";
 import { fmtCTTime } from "@/lib/format-ct";
 
 type Inst = "SPY" | "SPX";
 
 const CALL_WALL_TIP =
-  "Call Wall is based on nearby call-side positioning concentration using OI, gamma exposure, distance from spot, and expiration relevance.";
+  "Call Wall — nearby call-side positioning concentration (weighted OI + call gamma exposure, distance from spot, expiration weight).";
 const PUT_WALL_TIP =
-  "Put Wall is based on nearby put-side positioning concentration using OI, gamma exposure, distance from spot, and expiration relevance.";
+  "Put Wall — nearby put-side positioning concentration (weighted OI + put gamma exposure, distance from spot, expiration weight).";
 const MAGNET_TIP =
-  "Magnet is an independent composite of combined OI concentration, positive net gamma, neighbouring-strike clustering, and distance from spot.";
+  "Magnet — independent composite of combined weighted OI, positive net gamma, neighbouring-strike clustering and distance from spot.";
 const GAMMA_WALL_TIP =
-  "Gamma Wall is the strike carrying the largest absolute net gamma exposure in the selected window.";
+  "Gamma Wall — strike carrying the largest absolute weighted net gamma exposure inside the intraday window.";
 
-/** ±3% of spot — the window used for wall candidates. */
-const WINDOW_PCT = 0.03;
-
-function useChain(inst: Inst, expiration: string | undefined) {
-  const spyFn = useServerFn(fetchOptions);
-  const spxFn = useServerFn(fetchCboeSpxChain);
-  return useQuery<OptionsData>({
-    queryKey: ["walls-chain", inst, expiration ?? "default"],
-    queryFn: () =>
-      inst === "SPY"
-        ? spyFn({ data: { ticker: "SPY", expiration } })
-        : spxFn({ data: { expiration } }),
-    refetchInterval: 120_000,
-    staleTime: 60_000,
-    retry: 1,
-  });
+function fmtAge(ts: string | null): string {
+  if (!ts) return "—";
+  const m = (Date.now() - new Date(ts).getTime()) / 60_000;
+  if (m < 90) return `${Math.max(0, Math.round(m))}m old`;
+  const h = m / 60;
+  return h < 48 ? `${h.toFixed(1)}h old` : `${(h / 24).toFixed(1)}d old`;
 }
-
-type Row = {
-  key: string;
-  label: string;
-  level: number | null;
-  tip: string;
-  tone?: "call" | "put" | "pos" | "neg";
-  value?: string;
-  detail?: GexRow | null;
-  note?: string | null;
-};
 
 export function InstitutionalWalls({
   spyAnchor,
@@ -61,127 +50,125 @@ export function InstitutionalWalls({
   spxRatio: number | null;
 }) {
   const [inst, setInst] = useState<Inst>("SPY");
-  const [exp, setExp] = useState<Record<Inst, string | undefined>>({ SPY: undefined, SPX: undefined });
   const [details, setDetails] = useState(false);
   const [openRow, setOpenRow] = useState<string | null>(null);
 
-  const q = useChain(inst, exp[inst]);
-  const data = q.data ?? null;
+  const chainFn = useServerFn(fetchIntradayChain);
 
-  const gex = useMemo(
-    () => (data ? computeGEX(data, inst === "SPY" ? spyAnchor : null) : null),
-    [data, inst, spyAnchor],
+  // 1. Nearest expiration — also gives us the full expiration ladder.
+  const base = useQuery<IntradayChain>({
+    queryKey: ["intraday-chain", inst, "nearest"],
+    queryFn: () => chainFn({ data: { inst } }),
+    refetchInterval: 120_000,
+    staleTime: 60_000,
+    retry: 1,
+  });
+
+  // 2. Every additional expiration inside the 0–5 DTE intraday window.
+  const targets = useMemo(() => {
+    const all = base.data?.expirations ?? [];
+    return all.filter((e) => {
+      const d = dteFromIso(e);
+      return d >= 0 && d <= MAX_DTE && e !== base.data?.expiration;
+    });
+  }, [base.data]);
+
+  const extra = useQueries({
+    queries: targets.map((e) => ({
+      queryKey: ["intraday-chain", inst, e],
+      queryFn: () => chainFn({ data: { inst, expiration: e } }),
+      refetchInterval: 120_000,
+      staleTime: 60_000,
+      retry: 1,
+    })),
+  });
+
+  const chains = useMemo(() => {
+    const list: IntradayChain[] = [];
+    if (base.data) list.push(base.data);
+    for (const q of extra) if (q.data) list.push(q.data as IntradayChain);
+    const seen = new Set<string>();
+    return list.filter((c) => (seen.has(c.expiration) ? false : (seen.add(c.expiration), true)));
+  }, [base.data, extra.map((q) => (q.data as IntradayChain | undefined)?.expiration).join(",")]);
+
+  const spot = inst === "SPY" ? (spyAnchor ?? base.data?.spot ?? null) : (base.data?.spot ?? null);
+
+  const agg = useMemo(
+    () => (chains.length && spot ? aggregateIntraday({ chains, spot }) : null),
+    [chains, spot],
   );
 
   const levels = useMemo(
     () =>
-      gex && data
+      agg
         ? computeLevelSet({
-            rows: gex.rows,
-            spot: gex.spot,
-            windowPct: WINDOW_PCT,
-            expirations: [data.expiration],
+            rows: agg.inWindow,
+            spot: agg.spot,
+            windowPct: null,
+            expirations: agg.expirations.map((e) => e.expiration),
           })
         : null,
-    [gex, data],
+    [agg],
   );
 
-  const flip = useMemo(
-    () =>
-      data && gex
-        ? computeGammaFlipCurve({ strikes: data.strikes, spot: gex.spot, expirationIso: data.expiration })
-        : null,
-    [data, gex],
-  );
+  const maxNet = agg?.inWindow.reduce<IntradayRow | null>((b, r) => (b == null || r.netGEX > b.netGEX ? r : b), null) ?? null;
+  const minNet = agg?.inWindow.reduce<IntradayRow | null>((b, r) => (b == null || r.netGEX < b.netGEX ? r : b), null) ?? null;
+  const rowByStrike = (k: number | null) =>
+    k == null ? null : (agg?.rows.find((r) => r.strike === k) ?? null);
 
-  const inWindow = useMemo(
-    () => (gex ? gex.rows.filter((r) => Math.abs(r.strike - gex.spot) <= gex.spot * WINDOW_PCT) : []),
-    [gex],
-  );
-  const maxNet = inWindow.reduce<GexRow | null>((b, r) => (b == null || r.netGEX > b.netGEX ? r : b), null);
-  const minNet = inWindow.reduce<GexRow | null>((b, r) => (b == null || r.netGEX < b.netGEX ? r : b), null);
+  const rows =
+    levels && agg
+      ? [
+          { key: "callWall", label: "Call Wall", level: levels.callWall.strike, tip: CALL_WALL_TIP, tone: "call" as const, detail: rowByStrike(levels.callWall.strike) },
+          { key: "putWall", label: "Put Wall", level: levels.putWall.strike, tip: PUT_WALL_TIP, tone: "put" as const, detail: rowByStrike(levels.putWall.strike) },
+          {
+            key: "gammaWall",
+            label: "Gamma Wall",
+            level: levels.gammaWall.strike,
+            tip: GAMMA_WALL_TIP,
+            value: levels.gammaWall.netGEX != null ? `$${formatGEX(levels.gammaWall.netGEX)}` : undefined,
+            detail: rowByStrike(levels.gammaWall.strike),
+          },
+          {
+            key: "magnet",
+            label: "Magnet",
+            level: levels.magnet.strike,
+            tip: MAGNET_TIP,
+            value: levels.magnet.strike != null ? `Confidence ${levels.magnet.confidenceLabel}` : undefined,
+            detail: rowByStrike(levels.magnet.strike),
+          },
+          {
+            key: "posGex",
+            label: "Largest + GEX",
+            level: maxNet && maxNet.netGEX > 0 ? maxNet.strike : null,
+            tip: "Strike with the highest positive weighted net GEX (MAX, not absolute value).",
+            tone: "pos" as const,
+            value: maxNet && maxNet.netGEX > 0 ? `+$${formatGEX(maxNet.netGEX)}` : undefined,
+            detail: maxNet,
+          },
+          {
+            key: "negGex",
+            label: "Largest − GEX",
+            level: minNet && minNet.netGEX < 0 ? minNet.strike : null,
+            tip: "Strike with the lowest (most negative) weighted net GEX (MIN, not absolute value).",
+            tone: "neg" as const,
+            value: minNet && minNet.netGEX < 0 ? `-$${formatGEX(Math.abs(minNet.netGEX))}` : undefined,
+            detail: minNet,
+          },
+          {
+            key: "flip",
+            label: "Gamma Flip",
+            level: agg.gammaFlip.strike,
+            tip: FORMULAS.gammaFlip,
+            note: agg.gammaFlip.strike == null ? (agg.gammaFlip.note ?? "No reliable nearby gamma flip") : null,
+            detail: null,
+          },
+        ]
+      : [];
 
-  const rowByStrike = (k: number | null) => (k == null ? null : gex?.rows.find((r) => r.strike === k) ?? null);
-
-  const rows: Row[] = levels
-    ? [
-        {
-          key: "callWall",
-          label: "Call Wall",
-          level: levels.callWall.strike,
-          tip: CALL_WALL_TIP,
-          tone: "call",
-          detail: rowByStrike(levels.callWall.strike),
-        },
-        {
-          key: "putWall",
-          label: "Put Wall",
-          level: levels.putWall.strike,
-          tip: PUT_WALL_TIP,
-          tone: "put",
-          detail: rowByStrike(levels.putWall.strike),
-        },
-        {
-          key: "gammaWall",
-          label: "Gamma Wall",
-          level: levels.gammaWall.strike,
-          tip: GAMMA_WALL_TIP,
-          value: levels.gammaWall.netGEX != null ? `$${formatGEX(levels.gammaWall.netGEX)}` : undefined,
-          detail: rowByStrike(levels.gammaWall.strike),
-        },
-        {
-          key: "magnet",
-          label: "Magnet",
-          level: levels.magnet.strike,
-          tip: MAGNET_TIP,
-          value: levels.magnet.strike != null ? `Confidence ${levels.magnet.confidenceLabel}` : undefined,
-          detail: rowByStrike(levels.magnet.strike),
-        },
-        {
-          key: "posGex",
-          label: "Largest + GEX",
-          level: maxNet && maxNet.netGEX > 0 ? maxNet.strike : null,
-          tip: "Strike with the highest positive net GEX (MAX of net GEX, not ranked by absolute value).",
-          tone: "pos",
-          value: maxNet && maxNet.netGEX > 0 ? `+$${formatGEX(maxNet.netGEX)}` : undefined,
-          detail: maxNet,
-        },
-        {
-          key: "negGex",
-          label: "Largest − GEX",
-          level: minNet && minNet.netGEX < 0 ? minNet.strike : null,
-          tip: "Strike with the lowest (most negative) net GEX (MIN of net GEX, not ranked by absolute value).",
-          tone: "neg",
-          value: minNet && minNet.netGEX < 0 ? `-$${formatGEX(Math.abs(minNet.netGEX))}` : undefined,
-          detail: minNet,
-        },
-      ]
-    : [];
-
-  if (gex && flip) {
-    const reliable = gex.gammaFlipConfidence === "high" && flip.confidenceLabel === "High" && flip.strike != null;
-    rows.push({
-      key: "flip",
-      label: "Gamma Flip",
-      level: reliable ? flip.strike : null,
-      tip: FORMULAS.gammaFlip,
-      note: reliable ? null : (flip.note ?? gex.gammaFlipNote ?? "No reliable nearby Gamma Flip"),
-    });
-  }
-
-  const spot = gex?.spot ?? null;
-  const snapTs = data?.providerTimestamp ?? data?.localFetchTimestamp ?? data?.cachedAt ?? null;
-  const totalOI = inWindow.reduce((s, r) => s + r.callOI + r.putOI, 0);
-  const noOI = !!gex && inWindow.length > 0 && totalOI === 0;
-  const baseQuality = dataQuality(data, gex, inWindow.length, snapTs);
-  const quality = noOI
-    ? {
-        level: "LOW" as const,
-        reasons: ["No open interest reported for this expiration — levels cannot be derived.", ...baseQuality.reasons],
-      }
-    : baseQuality;
-
-  const expOptions = (data?.expirations ?? []).slice(0, 6);
+  const quality = agg?.quality ?? null;
+  const loading = base.isLoading || extra.some((q) => q.isLoading);
+  const noOI = !!agg && agg.rows.length > 0 && agg.excludedNoOI >= agg.contracts;
 
   return (
     <section className="rounded-lg border border-border bg-card">
@@ -204,51 +191,53 @@ export function InstitutionalWalls({
             </button>
           ))}
         </div>
-        {expOptions.length > 0 && (
-          <select
-            value={exp[inst] ?? data?.expiration ?? ""}
-            onChange={(e) => setExp((s) => ({ ...s, [inst]: e.target.value }))}
-            className="rounded-md border border-border bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground outline-none"
-            title="Expiration used for every level in this card"
-          >
-            {expOptions.map((e) => (
-              <option key={e.date} value={e.date}>
-                {e.date}
-              </option>
-            ))}
-          </select>
-        )}
         <span
-          className={`ml-auto rounded border px-1.5 py-0.5 text-[10px] uppercase tracking-wide ${
-            quality.level === "HIGH"
-              ? "border-emerald-500/40 text-emerald-300"
-              : quality.level === "MEDIUM"
-                ? "border-amber-500/40 text-amber-300"
-                : "border-rose-500/40 text-rose-300"
-          }`}
-          title={quality.reasons.join("\n") || "All data checks passed."}
+          className="rounded border border-primary/40 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-primary"
+          title={`${WEIGHT_FORMULA}\n\n${RANGE_FORMULA}`}
         >
-          Data {quality.level}
+          Auto Intraday · 0–{MAX_DTE} DTE
         </span>
+        {quality && (
+          <span
+            className={`ml-auto rounded border px-1.5 py-0.5 text-[10px] uppercase tracking-wide ${
+              quality.level === "HIGH"
+                ? "border-emerald-500/40 text-emerald-300"
+                : quality.level === "MEDIUM"
+                  ? "border-amber-500/40 text-amber-300"
+                  : "border-rose-500/40 text-rose-300"
+            }`}
+            title={quality.reasons.join("\n")}
+          >
+            Data {quality.level} · {quality.score}
+          </span>
+        )}
       </header>
 
-      {q.isError && (
+      {base.isError && (
         <div className="px-3 py-3 text-[12px] text-rose-300">
-          {inst} option chain unavailable — {(q.error as Error)?.message ?? "fetch failed"}.
+          {inst} option chain unavailable — {(base.error as Error)?.message ?? "fetch failed"}.
         </div>
       )}
-      {q.isLoading && <div className="px-3 py-3 text-[12px] text-muted-foreground">Loading {inst} chain…</div>}
+      {loading && !agg && (
+        <div className="px-3 py-3 text-[12px] text-muted-foreground">Loading {inst} 0–{MAX_DTE} DTE chains…</div>
+      )}
       {noOI && (
         <div className="border-b border-border px-3 py-2 text-[11px] text-amber-300">
-          No open interest reported for {inst} {data?.expiration} — walls are unavailable for this expiration. Select
-          another expiration above.
+          No open interest available for any near-term {inst} expiration yet — walls stay hidden rather than showing
+          zero-OI levels.
+        </div>
+      )}
+      {agg?.oiCarried && !noOI && (
+        <div className="border-b border-border px-3 py-1.5 text-[11px] text-amber-300">
+          Open interest carried forward from the last published snapshot ({fmtAge(agg.oiAsOf)}) — OI is not a live
+          field. Prices, IV and gamma are current.
         </div>
       )}
 
-      {levels && spot != null && (
+      {agg && levels && (
         <div className="divide-y divide-border/60">
           {rows.map((r) => {
-            const dist = r.level != null && spot ? r.level - spot : null;
+            const dist = r.level != null ? r.level - agg.spot : null;
             const open = openRow === r.key;
             return (
               <div key={r.key}>
@@ -259,14 +248,14 @@ export function InstitutionalWalls({
                 >
                   <span className="w-28 shrink-0 text-[11px] text-muted-foreground">{r.label}</span>
                   {r.level == null ? (
-                    <span className="font-mono text-[12px] text-muted-foreground">{r.note ?? "—"}</span>
+                    <span className="font-mono text-[12px] text-muted-foreground">{(r as any).note ?? "—"}</span>
                   ) : (
                     <>
                       <span
                         className={`font-mono text-[15px] leading-none ${
-                          r.tone === "call" || r.tone === "pos"
+                          (r as any).tone === "call" || (r as any).tone === "pos"
                             ? "text-emerald-300"
-                            : r.tone === "put" || r.tone === "neg"
+                            : (r as any).tone === "put" || (r as any).tone === "neg"
                               ? "text-rose-300"
                               : "text-foreground"
                         }`}
@@ -277,7 +266,7 @@ export function InstitutionalWalls({
                         <span className="font-mono text-[11px] text-muted-foreground">
                           {dist >= 0 ? "+" : ""}
                           {dist.toFixed(2)} / {dist >= 0 ? "+" : ""}
-                          {((dist / spot) * 100).toFixed(2)}%
+                          {((dist / agg.spot) * 100).toFixed(2)}%
                         </span>
                       )}
                       {inst === "SPX" && spxRatio ? (
@@ -285,24 +274,42 @@ export function InstitutionalWalls({
                           ≈ SPY {(r.level / spxRatio).toFixed(2)}
                         </span>
                       ) : null}
-                      {r.value && (
-                        <span className="ml-auto font-mono text-[11px] text-muted-foreground">{r.value}</span>
+                      {(r as any).value && (
+                        <span className="ml-auto font-mono text-[11px] text-muted-foreground">{(r as any).value}</span>
                       )}
                     </>
                   )}
                 </button>
                 {open && r.detail && (
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 bg-secondary/30 px-3 py-2 font-mono text-[11px] text-muted-foreground sm:grid-cols-4">
-                    <span>Strike {fmtLevel(r.detail.strike, inst)}</span>
-                    <span className="text-emerald-300">Call GEX +${formatGEX(r.detail.callGEX)}</span>
-                    <span className="text-rose-300">Put GEX -${formatGEX(Math.abs(r.detail.putGEX))}</span>
-                    <span className={r.detail.netGEX >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                      Net GEX {r.detail.netGEX >= 0 ? "+" : "-"}${formatGEX(Math.abs(r.detail.netGEX))}
-                    </span>
-                    <span>Call OI {r.detail.callOI.toLocaleString()}</span>
-                    <span>Put OI {r.detail.putOI.toLocaleString()}</span>
-                    <span>Exp {data?.expiration}</span>
-                    <span>Snapshot {snapTs ? fmtCTTime(snapTs, true) : "—"}</span>
+                  <div className="space-y-1 bg-secondary/30 px-3 py-2 font-mono text-[11px] text-muted-foreground">
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 sm:grid-cols-4">
+                      <span>Strike {fmtLevel(r.detail.strike, inst)}</span>
+                      <span className="text-emerald-300">Call GEX +${formatGEX(r.detail.callGEX)}</span>
+                      <span className="text-rose-300">Put GEX -${formatGEX(Math.abs(r.detail.putGEX))}</span>
+                      <span className={r.detail.netGEX >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                        Net GEX {r.detail.netGEX >= 0 ? "+" : "-"}${formatGEX(Math.abs(r.detail.netGEX))}
+                      </span>
+                      <span>Weighted call OI {r.detail.callOI.toLocaleString()}</span>
+                      <span>Weighted put OI {r.detail.putOI.toLocaleString()}</span>
+                      <span>Raw call OI {r.detail.rawCallOI.toLocaleString()}</span>
+                      <span>Raw put OI {r.detail.rawPutOI.toLocaleString()}</span>
+                    </div>
+                    <div className="space-y-0.5">
+                      {r.detail.perExp
+                        .slice()
+                        .sort((a, b) => a.dte - b.dte)
+                        .map((e) => (
+                          <div key={e.expiration} className="flex flex-wrap gap-x-3">
+                            <span className="text-foreground">{e.expiration}</span>
+                            <span>{e.dte}DTE · w {e.weight.toFixed(2)}</span>
+                            <span>C OI {e.callOI == null ? "n/a" : e.callOI.toLocaleString()}</span>
+                            <span>P OI {e.putOI == null ? "n/a" : e.putOI.toLocaleString()}</span>
+                            <span className={e.netGEX >= 0 ? "text-emerald-300" : "text-rose-300"}>
+                              Net {e.netGEX >= 0 ? "+" : "-"}${formatGEX(Math.abs(e.netGEX))}
+                            </span>
+                          </div>
+                        ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -313,9 +320,12 @@ export function InstitutionalWalls({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border px-3 py-1 font-mono text-[10px] text-muted-foreground">
         <span>Spot {spot != null ? spot.toFixed(2) : "—"}</span>
-        <span>Exp {data?.expiration ?? "—"}</span>
-        <span>Window ±{(WINDOW_PCT * 100).toFixed(0)}%</span>
-        <span>Updated {snapTs ? fmtCTTime(snapTs, true) : "—"}</span>
+        <span>Exps {agg ? agg.expirations.map((e) => `${e.dte}D`).join(" ") : "—"}</span>
+        <span title={RANGE_FORMULA}>Window ±{agg ? (agg.windowPct * 100).toFixed(2) : "—"}%</span>
+        <span>Quotes {agg?.marketAsOf ? fmtCTTime(agg.marketAsOf, true) : "—"}</span>
+        <span title="Open interest is published periodically, not live.">
+          OI {agg?.oiAsOf ? `${fmtCTTime(agg.oiAsOf, true)} (${fmtAge(agg.oiAsOf)})` : "—"}
+        </span>
         <button
           onClick={() => setDetails((d) => !d)}
           className="ml-auto rounded-md border border-border bg-secondary px-2 py-0.5 text-[10px] hover:text-foreground"
@@ -324,50 +334,86 @@ export function InstitutionalWalls({
         </button>
       </div>
 
-      {details && levels && gex && (
+      {details && agg && levels && (
         <div className="space-y-2 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
           <div className="grid gap-x-4 gap-y-0.5 font-mono sm:grid-cols-2">
             <span>Instrument: {inst} (chains never combined)</span>
-            <span>Feed: {gex.quality.feed}</span>
-            <span>Strikes loaded: {gex.rows.length}</span>
-            <span>Strikes in window: {inWindow.length}</span>
+            <span>Feed: {chains[0]?.feed ?? "—"}</span>
+            <span>Contracts scanned: {agg.contracts}</span>
+            <span>Excluded — no valid OI: {agg.excludedNoOI}</span>
+            <span>Excluded — outside window: {agg.excludedOutOfRange} strikes</span>
+            <span>Strikes in window: {agg.inWindow.length}</span>
             <span>
-              Strike range: {levels.minStrike ?? "—"} – {levels.maxStrike ?? "—"}
+              ATM IV: {agg.atmIV != null ? `${(agg.atmIV * 100).toFixed(1)}%` : "—"} · expected 1-day move{" "}
+              {agg.expectedMovePct != null ? `${(agg.expectedMovePct * 100).toFixed(2)}%` : "—"}
             </span>
-            <span>Gamma source: {gex.quality.overall} ({Math.round(gex.quality.realPct * 100)}% real)</span>
-            <span>Total net GEX: ${formatGEX(gex.totalGEX)}</span>
-            <span>Provider timestamp: {data?.providerTimestamp ? fmtCTTime(data.providerTimestamp, true) : "—"}</span>
-            <span>Fetched: {data?.localFetchTimestamp ? fmtCTTime(data.localFetchTimestamp, true) : "—"}</span>
-            <span>Cached: {data?.cached ? `yes (${data.cachedAt ? fmtCTTime(data.cachedAt, true) : "—"})` : "no"}</span>
+            <span>
+              Gamma flip scan range: {agg.gammaFlip.lo.toFixed(2)} – {agg.gammaFlip.hi.toFixed(2)}
+            </span>
           </div>
-          {quality.reasons.length > 0 && (
-            <ul className="list-disc pl-4 text-amber-300">
+
+          <table className="w-full font-mono text-[10px]">
+            <thead className="text-muted-foreground">
+              <tr className="text-left">
+                <th className="py-0.5 pr-2">Expiration</th>
+                <th className="pr-2">DTE</th>
+                <th className="pr-2">Weight</th>
+                <th className="pr-2">Strikes</th>
+                <th className="pr-2">OI as of</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              {agg.expirations.map((e) => (
+                <tr key={e.expiration} className="border-t border-border/50">
+                  <td className="py-0.5 pr-2 text-foreground">{e.expiration}</td>
+                  <td className="pr-2">{e.dte}</td>
+                  <td className="pr-2">{e.weight.toFixed(3)}</td>
+                  <td className="pr-2">{e.strikes}</td>
+                  <td className="pr-2">{e.oiAsOf ? fmtCTTime(e.oiAsOf, true) : "n/a"}</td>
+                  <td className={e.oiCarried ? "text-amber-300" : ""}>{e.oiCarried ? "carried forward" : "live snapshot"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+
+          {quality && (
+            <ul className="list-disc pl-4">
               {quality.reasons.map((r) => (
                 <li key={r}>{r}</li>
               ))}
             </ul>
           )}
+
           <div className="space-y-1">
+            <p>{WEIGHT_FORMULA}</p>
+            <p>{RANGE_FORMULA}</p>
+            <p>
+              Contract GEX: call = +γ·OI·100·S, put = −γ·OI·100·S, each multiplied by its expiration weight before
+              being summed per strike. Contracts without a valid open-interest value are excluded, never treated as
+              zero.
+            </p>
             <p>{FORMULAS.callWall}</p>
             <p>{FORMULAS.putWall}</p>
             <p>{FORMULAS.gammaWall}</p>
             <p>{FORMULAS.magnet}</p>
             <p>{FORMULAS.gammaFlip}</p>
           </div>
+
           <div className="overflow-x-auto">
             <table className="w-full font-mono text-[10px]">
               <thead className="text-muted-foreground">
                 <tr className="text-left">
                   <th className="py-0.5 pr-2">Strike</th>
-                  <th className="pr-2">Call OI</th>
-                  <th className="pr-2">Put OI</th>
+                  <th className="pr-2">W Call OI</th>
+                  <th className="pr-2">W Put OI</th>
                   <th className="pr-2">Call GEX</th>
                   <th className="pr-2">Put GEX</th>
                   <th>Net GEX</th>
                 </tr>
               </thead>
               <tbody>
-                {[...inWindow]
+                {[...agg.inWindow]
                   .sort((a, b) => Math.abs(b.netGEX) - Math.abs(a.netGEX))
                   .slice(0, 10)
                   .map((r) => (
@@ -393,44 +439,4 @@ export function InstitutionalWalls({
 
 function fmtLevel(n: number, inst: Inst): string {
   return inst === "SPX" ? n.toFixed(0) : n.toFixed(2);
-}
-
-function dataQuality(
-  data: OptionsData | null,
-  gex: ReturnType<typeof computeGEX> | null,
-  inWindowCount: number,
-  snapTs: string | null,
-): { level: "HIGH" | "MEDIUM" | "LOW"; reasons: string[] } {
-  const reasons: string[] = [];
-  if (!data || !gex) return { level: "LOW", reasons: ["No chain data loaded."] };
-
-  let score = 0;
-  if (gex.quality.oiProxy) {
-    reasons.push("Open interest is synthesized from premium (feed returned no OI).");
-    score += 2;
-  }
-  if (gex.quality.realPct < 0.5) {
-    reasons.push("Gamma is mostly calculated rather than provided by the feed.");
-    score += 1;
-  }
-  if (inWindowCount < 10) {
-    reasons.push(`Only ${inWindowCount} strikes inside the ±3% window — limited chain depth.`);
-    score += 2;
-  }
-  if (gex.rows.length < 40) {
-    reasons.push(`Chain depth is limited (${gex.rows.length} strikes loaded).`);
-    score += 1;
-  }
-  const ageMin = snapTs ? (Date.now() - new Date(snapTs).getTime()) / 60_000 : null;
-  if (ageMin == null) {
-    reasons.push("No snapshot timestamp reported by the feed.");
-    score += 1;
-  } else if (ageMin > 30) {
-    reasons.push(`Chain snapshot is ${Math.round(ageMin)} minutes old.`);
-    score += 2;
-  } else if (ageMin > 15) {
-    reasons.push(`Chain snapshot is ${Math.round(ageMin)} minutes old.`);
-    score += 1;
-  }
-  return { level: score >= 3 ? "LOW" : score >= 1 ? "MEDIUM" : "HIGH", reasons };
 }
