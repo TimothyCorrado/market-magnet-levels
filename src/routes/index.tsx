@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { IndexGapBar, useIndexGap } from "@/components/IndexGapBar";
 import { InstitutionalWalls } from "@/components/InstitutionalWalls";
+import { SpreadStructures } from "@/components/SpreadStructures";
 import { useSpySession } from "@/lib/useSpySession";
 
 export const Route = createFileRoute("/")({
@@ -41,6 +42,8 @@ function Home() {
       <IndexGapBar liveSpy={spyAnchor} spy={spy} gap={gap} />
 
       <InstitutionalWalls spyAnchor={spyAnchor} spxRatio={spxRatio} />
+
+      <SpreadStructures spyAnchor={spyAnchor} />
     </main>
   );
 }
