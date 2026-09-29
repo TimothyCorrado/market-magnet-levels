@@ -164,9 +164,9 @@ export function SpreadStructures({ spyAnchor }: { spyAnchor: number | null }) {
 
 function Line({ label, v, cls }: { label: string; v: string; cls?: string }) {
   return (
-    <div className="flex gap-2">
-      <span className="w-36 shrink-0 text-muted-foreground">{label}</span>
-      <span className={cls ?? "text-foreground"}>{v}</span>
+    <div className="flex min-w-0 flex-wrap gap-x-2">
+      <span className="w-36 max-w-full shrink-0 text-muted-foreground">{label}</span>
+      <span className={`min-w-0 break-words ${cls ?? "text-foreground"}`}>{v}</span>
     </div>
   );
 }
