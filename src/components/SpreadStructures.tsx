@@ -237,3 +237,76 @@ function LegLine({ name, l, prevDate }: { name: string; l: Leg; prevDate?: strin
     </div>
   );
 }
+
+function BoundaryDetail({ b, side, k }: { b: Boundary | null; side: "upside" | "downside"; k: (n: number) => string }) {
+  if (!b) return <div className="text-muted-foreground">No probable {side} boundary detected.</div>;
+  const oi = b.structures.reduce((sum, s) => sum + (s.short.oi ?? 0), 0);
+  const vol = b.structures.reduce((sum, s) => sum + s.short.vol, 0);
+  const gex = b.structures.reduce((sum, s) => sum + s.short.gex, 0);
+  const expirations = [...new Set(b.structures.map((s) => s.expiration))];
+  return <div className="min-w-0 space-y-1 py-1">
+    <div className={`font-semibold ${side === "upside" ? "text-emerald-300" : "text-rose-300"}`}>{side.toUpperCase()} BOUNDARY — {k(b.strike)} · {b.conf}</div>
+    <div className="text-muted-foreground">Inferred from {b.count} probable {side === "upside" ? "bear-call" : "bull-put"} spread{b.count === 1 ? "" : "s"} at {k(b.strike)} ({expirations.map(fmtExp).join(", ")}). Short-leg OI {oi.toLocaleString()}, volume {vol.toLocaleString()}, signed GEX {gex >= 0 ? "+" : "−"}${formatGEX(Math.abs(gex))}. {b.structures.map((s) => `${k(s.short.strike)}/${k(s.long.strike)}`).join(", ")} paired strikes.</div>
+    <div>Options positioning is consistent with traders expecting or hedging against price {side === "upside" ? "remaining below" : "remaining above"} approximately {k(b.strike)}; this is not a confirmed defense.</div>
+  </div>;
+}
+
+function ExpectationMap({ e, spot, inst, spy, xsp, k, chains, history }: {
+  e: Expectation; spot: number; inst: Inst; spy: number | null; xsp: number | null;
+  k: (n: number) => string; chains: SpreadChain[]; history: BoundarySample[];
+}) {
+  const lo = e.downside?.strike;
+  const hi = e.upside?.strike;
+  const span = lo != null && hi != null ? hi - lo : 0;
+  const fraction = span > 0 && lo != null ? Math.max(0, Math.min(1, (spot - lo) / span)) : 0.5;
+  const near = span > 0 && lo != null && hi != null ? Math.min(spot - lo, hi - spot) <= Math.min(span * 0.15, spot * 0.0025) : false;
+  const beyond = lo != null && hi != null ? spot < lo ? "DOWNSIDE" : spot > hi ? "UPSIDE" : null : null;
+  const pressure = beyond ? `${beyond} BOUNDARY UNDER PRESSURE — a sustained break is not yet verified` : near ? `APPROACHING ${fraction > 0.5 ? "UPSIDE" : "DOWNSIDE"} BOUNDARY` : null;
+  const changes = (["up", "down"] as const).map((side) => {
+    const now = history.at(-1)?.[side];
+    const prev = [...history].reverse().find((sample) => sample[side] != null && sample[side] !== now);
+    return now != null && prev?.[side] != null ? { side, from: prev[side] as number, to: now, ts: prev.ts } : null;
+  }).filter((v): v is { side: "up" | "down"; from: number; to: number; ts: string } => v != null);
+  return <div className="space-y-2 border-b border-border px-3 py-3 text-[11px]">
+    <h3 className="text-[11px] font-semibold uppercase text-foreground">Institutional Expectation Map <span className="font-normal text-muted-foreground">· inferred</span></h3>
+    <div className="grid grid-cols-2 gap-x-3 gap-y-1 font-mono sm:grid-cols-3">
+      <Line label="Current SPY" v={spy != null ? spy.toFixed(2) : "Unavailable"} />
+      <Line label="Estimated XSP" v={xsp != null ? xsp.toFixed(2) : "Unavailable"} />
+      <Line label={`Current ${inst}`} v={spot.toFixed(2)} />
+      <Line label="Downside boundary" v={lo != null ? k(lo) : "Not detected"} />
+      <Line label="Upside boundary" v={hi != null ? k(hi) : "Not detected"} />
+      <Line label="Inferred range" v={e.clear && lo != null && hi != null ? `${k(lo)} – ${k(hi)}` : "No clear range"} />
+      <Line label="Nearest magnet" v={e.magnet ? k(e.magnet.strike) : "Not established"} />
+      <Line label="Downside target" v={e.downTarget != null ? `${k(e.downTarget)} (conditional)` : "No supported target"} />
+      <Line label="Upside target" v={e.upTarget != null ? `${k(e.upTarget)} (conditional)` : "No supported target"} />
+      <Line label="Positioning bias" v={e.bias} />
+      <Line label="Range confidence" v={e.confidence} />
+    </div>
+    {e.clear && lo != null && hi != null && <div className="relative px-1 pt-4 pb-1" aria-label={`Inferred ${inst} range ${k(lo)} to ${k(hi)}, current ${spot.toFixed(2)}`}>
+      <div className="flex justify-between font-mono text-[10px] text-muted-foreground"><span>▼ {k(lo)} PUT</span><span>▲ {k(hi)} CALL</span></div>
+      <div className="relative mt-1 h-2 rounded-sm bg-primary/15 ring-1 ring-primary/30"><div className="absolute top-[-5px] h-4 w-1 rounded-sm bg-primary" style={{ left: `${fraction * 100}%` }} /></div>
+      <div className="mt-1 text-center font-mono text-primary">● {inst} {spot.toFixed(2)}</div>
+    </div>}
+    {pressure && <div className="font-semibold text-amber-300">{pressure}. Touching does not establish rejection.</div>}
+    {!e.clear && <div className="font-semibold text-amber-300">NO CLEAR INSTITUTIONAL EXPECTATION — both valid boundaries are not established around price.</div>}
+    <div className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+      <BoundaryDetail b={e.upside} side="upside" k={k} />
+      <BoundaryDetail b={e.downside} side="downside" k={k} />
+    </div>
+    {e.magnet && <div>Magnet evidence: {k(e.magnet.strike)} has {e.magnet.oi.toLocaleString()} combined call/put OI across {e.magnet.expirations} expiration(s), {e.magnet.volume.toLocaleString()} volume, and at least 25% more OI than the next interior two-sided strike. This is a concentration, not a confirmed price target.</div>}
+    {changes.length ? changes.map((c) => <div key={c.side} className="text-primary">{c.side === "up" ? "UPSIDE" : "DOWNSIDE"} BOUNDARY SHIFTING {c.to > c.from ? "HIGHER" : "LOWER"}: {k(c.from)} → {k(c.to)} (prior observation {fmtCTTime(c.ts, true)}). New positioning may indicate shifting risk boundaries; changing price can also change detected structures.</div>) : <div className="text-muted-foreground">Boundary movement: no change observed while this browser tracked the section. Intraday history is local to this browser.</div>}
+    <div className="text-muted-foreground">Observed data: option-chain OI, volume, GEX, timestamps ({chains.map((c) => `${fmtExp(c.expiration)} ${fmtCTTime(c.asOf, true)}`).join(" · ")}). Inferred structure: matched same-expiration strikes. Inferred expectation: conditional range and boundaries. OI/volume/GEX do not reveal trade direction or intent. SPY/XSP conversion is estimated; {inst} strikes remain in {inst} units.</div>
+  </div>;
+}
+
+function ExpectationSummary({ e, spot, k }: { e: Expectation; spot: number; k: (n: number) => string }) {
+  const lo = e.downside?.strike, hi = e.upside?.strike;
+  return <div className="space-y-1 border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
+    <h3 className="font-semibold uppercase text-foreground">What positioning currently suggests</h3>
+    {e.clear && lo != null && hi != null ? <>
+      <p>Options positioning is consistent with a possible {k(lo)}–{k(hi)} range through the detected expirations. Probable bull-put structures suggest a downside boundary near {k(lo)}; probable bear-call structures suggest an upside boundary near {k(hi)}. {e.magnet ? `${k(e.magnet.strike)} is a separate interior OI magnet candidate.` : "No distinct interior magnet is established."} This is an inference, not a prediction.</p>
+      <div className="grid gap-1 sm:grid-cols-3"><span>ABOVE {k(hi)}: Range thesis weakening; watch for upside expansion.</span><span>BELOW {k(lo)}: Range thesis weakening; watch for downside expansion.</span><span>BETWEEN {k(lo)}–{k(hi)}: Positioning remains consistent with range/chop.</span></div>
+      {spot <= lo || spot >= hi ? <p className="text-amber-300">Price is outside the inferred range; boundary under pressure, not a confirmed failure without sustained observations.</p> : null}
+    </> : <p>NO CLEAR INSTITUTIONAL EXPECTATION. Available paired-strike evidence does not support a two-sided range; no directional prediction is made.</p>}
+  </div>;
+}

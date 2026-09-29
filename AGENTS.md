@@ -1,0 +1,2 @@
+- Keep spread expectation interpretation and browser-observed boundary history isolated to the spread section; other institutional wall calculations must remain independent.
+- Persist spread-only daily OI snapshots in the existing server-only options cache rather than exposing internal market data to browser database reads.
