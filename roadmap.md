@@ -1,3 +1,3 @@
 - [x] Add spread-only expectation map, conditional targets and boundary evidence.
 - [x] Record daily OI evidence and local intraday boundary observations without inventing missing history.
-- [ ] Verify spread section in live preview and check diagnostics.
+- [x] Verify spread section in desktop/mobile preview and check diagnostics.
