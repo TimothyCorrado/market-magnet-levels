@@ -7,7 +7,7 @@ import { dteFromIso } from "@/lib/intraday-walls";
 export type Conf = "HIGH" | "MEDIUM" | "LOW";
 export type SpreadType = "Bear Call Credit Spread" | "Bull Put Credit Spread" | "Short Iron Condor";
 
-export type Leg = { strike: number; oi: number | null; dOI: number | null; vol: number; mid: number; gex: number };
+export type Leg = { strike: number; oi: number | null; dOI: number | null; vol: number; prevVol: number | null; mid: number; gex: number; prevGex: number | null };
 
 export type Structure = {
   id: string;
@@ -39,6 +39,8 @@ function legOf(s: SpreadStrike, side: "C" | "P", spot: number): Leg {
     oi,
     dOI: oi != null && prev != null ? oi - prev : null,
     vol: side === "C" ? s.callVol : s.putVol,
+    prevVol: side === "C" ? s.prevCallVol : s.prevPutVol,
+    prevGex: side === "C" ? s.prevCallGex : s.prevPutGex,
     mid: side === "C" ? s.callMid : s.putMid,
     gex: (oi ?? 0) * g * 100 * spot * (side === "C" ? 1 : -1),
   };

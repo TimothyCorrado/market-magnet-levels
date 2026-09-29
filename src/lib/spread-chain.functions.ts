@@ -13,6 +13,10 @@ export type SpreadStrike = {
   putOI: number | null;
   prevCallOI: number | null;
   prevPutOI: number | null;
+  prevCallVol: number | null;
+  prevPutVol: number | null;
+  prevCallGex: number | null;
+  prevPutGex: number | null;
   callVol: number;
   putVol: number;
   callMid: number;
@@ -103,6 +107,10 @@ export const fetchSpreadChain = createServerFn({ method: "GET" })
         putOI: hasRealOI ? (s.putOI ?? 0) : null,
         prevCallOI: p ? p[0] : null,
         prevPutOI: p ? p[1] : null,
+        prevCallVol: prev?.entries?.[String(s.strike)]?.call.vol ?? null,
+        prevPutVol: prev?.entries?.[String(s.strike)]?.put.vol ?? null,
+        prevCallGex: prev?.entries?.[String(s.strike)]?.call.gex ?? null,
+        prevPutGex: prev?.entries?.[String(s.strike)]?.put.gex ?? null,
         callVol: s.callVol ?? 0,
         putVol: s.putVol ?? 0,
         callMid: s.callMid ?? 0,

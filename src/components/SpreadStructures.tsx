@@ -233,7 +233,9 @@ function LegLine({ name, l, prevDate }: { name: string; l: Leg; prevDate?: strin
       </span>
       <span>Δ% {l.dOI != null && l.oi != null && l.oi - l.dOI > 0 ? `${(l.dOI / (l.oi - l.dOI) * 100).toFixed(1)}%` : "n/a"}</span>
       <span>Vol {l.vol.toLocaleString()}</span>
+      <span>ΔVol {l.prevVol == null ? "n/a" : `${l.vol - l.prevVol >= 0 ? "+" : ""}${(l.vol - l.prevVol).toLocaleString()}`}</span>
       <span>GEX {l.gex >= 0 ? "+" : "-"}${formatGEX(Math.abs(l.gex))}</span>
+      <span>ΔGEX {l.prevGex == null ? "n/a" : `${l.gex - l.prevGex >= 0 ? "+" : "−"}${formatGEX(Math.abs(l.gex - l.prevGex))}`}</span>
     </div>
   );
 }
