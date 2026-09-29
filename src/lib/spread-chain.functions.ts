@@ -19,6 +19,11 @@ export type SpreadStrike = {
   putMid: number;
   callGamma: number;
   putGamma: number;
+  /** Source provides a blended midpoint or last price, not a verified bid/ask pair. */
+  callBid: number | null;
+  callAsk: number | null;
+  putBid: number | null;
+  putAsk: number | null;
 };
 
 export type SpreadChain = {
@@ -30,9 +35,10 @@ export type SpreadChain = {
   hasRealOI: boolean;
   prevDate: string | null;
   asOf: string;
+  snapshotStored: boolean;
 };
 
-type DaySnap = { date: string; oi: Record<string, [number, number]> };
+type DaySnap = { date: string; asOf?: string; oi: Record<string, [number, number]>; entries?: Record<string, { call: { oi: number; vol: number; gex: number }; put: { oi: number; vol: number; gex: number } }> };
 
 const ctDate = (d = new Date()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(d);
@@ -56,6 +62,7 @@ export const fetchSpreadChain = createServerFn({ method: "GET" })
     const prefix = `SPREAD_OI:${data.inst}:${chain.expiration}:`;
     const today = ctDate();
     let prev: DaySnap | null = null;
+    let snapshotStored = false;
     try {
       const { data: rows } = await supabaseAdmin
         .from("options_cache" as any)
@@ -72,11 +79,17 @@ export const fetchSpreadChain = createServerFn({ method: "GET" })
 
     if (hasRealOI) {
       const oi: Record<string, [number, number]> = {};
+      const entries: NonNullable<DaySnap["entries"]> = {};
       for (const s of chain.strikes) oi[String(s.strike)] = [s.callOI ?? 0, s.putOI ?? 0];
+      for (const s of chain.strikes) entries[String(s.strike)] = {
+        call: { oi: s.callOI ?? 0, vol: s.callVol ?? 0, gex: (s.callOI ?? 0) * (s.callGamma ?? 0) * 100 * chain.price },
+        put: { oi: s.putOI ?? 0, vol: s.putVol ?? 0, gex: -(s.putOI ?? 0) * (s.putGamma ?? 0) * 100 * chain.price },
+      };
       try {
-        await supabaseAdmin
+        const { error } = await supabaseAdmin
           .from("options_cache" as any)
-          .upsert({ cache_key: `${prefix}${today}`, data: { date: today, oi }, updated_at: asOf });
+          .upsert({ cache_key: `${prefix}${today}`, data: { date: today, asOf, oi, entries }, updated_at: asOf });
+        snapshotStored = !error;
       } catch {
         /* best-effort */
       }
@@ -96,6 +109,10 @@ export const fetchSpreadChain = createServerFn({ method: "GET" })
         putMid: s.putMid ?? 0,
         callGamma: s.callGamma ?? 0,
         putGamma: s.putGamma ?? 0,
+        callBid: null,
+        callAsk: null,
+        putBid: null,
+        putAsk: null,
       };
     });
 
@@ -108,5 +125,6 @@ export const fetchSpreadChain = createServerFn({ method: "GET" })
       hasRealOI,
       prevDate: prev?.date ?? null,
       asOf,
+      snapshotStored,
     };
   });
