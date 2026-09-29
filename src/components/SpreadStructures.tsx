@@ -153,7 +153,7 @@ export function SpreadStructures({ spyAnchor }: { spyAnchor: number | null }) {
           <p className="border-t border-border px-3 py-1.5 text-[10px] text-muted-foreground">
             Wall = large single-strike concentration. Probable spread = matched activity at a nearby same-expiration
             strike. Confirmed spread would require trade-direction data, which is not available — nothing here is
-            confirmed. Credit is estimated from mid quotes.
+             confirmed. Mid/last prices are not executable bid/ask quotes, so credit and profit/loss are unavailable.
           </p>
           {expectation && <ExpectationSummary e={expectation} spot={spot} k={k} />}
         </>

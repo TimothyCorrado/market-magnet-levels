@@ -82,7 +82,9 @@ function detectSide(ch: SpreadChain, spot: number, side: "C" | "P"): Structure[]
     const width = Math.abs(lg.strike - sh.strike);
     const tight = best.ratio >= 0.7 && best.ratio <= 1.45;
     const bothStrong = act(lg) >= p85;
-    let conf: Conf = useOI ? (tight && bothStrong ? "HIGH" : tight || bothStrong ? "MEDIUM" : "LOW") : tight && bothStrong ? "MEDIUM" : "LOW";
+    // Size/ratio alone cannot justify high confidence: require independent same-day volume on BOTH legs.
+    const volumeCorroborated = sh.vol > 0 && lg.vol > 0 && Math.min(sh.vol, lg.vol) / Math.max(sh.vol, lg.vol) >= 0.4;
+    let conf: Conf = useOI ? (tight && bothStrong && volumeCorroborated ? "HIGH" : tight || bothStrong ? "MEDIUM" : "LOW") : tight && bothStrong ? "MEDIUM" : "LOW";
     const credit = sh.mid > 0 && lg.mid > 0 && sh.mid > lg.mid ? +(sh.mid - lg.mid).toFixed(2) : null;
     if (conf === "HIGH" && credit == null) conf = "MEDIUM";
     const S = side === "C" ? "C" : "P";
