@@ -1,11 +1,17 @@
 // PROBABLE INSTITUTIONAL SPREAD STRUCTURES — additive section only.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { fetchSpreadChain, type SpreadChain } from "@/lib/spread-chain.functions";
 import { analyzeSpreads, type Conf, type Leg, type Structure } from "@/lib/spread-detect";
 import { dteFromIso, MAX_DTE } from "@/lib/intraday-walls";
 import { formatGEX } from "@/lib/gex-engine";
+import { useIndexGap } from "@/components/IndexGapBar";
+import { estimateIndex } from "@/lib/index-gap";
+import { interpretSpreads, type Boundary, type Expectation } from "@/lib/spread-expectation";
+import { recordBoundary, type BoundarySample } from "@/lib/spread-boundary-history";
+import { Button } from "@/components/ui/button";
+import { fmtCTTime } from "@/lib/format-ct";
 
 type Inst = "SPY" | "SPX";
 
@@ -24,6 +30,8 @@ const fmtExp = (iso: string) => {
 export function SpreadStructures({ spyAnchor }: { spyAnchor: number | null }) {
   const [inst, setInst] = useState<Inst>("SPY");
   const [open, setOpen] = useState<string | null>(null);
+  const [history, setHistory] = useState<BoundarySample[]>([]);
+  const gap = useIndexGap();
   const fn = useServerFn(fetchSpreadChain);
 
   const base = useQuery<SpreadChain>({
@@ -64,6 +72,14 @@ export function SpreadStructures({ spyAnchor }: { spyAnchor: number | null }) {
   const a = useMemo(() => (chains.length && spot ? analyzeSpreads(chains, spot, inst) : null), [chains, spot, inst]);
   const k = (n: number) => (inst === "SPX" ? n.toFixed(0) : String(n));
   const range = a?.upside && a?.downside ? `${k(a.downside.strike)}–${k(a.upside.strike)}` : null;
+  const expectation = useMemo(() => a && spot ? interpretSpreads(a, chains, spot) : null, [a, chains, spot]);
+  const xsp = estimateIndex(spyAnchor, gap.data?.xsp ?? null);
+  const asOf = chains.map((ch) => ch.asOf).filter(Boolean).sort().at(-1);
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date());
+  useEffect(() => {
+    if (!expectation || !asOf) { setHistory([]); return; }
+    setHistory(recordBoundary(inst, date, { ts: asOf, down: expectation.downside?.strike ?? null, up: expectation.upside?.strike ?? null }));
+  }, [expectation, asOf, inst, date]);
 
   return (
     <section className="rounded-lg border border-border bg-card">
@@ -98,6 +114,7 @@ export function SpreadStructures({ spyAnchor }: { spyAnchor: number | null }) {
 
       {a && spot && (
         <>
+          {expectation && <ExpectationMap e={expectation} spot={spot} inst={inst} spy={spyAnchor} xsp={xsp} k={k} chains={chains} history={history} />}
           <div className="space-y-0.5 border-b border-border px-3 py-2 font-mono text-[11px]">
             <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               Likely Institutional Boundaries
@@ -128,7 +145,7 @@ export function SpreadStructures({ spyAnchor }: { spyAnchor: number | null }) {
           ) : (
             <div className="divide-y divide-border/60">
               {a.structures.map((s) => (
-                <Row key={s.id} s={s} spot={spot} inst={inst} k={k} open={open === s.id} toggle={() => setOpen(open === s.id ? null : s.id)} />
+                <Row key={s.id} s={s} spot={spot} inst={inst} k={k} open={open === s.id} toggle={() => setOpen(open === s.id ? null : s.id)} chain={chains.find((ch) => ch.expiration === s.expiration)} />
               ))}
             </div>
           )}
@@ -138,6 +155,7 @@ export function SpreadStructures({ spyAnchor }: { spyAnchor: number | null }) {
             strike. Confirmed spread would require trade-direction data, which is not available — nothing here is
             confirmed. Credit is estimated from mid quotes.
           </p>
+          {expectation && <ExpectationSummary e={expectation} spot={spot} k={k} />}
         </>
       )}
     </section>
@@ -154,13 +172,13 @@ function Line({ label, v, cls }: { label: string; v: string; cls?: string }) {
 }
 
 function Row({
-  s, spot, inst, k, open, toggle,
-}: { s: Structure; spot: number; inst: Inst; k: (n: number) => string; open: boolean; toggle: () => void }) {
+  s, spot, inst, k, open, toggle, chain,
+}: { s: Structure; spot: number; inst: Inst; k: (n: number) => string; open: boolean; toggle: () => void; chain?: SpreadChain }) {
   const tag = s.side === "P" ? "P" : "C";
   const legs: [string, Structure][] = s.wings ? [["Call wing", s.wings.call], ["Put wing", s.wings.put]] : [["", s]];
   return (
     <div>
-      <button onClick={toggle} className="flex w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 px-3 py-1.5 text-left hover:bg-secondary/40">
+      <Button variant="ghost" onClick={toggle} aria-expanded={open} className="flex h-auto w-full flex-wrap items-baseline justify-start gap-x-2 gap-y-0.5 rounded-none px-3 py-1.5 text-left hover:bg-secondary/40">
         <span className={`text-[11px] ${s.side === "C" ? "text-emerald-300" : s.side === "P" ? "text-rose-300" : "text-primary"}`}>{s.type}</span>
         <span className="font-mono text-[12px] text-foreground">
           {s.wings
@@ -169,7 +187,7 @@ function Row({
         </span>
         <span className="font-mono text-[11px] text-muted-foreground">{fmtExp(s.expiration)} • {s.dte}DTE</span>
         <span className={`ml-auto rounded border px-1.5 py-0.5 text-[10px] uppercase ${confCls(s.conf)}`}>{s.conf}</span>
-      </button>
+      </Button>
       {open && (
         <div className="space-y-1.5 bg-secondary/30 px-3 py-2 font-mono text-[11px] text-muted-foreground">
           <div>Underlying {inst} {spot.toFixed(2)}</div>
@@ -187,13 +205,14 @@ function Row({
                     Distance: {d >= 0 ? "+" : ""}{d.toFixed(2)} pts / {d >= 0 ? "+" : ""}{((d / spot) * 100).toFixed(2)}%
                   </span>
                 </div>
-                <LegLine name={`${k(x.short.strike)}${t}`} l={x.short} />
-                <LegLine name={`${k(x.long.strike)}${t}`} l={x.long} />
-                <Credit s={x} />
+                <LegLine name={`${k(x.short.strike)}${t}`} l={x.short} prevDate={chain?.prevDate} />
+                <LegLine name={`${k(x.long.strike)}${t}`} l={x.long} prevDate={chain?.prevDate} />
+                <div>Bid/Ask: unavailable from this chain feed; midpoint/last is not an executable quote.</div>
+                <div>Credit and max P/L: unavailable without verified two-sided bid/ask quotes.</div>
               </div>
             );
           })}
-          {s.wings && <Credit s={s} label="Total condor" />}
+          <div>Observed: {chain?.prevDate ? `OI compared with ${chain.prevDate}` : "No prior-day OI snapshot available — confidence capped at Medium."} {chain?.snapshotStored ? "Current daily OI recorded." : "Current OI not recorded."}</div>
           <div>Basis: {s.basis}</div>
           <div className="text-foreground">Why: <span className="text-muted-foreground">{s.why}</span></div>
           <div className="text-foreground">Implication: <span className="text-primary">{s.implication}</span></div>
@@ -203,28 +222,18 @@ function Row({
   );
 }
 
-function LegLine({ name, l }: { name: string; l: Leg }) {
+function LegLine({ name, l, prevDate }: { name: string; l: Leg; prevDate?: string | null }) {
   return (
     <div className="flex flex-wrap gap-x-3">
       <span className="w-14 text-foreground">{name}</span>
       <span>OI {l.oi == null ? "n/a" : l.oi.toLocaleString()}</span>
+      <span>{prevDate ? `Prior (${prevDate})` : "Prior"} {l.oi != null && l.dOI != null ? (l.oi - l.dOI).toLocaleString() : "n/a"}</span>
       <span className={l.dOI == null ? "" : l.dOI >= 0 ? "text-emerald-300" : "text-rose-300"}>
         ΔOI {l.dOI == null ? "n/a" : `${l.dOI >= 0 ? "+" : ""}${l.dOI.toLocaleString()}`}
       </span>
+      <span>Δ% {l.dOI != null && l.oi != null && l.oi - l.dOI > 0 ? `${(l.dOI / (l.oi - l.dOI) * 100).toFixed(1)}%` : "n/a"}</span>
       <span>Vol {l.vol.toLocaleString()}</span>
       <span>GEX {l.gex >= 0 ? "+" : "-"}${formatGEX(Math.abs(l.gex))}</span>
-    </div>
-  );
-}
-
-function Credit({ s, label }: { s: Structure; label?: string }) {
-  if (s.credit == null) return <div>{label ? `${label}: ` : ""}Credit unavailable</div>;
-  const maxP = s.credit * 100;
-  const maxL = (s.width - s.credit) * 100;
-  return (
-    <div>
-      {label ? `${label}: ` : ""}Est. credit ${s.credit.toFixed(2)} · Est. max profit ${maxP.toFixed(0)} · Est. max loss $
-      {maxL.toFixed(0)} per spread
     </div>
   );
 }
