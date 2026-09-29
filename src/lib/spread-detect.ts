@@ -7,7 +7,7 @@ import { dteFromIso } from "@/lib/intraday-walls";
 export type Conf = "HIGH" | "MEDIUM" | "LOW";
 export type SpreadType = "Bear Call Credit Spread" | "Bull Put Credit Spread" | "Short Iron Condor";
 
-export type Leg = { strike: number; oi: number | null; dOI: number | null; vol: number; mid: number; gex: number };
+export type Leg = { strike: number; oi: number | null; dOI: number | null; vol: number; prevVol: number | null; mid: number; gex: number; prevGex: number | null };
 
 export type Structure = {
   id: string;
@@ -39,6 +39,8 @@ function legOf(s: SpreadStrike, side: "C" | "P", spot: number): Leg {
     oi,
     dOI: oi != null && prev != null ? oi - prev : null,
     vol: side === "C" ? s.callVol : s.putVol,
+    prevVol: side === "C" ? s.prevCallVol : s.prevPutVol,
+    prevGex: side === "C" ? s.prevCallGex : s.prevPutGex,
     mid: side === "C" ? s.callMid : s.putMid,
     gex: (oi ?? 0) * g * 100 * spot * (side === "C" ? 1 : -1),
   };
@@ -82,7 +84,9 @@ function detectSide(ch: SpreadChain, spot: number, side: "C" | "P"): Structure[]
     const width = Math.abs(lg.strike - sh.strike);
     const tight = best.ratio >= 0.7 && best.ratio <= 1.45;
     const bothStrong = act(lg) >= p85;
-    let conf: Conf = useOI ? (tight && bothStrong ? "HIGH" : tight || bothStrong ? "MEDIUM" : "LOW") : tight && bothStrong ? "MEDIUM" : "LOW";
+    // Size/ratio alone cannot justify high confidence: require independent same-day volume on BOTH legs.
+    const volumeCorroborated = sh.vol > 0 && lg.vol > 0 && Math.min(sh.vol, lg.vol) / Math.max(sh.vol, lg.vol) >= 0.4;
+    let conf: Conf = useOI ? (tight && bothStrong && volumeCorroborated ? "HIGH" : tight || bothStrong ? "MEDIUM" : "LOW") : tight && bothStrong ? "MEDIUM" : "LOW";
     const credit = sh.mid > 0 && lg.mid > 0 && sh.mid > lg.mid ? +(sh.mid - lg.mid).toFixed(2) : null;
     if (conf === "HIGH" && credit == null) conf = "MEDIUM";
     const S = side === "C" ? "C" : "P";
