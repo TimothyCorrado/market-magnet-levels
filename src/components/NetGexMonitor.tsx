@@ -192,11 +192,14 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
 
       {/* Alerts control */}
       <div className="space-y-1.5 rounded border border-border px-2 py-2">
-        <label className="flex items-center gap-2 text-[12px] font-semibold">
-          <Switch checked={alertsOn} onCheckedChange={toggleAlerts} />
-          <span>{alertsOn ? "ON" : "OFF"}</span>
-          <span className="text-muted-foreground">±${thresholdM}M NET GEX ALERTS</span>
-        </label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="flex items-center gap-2 text-[12px] font-semibold">
+            <Switch checked={alertsOn} onCheckedChange={toggleAlerts} />
+            <span>{alertsOn ? "ON" : "OFF"}</span>
+            <span className="text-muted-foreground">±${thresholdM}M NET GEX ALERTS</span>
+          </label>
+          <PhonePush inst={inst} thresholdM={thresholdM} />
+        </div>
         <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
           Net GEX Alert Threshold: $
           <input
