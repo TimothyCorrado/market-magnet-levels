@@ -4,22 +4,23 @@
 export const VAPID_PUBLIC_KEY =
   "BO8Dck3dyZ4vKz_lyVpdZYC3AIv36eAxyNpdfOjFaVyyOK9EI9gpwrlLM3iHiqa4NfHlcIXSmw-4PlUA-h8FuFM";
 
+type U = Uint8Array<ArrayBuffer>;
 const enc = new TextEncoder();
 const b64u = (b: ArrayBuffer | Uint8Array) =>
   btoa(String.fromCharCode(...new Uint8Array(b instanceof Uint8Array ? b : new Uint8Array(b))))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const fromB64u = (s: string) => {
+const fromB64u = (s: string): U => {
   const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
   return Uint8Array.from(b, (c) => c.charCodeAt(0));
 };
-const concat = (...a: Uint8Array[]) => {
+const concat = (...a: Uint8Array[]): U => {
   const out = new Uint8Array(a.reduce((n, x) => n + x.length, 0));
   let o = 0;
   for (const x of a) (out.set(x, o), (o += x.length));
   return out;
 };
 
-async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, len: number) {
+async function hkdf(salt: U, ikm: U, info: U, len: number): Promise<U> {
   const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
   return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, len * 8));
 }

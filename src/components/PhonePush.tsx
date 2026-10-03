@@ -6,7 +6,7 @@ import { removePushSubscription, savePushSubscription } from "@/lib/push.functio
 const VAPID_PUBLIC_KEY =
   "BO8Dck3dyZ4vKz_lyVpdZYC3AIv36eAxyNpdfOjFaVyyOK9EI9gpwrlLM3iHiqa4NfHlcIXSmw-4PlUA-h8FuFM";
 
-const toKey = (s: string) => {
+const toKey = (s: string): Uint8Array<ArrayBuffer> => {
   const b = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
   return Uint8Array.from(b, (c) => c.charCodeAt(0));
 };
