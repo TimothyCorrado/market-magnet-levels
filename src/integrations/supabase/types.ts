@@ -188,6 +188,42 @@ export type Database = {
         }
         Relationships: []
       }
+      push_subscriptions: {
+        Row: {
+          auth: string
+          created_at: string
+          endpoint: string
+          inst: string
+          last_sent_at: string | null
+          p256dh: string
+          states: Json | null
+          threshold_m: number
+          updated_at: string
+        }
+        Insert: {
+          auth: string
+          created_at?: string
+          endpoint: string
+          inst?: string
+          last_sent_at?: string | null
+          p256dh: string
+          states?: Json | null
+          threshold_m?: number
+          updated_at?: string
+        }
+        Update: {
+          auth?: string
+          created_at?: string
+          endpoint?: string
+          inst?: string
+          last_sent_at?: string | null
+          p256dh?: string
+          states?: Json | null
+          threshold_m?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       setup_outcomes: {
         Row: {
           adverse_excursion_pct: number | null

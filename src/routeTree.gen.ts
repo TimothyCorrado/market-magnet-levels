@@ -20,6 +20,7 @@ import { Route as Char91DotmcpChar93ListToolsRouteImport } from './routes/[.mcp]
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as DotlovableOauthConsentRouteImport } from './routes/[.]lovable.oauth.consent'
 import { Route as Char91DotmcpChar93InvokeToolToolRouteImport } from './routes/[.mcp]/invoke-tool/$tool'
+import { Route as ApiPublicHooksNetgexPushRouteImport } from './routes/api/public/hooks/netgex-push'
 import { Route as ApiPublicHooksSnapshotCollectRouteImport } from './routes/api/public/hooks/snapshot-collect'
 
 const IndexRoute = IndexRouteImport.update({
@@ -80,6 +81,12 @@ const Char91DotmcpChar93InvokeToolToolRoute =
     path: '/.mcp/invoke-tool/$tool',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksNetgexPushRoute =
+  ApiPublicHooksNetgexPushRouteImport.update({
+    id: '/api/public/hooks/netgex-push',
+    path: '/api/public/hooks/netgex-push',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicHooksSnapshotCollectRoute =
   ApiPublicHooksSnapshotCollectRouteImport.update({
     id: '/api/public/hooks/snapshot-collect',
@@ -99,6 +106,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
+  '/api/public/hooks/netgex-push': typeof ApiPublicHooksNetgexPushRoute
   '/api/public/hooks/snapshot-collect': typeof ApiPublicHooksSnapshotCollectRoute
 }
 export interface FileRoutesByTo {
@@ -113,6 +121,7 @@ export interface FileRoutesByTo {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
+  '/api/public/hooks/netgex-push': typeof ApiPublicHooksNetgexPushRoute
   '/api/public/hooks/snapshot-collect': typeof ApiPublicHooksSnapshotCollectRoute
 }
 export interface FileRoutesById {
@@ -128,6 +137,7 @@ export interface FileRoutesById {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/.mcp/invoke-tool/$tool': typeof Char91DotmcpChar93InvokeToolToolRoute
+  '/api/public/hooks/netgex-push': typeof ApiPublicHooksNetgexPushRoute
   '/api/public/hooks/snapshot-collect': typeof ApiPublicHooksSnapshotCollectRoute
 }
 export interface FileRouteTypes {
@@ -144,6 +154,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
+    | '/api/public/hooks/netgex-push'
     | '/api/public/hooks/snapshot-collect'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -158,6 +169,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
+    | '/api/public/hooks/netgex-push'
     | '/api/public/hooks/snapshot-collect'
   id:
     | '__root__'
@@ -172,6 +184,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/.lovable/oauth/consent'
     | '/.mcp/invoke-tool/$tool'
+    | '/api/public/hooks/netgex-push'
     | '/api/public/hooks/snapshot-collect'
   fileRoutesById: FileRoutesById
 }
@@ -187,6 +200,7 @@ export interface RootRouteChildren {
   Char91DotwellKnownChar93OauthProtectedResourceRoute: typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
   Char91DotmcpChar93InvokeToolToolRoute: typeof Char91DotmcpChar93InvokeToolToolRoute
+  ApiPublicHooksNetgexPushRoute: typeof ApiPublicHooksNetgexPushRoute
   ApiPublicHooksSnapshotCollectRoute: typeof ApiPublicHooksSnapshotCollectRoute
 }
 
@@ -269,6 +283,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char91DotmcpChar93InvokeToolToolRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/netgex-push': {
+      id: '/api/public/hooks/netgex-push'
+      path: '/api/public/hooks/netgex-push'
+      fullPath: '/api/public/hooks/netgex-push'
+      preLoaderRoute: typeof ApiPublicHooksNetgexPushRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/snapshot-collect': {
       id: '/api/public/hooks/snapshot-collect'
       path: '/api/public/hooks/snapshot-collect'
@@ -292,6 +313,7 @@ const rootRouteChildren: RootRouteChildren = {
     Char91DotwellKnownChar93OauthProtectedResourceRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
   Char91DotmcpChar93InvokeToolToolRoute: Char91DotmcpChar93InvokeToolToolRoute,
+  ApiPublicHooksNetgexPushRoute: ApiPublicHooksNetgexPushRoute,
   ApiPublicHooksSnapshotCollectRoute: ApiPublicHooksSnapshotCollectRoute,
 }
 export const routeTree = rootRouteImport
