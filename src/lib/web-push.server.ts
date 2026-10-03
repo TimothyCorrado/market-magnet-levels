@@ -42,7 +42,7 @@ async function vapidAuth(endpoint: string): Promise<string> {
   return `vapid t=${header}.${payload}.${b64u(sig)}, k=${VAPID_PUBLIC_KEY}`;
 }
 
-async function encrypt(payload: string, p256dh: string, auth: string): Promise<Uint8Array> {
+async function encrypt(payload: string, p256dh: string, auth: string): Promise<U> {
   const uaPub = fromB64u(p256dh);
   const authSecret = fromB64u(auth);
   const as = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
