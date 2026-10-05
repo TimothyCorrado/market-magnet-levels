@@ -14,7 +14,7 @@
 //   WEIGHTED STRIKE TABLE → fed to level-engine's scoring
 
 import type { GexRow } from "@/lib/gex-engine";
-import { bsGamma } from "@/lib/gex-engine";
+import { bsGamma, getSafeIV } from "@/lib/gex-engine";
 import type { IntradayChain } from "@/lib/intraday-chain.functions";
 
 /** 0-5 DTE only. Anything further out cannot dominate an intraday wall. */
@@ -76,8 +76,8 @@ export type IntradayAggregate = {
   quality: { level: "HIGH" | "MEDIUM" | "LOW"; score: number; reasons: string[] };
 };
 
-const gammaOf = (g: number, iv: number, S: number, K: number, T: number) =>
-  g && isFinite(g) && g > 0 ? g : iv > 0 ? bsGamma(S, K, T, iv) : 0;
+const gammaOf = (g: number, iv: number, S: number, K: number, T: number, exp: string) =>
+  g && isFinite(g) && g > 0 ? g : bsGamma(S, K, T, getSafeIV(iv, exp));
 
 const yearsTo = (dte: number) => Math.max(dte / 365, 1 / 365 / 8);
 
@@ -99,7 +99,10 @@ export function aggregateIntraday(args: { chains: IntradayChain[]; spot: number 
     const ivs = [atm?.callIV ?? 0, atm?.putIV ?? 0].filter((v) => v > 0);
     if (ivs.length) atmIV = ivs.reduce((a, b) => a + b, 0) / ivs.length;
   }
-  const expectedMovePct = atmIV != null ? atmIV * Math.sqrt(1 / 252) : null;
+  // Premarket guard: Yahoo IV collapses to ~0 overnight, which would shrink
+  // the window to the 1% minimum. Floor ATM IV at 0.12; default window 2%.
+  const safeATM_IV = atmIV != null ? Math.max(atmIV, 0.12) : null;
+  const expectedMovePct = safeATM_IV != null ? safeATM_IV * Math.sqrt(1 / 252) : null;
   const windowPct =
     expectedMovePct != null ? Math.max(0.01, Math.min(0.04, 2 * expectedMovePct)) : 0.02;
 
@@ -132,8 +135,8 @@ export function aggregateIntraday(args: { chains: IntradayChain[]; spot: number 
       if (pOI == null) excludedNoOI++;
       if (cOI == null && pOI == null) continue;
 
-      const cg = gammaOf(s.callGamma, s.callIV, spot, s.strike, T);
-      const pg = gammaOf(s.putGamma, s.putIV, spot, s.strike, T);
+      const cg = gammaOf(s.callGamma, s.callIV, spot, s.strike, T, ch.expiration);
+      const pg = gammaOf(s.putGamma, s.putIV, spot, s.strike, T, ch.expiration);
       const callGEX = cOI != null ? cg * cOI * 100 * spot : 0;
       const putGEX = pOI != null ? -1 * pg * pOI * 100 * spot : 0;
 
@@ -224,7 +227,7 @@ function computeIntradayFlip(
   const hi = spot * (1 + rangePct);
   if (!spot) return { strike: null, note: "No spot price available.", reliable: false, lo, hi };
 
-  const legs: { K: number; T: number; w: number; cOI: number; pOI: number; cIV: number; pIV: number }[] = [];
+  const legs: { K: number; T: number; w: number; cOI: number; pOI: number; cIV: number; pIV: number; exp: string }[] = [];
   for (const ch of chains) {
     const dte = dteFromIso(ch.expiration);
     if (dte < 0 || dte > MAX_DTE) continue;
@@ -236,6 +239,7 @@ function computeIntradayFlip(
         K: s.strike, T, w,
         cOI: s.callOI ?? 0, pOI: s.putOI ?? 0,
         cIV: s.callIV, pIV: s.putIV,
+        exp: ch.expiration,
       });
     }
   }
@@ -249,8 +253,8 @@ function computeIntradayFlip(
     const S = lo + ((hi - lo) * i) / steps;
     let total = 0;
     for (const l of legs) {
-      if (l.cOI > 0 && l.cIV > 0) total += bsGamma(S, l.K, l.T, l.cIV) * l.cOI * 100 * S * l.w;
-      if (l.pOI > 0 && l.pIV > 0) total -= bsGamma(S, l.K, l.T, l.pIV) * l.pOI * 100 * S * l.w;
+      if (l.cOI > 0) total += bsGamma(S, l.K, l.T, getSafeIV(l.cIV, l.exp)) * l.cOI * 100 * S * l.w;
+      if (l.pOI > 0) total -= bsGamma(S, l.K, l.T, getSafeIV(l.pIV, l.exp)) * l.pOI * 100 * S * l.w;
     }
     curve.push({ price: S, g: total });
   }
