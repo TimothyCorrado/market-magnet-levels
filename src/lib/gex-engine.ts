@@ -139,6 +139,31 @@ export function bsGamma(S: number, K: number, T: number, sigma: number, r = 0.04
   return normPdf(d1) / (S * sigma * Math.sqrt(T));
 }
 
+/**
+ * Premarket IV guard. Yahoo reports IV ≈ 0 (0.0000–0.0156) overnight, which
+ * makes bsGamma ≈ 0 and collapses Net GEX to $K. When IV is implausibly low,
+ * fall back to the last valid IV seen for that expiration (browser cache),
+ * else a 0.15 floor. Real IV (≥ 0.05) always passes through untouched.
+ */
+export function getSafeIV(iv: number, expirationDate: string): number {
+  if (iv >= 0.05) {
+    if (typeof window !== "undefined") {
+      try { localStorage.setItem(`LAST_VALID_IV:${expirationDate}`, iv.toString()); } catch { /* ignore */ }
+    }
+    return iv;
+  }
+  if (typeof window !== "undefined") {
+    try {
+      const cached = parseFloat(localStorage.getItem(`LAST_VALID_IV:${expirationDate}`) || "0");
+      if (cached >= 0.08) return cached;
+    } catch { /* ignore */ }
+  }
+  return 0.15; // floor
+}
+
+/** True when Yahoo's reported IV is in the broken premarket range. */
+export const isFlooredIV = (iv: number) => iv < 0.05;
+
 function dteYears(expirationIso: string): number {
   const ms = new Date(expirationIso + "T16:00:00-04:00").getTime() - Date.now();
   return Math.max(ms / (365 * 24 * 3600 * 1000), 1 / 365);
@@ -161,11 +186,11 @@ export function computeGEX(data: OptionsData, livePrice?: number | null): GexStr
     let source: GexSource = "real";
 
     if (!callGamma || !isFinite(callGamma)) {
-      callGamma = s.callIV ? bsGamma(spot, s.strike, T, s.callIV) : 0;
+      callGamma = s.callIV ? bsGamma(spot, s.strike, T, getSafeIV(s.callIV, data.expiration)) : 0;
       source = callGamma ? "calculated" : "missing";
     }
     if (!putGamma || !isFinite(putGamma)) {
-      putGamma = s.putIV ? bsGamma(spot, s.strike, T, s.putIV) : 0;
+      putGamma = s.putIV ? bsGamma(spot, s.strike, T, getSafeIV(s.putIV, data.expiration)) : 0;
       if (source !== "missing") source = putGamma ? source : "calculated";
     }
 
