@@ -57,7 +57,7 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
     queryKey: ["intraday-chain", inst, "nearest"],
     queryFn: () => chainFn({ data: { inst } }),
     refetchInterval: REFRESH_MS,
-    staleTime: 30_000,
+    staleTime: 10_000,
     retry: 1,
   });
   const targets = useMemo(
@@ -73,7 +73,7 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
       queryKey: ["intraday-chain", inst, e],
       queryFn: () => chainFn({ data: { inst, expiration: e } }),
       refetchInterval: REFRESH_MS,
-      staleTime: 30_000,
+      staleTime: 10_000,
       retry: 1,
     })),
   });
