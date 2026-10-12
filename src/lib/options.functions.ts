@@ -434,23 +434,40 @@ export const fetchOptions = createServerFn({ method: "GET" })
       ? Date.now() - new Date((cached as any).updated_at).getTime()
       : Infinity;
 
-    if (cached && cachedAge < CACHE_TTL_MS) {
+    const tradierToken = process.env["TRADIER_API_TOKEN"];
+    const ttl = tradierToken ? 60_000 : CACHE_TTL_MS;
+    if (cached && cachedAge < ttl) {
       return hydrate((cached as any).data, (cached as any).updated_at);
     }
 
 
-    // 2. Fetch fresh
+    // 2. Fetch fresh (Tradier if configured, else Yahoo)
     const base = `https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(data.ticker)}`;
     try {
-      const first = await yfFetch(base);
+      let first: any;
       let second: any = null;
-      if (data.expiration) {
-        const expUnix: number[] = first?.optionChain?.result?.[0]?.expirationDates ?? [];
-        const target = expUnix.find(
-          (u) => new Date(u * 1000).toISOString().slice(0, 10) === data.expiration,
-        );
-        if (target && target !== expUnix[0]) {
-          second = await yfFetch(`${base}?date=${target}`);
+      let usedTradier = false;
+      if (tradierToken) {
+        try {
+          const { fetchTradierYahooShape } = await import("./tradier.server");
+          const t = await fetchTradierYahooShape(data.ticker, tradierToken, data.expiration);
+          first = t.first;
+          second = t.second;
+          usedTradier = true;
+        } catch (e) {
+          console.error("Tradier fetch failed, falling back to Yahoo:", e);
+        }
+      }
+      if (!usedTradier) {
+        first = await yfFetch(base);
+        if (data.expiration) {
+          const expUnix: number[] = first?.optionChain?.result?.[0]?.expirationDates ?? [];
+          const target = expUnix.find(
+            (u) => new Date(u * 1000).toISOString().slice(0, 10) === data.expiration,
+          );
+          if (target && target !== expUnix[0]) {
+            second = await yfFetch(`${base}?date=${target}`);
+          }
         }
       }
       const localFetchTimestamp = new Date().toISOString();
