@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getSafeIV } from "@/lib/gex-engine";
 
 // Standard normal PDF
 function normPdf(x: number) {
@@ -252,6 +253,7 @@ function buildOptionsData(
   };
   const nowSec = Math.floor(Date.now() / 1000);
   const T = Math.max((chosenUnix - nowSec) / (365 * 24 * 3600), 1 / 365);
+  const expDate = new Date(chosenUnix * 1000).toISOString().slice(0, 10);
 
   const mid = (o: any): number => {
     const b = num(o?.bid), a = num(o?.ask), l = num(o?.lastPrice);
@@ -264,7 +266,7 @@ function buildOptionsData(
     r.callOI = c.openInterest ?? 0;
     r.callVol = c.volume ?? 0;
     r.callIV = c.impliedVolatility ?? 0;
-    r.callGamma = bsGamma(price, c.strike, T, r.callIV);
+    r.callGamma = bsGamma(price, c.strike, T, getSafeIV(r.callIV, expDate));
     r.callGammaScore = r.callOI * r.callGamma * 100;
     r.callMid = mid(c);
   }
@@ -273,7 +275,7 @@ function buildOptionsData(
     r.putOI = p.openInterest ?? 0;
     r.putVol = p.volume ?? 0;
     r.putIV = p.impliedVolatility ?? 0;
-    r.putGamma = bsGamma(price, p.strike, T, r.putIV);
+    r.putGamma = bsGamma(price, p.strike, T, getSafeIV(r.putIV, expDate));
     r.putGammaScore = r.putOI * r.putGamma * 100;
     r.putMid = mid(p);
   }
