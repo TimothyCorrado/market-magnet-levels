@@ -9,7 +9,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { fetchIntradayChain, type IntradayChain } from "@/lib/intraday-chain.functions";
-import { formatGEX } from "@/lib/gex-engine";
+import { formatGEX, isFlooredIV } from "@/lib/gex-engine";
 import { aggregateIntraday, dteFromIso, MAX_DTE } from "@/lib/intraday-walls";
 import { fmtCTDate, fmtCTTime } from "@/lib/format-ct";
 import { Switch } from "@/components/ui/switch";
@@ -88,6 +88,18 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
   }, [base.data, base.dataUpdatedAt, extraKey]);
 
   const spot = inst === "SPY" ? (spyAnchor ?? base.data?.spot ?? null) : (base.data?.spot ?? null);
+
+  // Premarket estimate detection: Yahoo reports IV ≈ 0 overnight, so gamma is
+  // floored (see getSafeIV). Flag it when the nearest chain's ATM strike has
+  // both sides in the broken IV range.
+  const premarketEst = useMemo(() => {
+    if (inst !== "SPY" || !base.data || !spot) return false;
+    const atm = [...base.data.strikes].sort(
+      (a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot),
+    )[0];
+    if (!atm) return false;
+    return isFlooredIV(atm.callIV) && isFlooredIV(atm.putIV);
+  }, [inst, base.data, spot]);
   const agg = useMemo(() => (chains.length && spot ? aggregateIntraday({ chains, spot }) : null), [chains, spot]);
 
   // Canonical rows — only strikes with valid OI exist here (missing ≠ zero).
@@ -182,6 +194,7 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
         </div>
         <div className="text-[11px] text-muted-foreground">
           LAST UPDATED: <span className="text-foreground">{lastUpdated ? fmtCTTime(lastUpdated, true) : "—"}</span>
+          {premarketEst && <span className="ml-2 text-amber-400">Premarket est.</span>}
         </div>
       </div>
 
