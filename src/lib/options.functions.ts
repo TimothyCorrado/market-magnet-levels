@@ -435,7 +435,7 @@ export const fetchOptions = createServerFn({ method: "GET" })
       : Infinity;
 
     const tradierToken = process.env["TRADIER_API_TOKEN"];
-    const ttl = tradierToken ? 60_000 : CACHE_TTL_MS;
+    const ttl = tradierToken ? 15_000 : CACHE_TTL_MS;
     if (cached && cachedAge < ttl) {
       return hydrate((cached as any).data, (cached as any).updated_at);
     }

@@ -21,7 +21,7 @@ type State = "POS" | "NORMAL" | "NEG";
 type Event = { t: string; strike: number; kind: "entered" | "exited"; side: "+" | "-"; net: number };
 
 const STALE_MS = 15 * 60_000;
-const REFRESH_MS = 60_000;
+const REFRESH_MS = 20_000;
 
 const fmtNet = (n: number) => `${n >= 0 ? "+" : "-"}$${formatGEX(Math.abs(n))}`;
 const stateOf = (n: number, th: number): State => (n > th ? "POS" : n < -th ? "NEG" : "NORMAL");
