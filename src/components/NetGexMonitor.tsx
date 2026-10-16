@@ -31,7 +31,8 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
   const [inst, setInst] = useState<Inst>("SPY");
   const [sort, setSort] = useState<SortKey>("abs");
   const [alertsOn, setAlertsOn] = useState(false);
-  const [thresholdM, setThresholdM] = useState(100);
+  const [manualM, setManualM] = useState(100);
+  const [autoOn, setAutoOn] = useState(true);
   const [history, setHistory] = useState<Event[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const chainFn = useServerFn(fetchIntradayChain);
@@ -40,7 +41,8 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
   const histKey = `netgex-history:${inst}:${fmtCTDate(new Date(now))}`;
   useEffect(() => {
     const t = Number(localStorage.getItem("netgex-threshold-m"));
-    if (t > 0) setThresholdM(t);
+    if (t > 0) setManualM(t);
+    setAutoOn(localStorage.getItem("netgex-auto-threshold") !== "false");
   }, []);
   useEffect(() => {
     try {
@@ -109,6 +111,16 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
   const stale =
     !agg || base.isError || !lastUpdated || now - new Date(lastUpdated).getTime() > STALE_MS;
 
+  const maxAbsM = rows.reduce((m, r) => (Number.isFinite(r.netGEX) ? Math.max(m, Math.abs(r.netGEX) / 1e6) : m), 0);
+  const thresholdM = autoOn
+    ? maxAbsM > 0
+      ? Math.min(500, Math.max(25, Math.round(maxAbsM * 0.6)))
+      : manualM
+    : manualM;
+  const toggleAuto = (v: boolean) => {
+    setAutoOn(v);
+    localStorage.setItem("netgex-auto-threshold", v ? "true" : "false");
+  };
   const th = thresholdM * 1e6;
   const sorted = useMemo(() => {
     const r = [...rows];
@@ -215,22 +227,34 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
           </label>
           <PhonePush inst={inst} thresholdM={thresholdM} />
         </div>
-        <label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-          Net GEX Alert Threshold: $
-          <input
-            type="number"
-            min={1}
-            step={10}
-            value={thresholdM}
-            onChange={(e) => {
-              const v = Math.max(1, Number(e.target.value) || 100);
-              setThresholdM(v);
-              localStorage.setItem("netgex-threshold-m", String(v));
-            }}
-            className="w-16 rounded border border-border bg-background px-1 py-0.5 text-foreground"
-          />
-          M
-        </label>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+          <label className="flex items-center gap-1">
+            <Switch checked={autoOn} onCheckedChange={toggleAuto} />
+            <span className="font-semibold text-foreground">AUTO {autoOn ? "ON" : "OFF"}</span>
+          </label>
+          <label className="flex items-center gap-1">
+            Net GEX Alert Threshold: $
+            <input
+              type="number"
+              min={1}
+              step={10}
+              value={thresholdM}
+              disabled={autoOn}
+              onChange={(e) => {
+                const v = Math.max(1, Number(e.target.value) || 100);
+                setManualM(v);
+                localStorage.setItem("netgex-threshold-m", String(v));
+              }}
+              className="w-16 rounded border border-border bg-background px-1 py-0.5 text-foreground disabled:opacity-50"
+            />
+            M
+          </label>
+          {autoOn && (
+            <span className="text-[10px]">
+              {maxAbsM > 0 ? `AUTO: max $${maxAbsM.toFixed(1)}M × 0.6` : "AUTO: awaiting data"}
+            </span>
+          )}
+        </div>
         {alertsOn && (
           <p className="text-[10px] leading-snug text-muted-foreground">
             Monitoring runs only while this page is open. Alerts will not fire when the app or browser is closed.
