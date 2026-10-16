@@ -11,10 +11,12 @@ function Inner({ rows, thresholdM, spot, inst }: { rows: Row[]; thresholdM: numb
   const [manual, setManual] = useState("");
   const price = spot ?? (Number(manual) > 0 ? Number(manual) : null);
 
-  const active = rows
+  const all = rows
     .map((r) => ({ strike: r.strike, m: r.netGEX / 1e6 }))
-    .filter((r) => Number.isFinite(r.m) && Math.abs(r.m) >= thresholdM)
-    .sort((a, b) => a.strike - b.strike);
+    .filter((r) => Number.isFinite(r.m));
+  let picked = all.filter((r) => Math.abs(r.m) >= thresholdM);
+  if (picked.length < 2) picked = [...all].sort((a, b) => Math.abs(b.m) - Math.abs(a.m)).slice(0, 2);
+  const active = picked.sort((a, b) => a.strike - b.strike);
   const totalBull = active.filter((r) => r.m > 0).reduce((s, r) => s + r.m, 0);
   const totalBear = active.filter((r) => r.m < 0).reduce((s, r) => s + Math.abs(r.m), 0);
   const signedSum = active.reduce((s, r) => s + r.m, 0);
