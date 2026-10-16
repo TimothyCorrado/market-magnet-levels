@@ -14,6 +14,7 @@ import { aggregateIntraday, dteFromIso, MAX_DTE } from "@/lib/intraday-walls";
 import { fmtCTDate, fmtCTTime } from "@/lib/format-ct";
 import { Switch } from "@/components/ui/switch";
 import { PhonePush } from "@/components/PhonePush";
+import { BiasMeter } from "@/components/BiasMeter";
 
 type Inst = "SPY" | "SPX";
 type SortKey = "abs" | "net" | "strike";
@@ -237,6 +238,8 @@ export function NetGexMonitor({ spyAnchor }: { spyAnchor: number | null }) {
           </p>
         )}
       </div>
+
+      <BiasMeter rows={rows} thresholdM={thresholdM} spot={spot} inst={inst} />
 
       {/* Active extreme levels */}
       <div>
