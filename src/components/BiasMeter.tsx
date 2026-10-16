@@ -1,8 +1,9 @@
 // Isolated Bias Meter — reads existing canonical rows/threshold/spot only.
 // Never recalculates GEX; any error is contained so the table never breaks.
-import { Component, useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 
 type Row = { strike: number; netGEX: number };
+type Row2 = { strike: number; m: number };
 
 const f = (n: number) => n.toFixed(1);
 const sgn = (n: number) => `${n >= 0 ? "+" : "-"}$${f(Math.abs(n))}M`;
@@ -36,6 +37,37 @@ function Inner({ rows, thresholdM, spot, inst }: { rows: Row[]; thresholdM: numb
       flipText = `Break below ${bear.strike} (-$${f(Math.abs(bear.m))}M) accelerates dealer selling`;
     }
   }
+
+  // 5-minute rolling price memory (in-browser only; empty after refresh).
+  const hist = useRef<{ t: number; p: number }[]>([]);
+  useEffect(() => {
+    if (price == null) return;
+    const now = Date.now();
+    hist.current = [...hist.current.filter((h) => now - h.t <= 5 * 60_000), { t: now, p: price }];
+  }, [price]);
+
+  // Bounce / breakdown map over significant (active) strikes, strike ASC.
+  const below = price != null ? active.filter((r) => r.strike < price).sort((a, b) => b.strike - a.strike) : [];
+  const above = price != null ? active.filter((r) => r.strike > price) : [];
+  const downPath: Row2[] = [];
+  let cushion: Row2 | null = null;
+  for (const r of below) {
+    if (r.m > 0) {
+      cushion = r;
+      break;
+    }
+    downPath.push(r);
+  }
+  const bounceHi = downPath[0]?.strike ?? cushion?.strike ?? null;
+  const bounceLo = cushion?.strike ?? downPath[downPath.length - 1]?.strike ?? null;
+  const resist = above[0] ?? null;
+  const upTarget = above.slice(1).sort((a, b) => b.m - a.m)[0] ?? null;
+  const failed =
+    bear != null &&
+    price != null &&
+    signedSum < 0 &&
+    price < bear.strike &&
+    hist.current.some((h) => h.p >= bear.strike);
 
   return (
     <div id="bias-meter" className="space-y-1 rounded border border-border px-2 py-2 text-[11px]">
@@ -83,6 +115,68 @@ function Inner({ rows, thresholdM, spot, inst }: { rows: Row[]; thresholdM: numb
               <span className="text-muted-foreground">{bear ? "Awaiting price" : "No negative active strike"}</span>
             )}
           </div>
+          {price != null && (
+            <div className="mt-2 space-y-1 border-t border-border pt-2">
+              {failed && bear && (
+                <div className="font-semibold text-rose-400">
+                  FAILED RECLAIM of {bear.strike} — bull trap
+                  {downPath.length ? `, breakdown to ${downPath.map((r) => r.strike).join(" → ")}` : ""}
+                </div>
+              )}
+              <div>
+                DOWN MAP:{" "}
+                {downPath.length || cushion ? (
+                  <>
+                    {downPath.map((r) => (
+                      <span key={r.strike} className="text-rose-400">
+                        {r.strike} ({sgn(r.m)}) →{" "}
+                      </span>
+                    ))}
+                    {cushion ? (
+                      <span className="text-emerald-400">{cushion.strike} ({sgn(cushion.m)}) cushion</span>
+                    ) : (
+                      <span className="text-muted-foreground">end of bear stack</span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">No significant strikes below</span>
+                )}
+              </div>
+              {bounceLo != null && bounceHi != null && (
+                <div>
+                  BOUNCE AREA:{" "}
+                  <span className="font-semibold text-foreground">
+                    {bounceLo === bounceHi ? bounceLo : `${bounceLo}–${bounceHi}`}
+                  </span>{" "}
+                  <span className="text-muted-foreground">
+                    {cushion ? "(positive GEX cushion — dealers buy dips)" : "(where bear stack ends — selling exhaustion)"}
+                  </span>
+                </div>
+              )}
+              <div>
+                RESISTANCE:{" "}
+                {resist ? (
+                  <>
+                    <span className={resist.m < 0 ? "text-rose-400" : "text-emerald-400"}>
+                      {resist.strike} ({sgn(resist.m)})
+                    </span>
+                    {upTarget && <> → target {upTarget.strike} ({sgn(upTarget.m)})</>}
+                    <span className="text-muted-foreground">
+                      {" "}
+                      — {signedSum < 0 ? `reclaim likely fails while Bears -$${f(totalBear)}M > Bulls +$${f(totalBull)}M` : "Bulls dominate, reclaim favored"}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">No significant strikes above</span>
+                )}
+              </div>
+              {downPath[0] && (
+                <div className="text-muted-foreground">
+                  If break below {downPath[0].strike} ⇒ next magnet {downPath[1]?.strike ?? cushion?.strike ?? "none in range"}
+                </div>
+              )}
+            </div>
+          )}
           <div className="break-words text-[10px] text-muted-foreground">
             Formula: {active.map((r) => `${r.strike}(${sgn(r.m)})`).join(" + ")} = {sgn(signedSum)}
           </div>
