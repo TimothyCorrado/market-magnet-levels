@@ -4,6 +4,13 @@ import { useQuery } from "@tanstack/react-query";
 import { fetchSnapshotAudit, type AuditDay } from "@/lib/snapshot-health.functions";
 
 export const Route = createFileRoute("/snapshot-audit")({
+  head: () => ({ meta: [
+    { title: "Snapshot Audit — Net GEX Monitor" },
+    { name: "description", content: "Review daily snapshot coverage and collection history." },
+    { property: "og:title", content: "Snapshot Audit — Net GEX Monitor" },
+    { property: "og:description", content: "Review daily snapshot coverage and collection history." },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+  ] }),
   component: AuditPage,
 });
 

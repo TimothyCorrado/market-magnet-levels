@@ -1,2 +1,3 @@
 - Keep spread expectation interpretation and browser-observed boundary history isolated to the spread section; other institutional wall calculations must remain independent.
 - Persist spread-only daily OI snapshots in the existing server-only options cache rather than exposing internal market data to browser database reads.
+- Keep Bias Meter map/gravity heuristics in a browser-safe presentation helper over the full supplied table rows; do not feed these estimates into canonical GEX, thresholds, or alerts.

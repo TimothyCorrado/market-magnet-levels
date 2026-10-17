@@ -19,6 +19,13 @@ type OAuthNs = {
 const oauthNs = () => (supabase.auth as unknown as { oauth: OAuthNs }).oauth;
 
 export const Route = createFileRoute("/.lovable/oauth/consent")({
+  head: () => ({ meta: [
+    { title: "Authorize Connection — Net GEX Monitor" },
+    { name: "description", content: "Review and authorize a connection to Net GEX Monitor." },
+    { property: "og:title", content: "Authorize Connection — Net GEX Monitor" },
+    { property: "og:description", content: "Review and authorize a connection to Net GEX Monitor." },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+  ] }),
   ssr: false,
   validateSearch: (s: Record<string, unknown>) => ({
     authorization_id: typeof s.authorization_id === "string" ? s.authorization_id : "",

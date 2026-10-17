@@ -65,6 +65,13 @@ import {
 } from "@/lib/day-validation.functions";
 
 export const Route = createFileRoute("/ai-review")({
+  head: () => ({ meta: [
+    { title: "Market Data Review — Net GEX Monitor" },
+    { name: "description", content: "Review market-data quality, validations, and positioning records." },
+    { property: "og:title", content: "Market Data Review — Net GEX Monitor" },
+    { property: "og:description", content: "Review market-data quality, validations, and positioning records." },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+  ] }),
   component: AIReviewPage,
 });
 
