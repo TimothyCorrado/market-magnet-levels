@@ -60,137 +60,121 @@ function Inner({ rows, thresholdM, spot, inst, vwap = null }: { rows: Row[]; thr
     price < bear.strike &&
     hist.current.some((h) => h.p >= bear.strike);
 
+  const gross = totalBull + totalBear;
+  const bearPct = gross > 0 ? Math.round((totalBear / gross) * 100) : 50;
+  const up = price != null ? [...all].filter((r) => r.strike > price).sort((a, b) => a.strike - b.strike)[0] ?? null : null;
+  const dn = price != null ? [...all].filter((r) => r.strike <= price).sort((a, b) => b.strike - a.strike)[0] ?? null : null;
+  const maxFlank = Math.max(Math.abs(up?.m ?? 0), Math.abs(dn?.m ?? 0), 1e-9);
+  const col = (m: number) => (m < 0 ? "text-bear" : m > 0 ? "text-bull" : "text-muted-foreground");
+  const chip = (r: { strike: number; m: number }) => (
+    <span key={r.strike} className={`rounded border border-border px-1.5 py-0.5 tabular-nums ${col(r.m)}`}>
+      {r.strike} {sgn(r.m)}
+    </span>
+  );
+  const Tip = ({ t }: { t: string }) => (
+    <span title={t} className="cursor-help rounded-full border border-border px-1 text-[9px] text-muted-foreground">?</span>
+  );
+  const Rung = ({ r }: { r: { strike: number; m: number } }) => (
+    <div className="flex items-center gap-2">
+      <span className={`w-24 tabular-nums ${col(r.m)}`}>{r.strike} {sgn(r.m)}</span>
+      <div className={`rounded ${r.m < 0 ? "bg-bear" : "bg-bull"}`} style={{ height: Math.max(2, Math.round((Math.abs(r.m) / maxFlank) * 6)), width: 64 }} />
+    </div>
+  );
+  const align = map?.gravityPrice != null && spot != null ? gravityAlignment(spot, map.gravityPrice, vwap) : "unavailable";
+
   return (
-    <div id="bias-meter" className="space-y-1 rounded border border-border px-2 py-2 text-[11px]">
-      <div className="flex items-center justify-between gap-2 text-muted-foreground">
-        <span className="text-[10px] font-semibold uppercase tracking-wider">Bias Meter</span>
+    <div id="bias-meter" className="space-y-2 rounded border border-border px-2 py-2 text-[11px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Bias Meter</span>
         {spot != null ? (
-          <span>
-            {inst}: <span className="text-foreground">${spot.toFixed(2)}</span>
-          </span>
+          <span className="font-semibold tabular-nums">{inst} ${spot.toFixed(2)}</span>
         ) : (
-          <label className="flex items-center gap-1">
+          <label className="flex items-center gap-1 text-muted-foreground">
             {inst}: $
-            <input
-              type="number"
-              value={manual}
-              onChange={(e) => setManual(e.target.value)}
-              className="w-20 rounded border border-border bg-background px-1 py-0.5 text-foreground"
-            />
+            <input type="number" value={manual} onChange={(e) => setManual(e.target.value)} className="w-20 rounded border border-border bg-background px-1 py-0.5 text-foreground" />
           </label>
         )}
       </div>
       {!active.length ? (
-        <p className="text-muted-foreground">Awaiting threshold qualifying strikes</p>
+        <p className="text-muted-foreground">Awaiting qualifying strikes</p>
       ) : (
-        <>
-          <div className={`font-semibold ${tone}`}>
-            BIAS: {bias} {sgn(signedSum)} NET
-          </div>
+        <div id="bias-meter-isolated" className="space-y-2">
+          {/* Header bias bar */}
           <div>
-            <span className="text-bull">Bulls +${f(totalBull)}M{hiddenBull && " active"}</span> vs{" "}
-            <span className="text-bear">Bears -${f(totalBear)}M</span>
-            {hiddenBull && <div className="text-muted-foreground">({hiddenBull.strike} {sgn(hiddenBull.m)} below ${thresholdM}M threshold — below-threshold positive level)</div>}
-          </div>
-          <div className="text-muted-foreground">
-            Dominant:{" "}
-            {bear ? <span className="text-bear">{bear.strike} {sgn(bear.m)}</span> : "—"} vs{" "}
-            {bull ? <span className="text-bull">{bull.strike} {sgn(bull.m)}</span> : "—"}
-          </div>
-          <div>
-            FLIP:{" "}
-            {flip != null ? (
-              <>
-                <span className="font-semibold text-foreground">{flip.toFixed(2)}</span> — {flipText}
-              </>
-            ) : (
-              <span className="text-muted-foreground">{bear ? "Awaiting price" : "No negative active strike"}</span>
-            )}
-          </div>
-          {price != null && (
-            <div className="mt-2 space-y-1 border-t border-border pt-2">
-              {map?.betweenNegatives && map.upper && map.lower && (
-                <div className="space-y-1">
-                  <div className="font-semibold text-bear">BETWEEN NEGATIVES: High volatility zone. No pin favored.</div>
-                  <div>Upper {map.upper.strike} ({sgn(map.upper.m)}) — potential resistance</div>
-                  <div>Lower {map.lower.strike} ({sgn(map.lower.m)}) — fragile support candidate</div>
-                  <div className="text-muted-foreground">
-                    Stronger wall: {map.flankDirection === "down" ? `upper — bearish lean toward ${map.lower.strike}` : map.flankDirection === "up" ? `lower — upside lean toward ${map.upper.strike}` : "balanced"} (heuristic)
-                  </div>
-                  <div className="break-words text-[10px] text-muted-foreground">Price {price.toFixed(2)} between {map.lower.strike} and {map.upper.strike} ⇒ net flank {sgn(map.lower.m + map.upper.m)}</div>
-                </div>
-              )}
-              {failed && bear && (
-                <div className="font-semibold text-bear">
-                  FAILED RECLAIM of {bear.strike} — bull trap
-                  {downPath.length ? `, breakdown to ${downPath.map((r) => r.strike).join(" → ")}` : ""}
-                </div>
-              )}
-              <div>
-                DOWN MAP:{" "}
-                {downPath.length ? (
-                  <>
-                    {downPath.map((r, i) => (
-                      <span key={r.strike} className={r.m < 0 ? "text-bear" : "text-bull"}>
-                        {i > 0 && " → "}{r.strike} ({sgn(r.m)})
-                      </span>
-                    ))}
-                  </>
-                ) : (
-                  <span className="text-muted-foreground">No lower strikes supplied</span>
-                )}
-              </div>
-              {map?.primary ? (
-                <div>
-                  BOUNCE CANDIDATES: <span className="font-semibold text-foreground">{map.primary.strike} primary{map.next[0] && `, ${map.next[0].strike} secondary`}</span>{" "}
-                  <span className="text-muted-foreground">
-                    {map.reason === "positive" ? "(positive GEX cushion)" : "(>30% bear GEX drop — possible exhaustion)"}
-                  </span>
-                </div>
-              ) : <div className="text-muted-foreground">BOUNCE: No qualifying cushion or &gt;30% drop; negative levels alone do not confirm a bounce.</div>}
-              <div>
-                RESISTANCE:{" "}
-                {resist ? (
-                  <>
-                    <span className={resist.m < 0 ? "text-bear" : "text-bull"}>
-                      {resist.strike} ({sgn(resist.m)})
-                    </span>
-                    {upTarget && <> → target {upTarget.strike} ({sgn(upTarget.m)})</>}
-                    <span className="text-muted-foreground">
-                      {" "}
-                      — {signedSum < 0 ? `reclaim likely fails while Bears -$${f(totalBear)}M > Bulls +$${f(totalBull)}M` : "Bulls dominate, reclaim favored"}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-muted-foreground">No significant strikes above</span>
-                )}
-              </div>
-              {map?.breakLevel && (
-                <div className="text-muted-foreground">
-                  If break below {map.breakLevel.strike} ⇒ {map.next.length ? `next potential magnet ${map.next.map((r) => `${r.strike} (${sgn(r.m)})`).join(" → then ")}` : "no lower strikes supplied — next target unavailable"}
-                </div>
-              )}
+            <div className="mb-1 flex items-center justify-between">
+              <span className={`font-bold ${tone}`}>{bias} {sgn(signedSum)}</span>
+              <Tip t={`Active: ${active.map((r) => `${r.strike}(${sgn(r.m)})`).join(" + ")} = ${sgn(signedSum)}`} />
             </div>
+            <div className="flex h-2 overflow-hidden rounded bg-muted">
+              <div className="bg-bear" style={{ width: `${bearPct}%` }} />
+              <div className="bg-bull" style={{ width: `${100 - bearPct}%` }} />
+            </div>
+            <div className="mt-0.5 flex justify-between text-[10px] tabular-nums">
+              <span className="text-bear">{bearPct}% Bear -${f(totalBear)}M</span>
+              <span className="text-bull">Bull +${f(totalBull)}M {100 - bearPct}%</span>
+            </div>
+            {hiddenBull && <div className="text-[10px] text-muted-foreground">Fading: {hiddenBull.strike} {sgn(hiddenBull.m)} below threshold</div>}
+          </div>
+
+          {/* Row 1 key levels */}
+          <div className="flex flex-wrap items-center gap-2">
+            {bear && <span>● DOMINANT <span className="text-bear">{bear.strike} {sgn(bear.m)}</span></span>}
+            {flip != null && <span>| FLIP → <span className="font-semibold">{flip.toFixed(2)}</span> {price != null && bear && price < bear.strike ? "▲" : "▼"}</span>}
+            {flipText && <Tip t={flipText} />}
+          </div>
+
+          {price != null && (
+            <>
+              {failed && bear && <div className="font-semibold text-bear">⚠️ Failed reclaim {bear.strike} — trap</div>}
+
+              {/* Row 2 ladder */}
+              <div className="rounded border border-border px-2 py-1">
+                {up && <Rung r={up} />}
+                <div className="my-0.5 font-semibold">● YOU {price.toFixed(2)}</div>
+                {dn && <Rung r={dn} />}
+                {map?.betweenNegatives && (
+                  <div className="mt-1 flex items-center gap-1 text-bear">
+                    ⚠️ High vol zone, no pin <Tip t={`Stronger wall: ${map.flankDirection}. Heuristic only.`} />
+                  </div>
+                )}
+              </div>
+
+              {/* Row 3 path */}
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-bear">▼ PATH</span>
+                {downPath.length ? downPath.map((r, i) => <span key={r.strike} className="flex items-center gap-1">{i > 0 && "→"}{chip(r)}</span>) : <span className="text-muted-foreground">—</span>}
+              </div>
+
+              {/* Row 4 bounce + resistance */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span>🎯 BOUNCE {map?.primary ? <span className="font-semibold">{map.primary.strike}{map.next[0] && ` / ${map.next[0].strike}`}</span> : <span className="text-muted-foreground">none</span>}</span>
+                {map?.primary && <Tip t={map.reason === "positive" ? "Positive GEX cushion" : ">30% bear GEX drop — possible exhaustion"} />}
+                <span>| ▲ NEXT R {resist ? <span className={col(resist.m)}>{resist.strike}{upTarget && ` → ${upTarget.strike}`}</span> : <span className="text-muted-foreground">—</span>}</span>
+              </div>
+            </>
           )}
-          <div className="break-words text-[10px] text-muted-foreground">
-            Formula: {active.map((r) => `${r.strike}(${sgn(r.m)})`).join(" + ")} = {sgn(signedSum)}
-          </div>
-          <div id="bias-meter-isolated" className="mt-2 space-y-1 border-t border-border pt-2 break-words">
-            <div className="font-semibold">TRUE GRAVITY (all levels)</div>
+
+          {/* Row 5 gravity */}
+          <div className="border-t border-border pt-2">
             {spot != null && map?.gravityPrice != null ? (
-              <>
-                <div className={map.totalPull < 0 ? "text-bear" : map.totalPull > 0 ? "text-bull" : "text-muted-foreground"}>
-                  {map.totalPull > 0 ? "BULL" : map.totalPull < 0 ? "BEAR" : "NEUTRAL"} {map.totalPull >= 0 ? "+" : ""}{f(map.totalPull)} pull → center {map.gravityPrice.toFixed(2)} ({map.gravityPrice > spot ? "above price" : map.gravityPrice < spot ? "below price" : "at price"})
+              <div className="space-y-1">
+                <div className="flex items-center gap-1">
+                  <span>Gravity</span>
+                  <span className="font-semibold tabular-nums">{map.gravityPrice.toFixed(2)}</span>
+                  <span className={map.gravityPrice > spot ? "text-bull" : map.gravityPrice < spot ? "text-bear" : ""}>{map.gravityPrice > spot ? "↑" : map.gravityPrice < spot ? "↓" : "•"}</span>
+                  <span className={`text-[10px] ${col(map.totalPull)}`}>({map.totalPull >= 0 ? "+" : ""}{f(map.totalPull)} pull)</span>
+                  <Tip t="Weighted center of all levels: GEX ÷ (distance + 0.5). Heuristic, not a forecast." />
                 </div>
-                <div className="text-muted-foreground">
-                  VWAP vs GRAVITY: {gravityAlignment(spot, map.gravityPrice, vwap) === "unavailable" ? "VWAP unavailable — alignment unavailable" : `VWAP ${vwap?.toFixed(2)} vs Gravity ${map.gravityPrice.toFixed(2)} — ${gravityAlignment(spot, map.gravityPrice, vwap) === "opposed" ? "TRAPPED — chop candidate" : gravityAlignment(spot, map.gravityPrice, vwap)}`}
+                <div className="flex flex-wrap items-center gap-1">
+                  {map.topPulls.map((r) => (
+                    <span key={r.strike} className={`rounded border border-border px-1.5 py-0.5 tabular-nums ${col(r.pull)}`}>{r.strike} {r.pull >= 0 ? "+" : ""}{f(r.pull)}</span>
+                  ))}
+                  <span className="text-[10px] text-muted-foreground">VWAP {align === "unavailable" ? "—" : align === "opposed" ? "⇄ chop" : "✓ aligned"}</span>
                 </div>
-                <div>Top 3 pulls: {map.topPulls.map((r) => `${r.strike} ${r.pull >= 0 ? "+" : ""}${f(r.pull)} pull (${f(r.distance)}pt away)`).join(" · ")}</div>
-                <div className="text-[10px] text-muted-foreground">Heuristic weighted center, not a price forecast or confirmed dealer flow. Negative GEX can accelerate moves in either direction.</div>
-              </>
-            ) : <div className="text-muted-foreground">{spot == null ? "Awaiting live price" : "No nonzero GEX available for gravity"}</div>}
+              </div>
+            ) : <div className="text-muted-foreground">{spot == null ? "Awaiting live price" : "No gravity data"}</div>}
           </div>
-        </>
+        </div>
       )}
     </div>
   );
