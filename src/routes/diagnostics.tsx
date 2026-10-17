@@ -9,6 +9,13 @@ import { toast } from "sonner";
 import { fetchSnapshotHealth, fetchSnapshotAudit } from "@/lib/snapshot-health.functions";
 
 export const Route = createFileRoute("/diagnostics")({
+  head: () => ({ meta: [
+    { title: "Diagnostics — Net GEX Monitor" },
+    { name: "description", content: "Market-data and snapshot diagnostics for Net GEX Monitor." },
+    { property: "og:title", content: "Diagnostics — Net GEX Monitor" },
+    { property: "og:description", content: "Market-data and snapshot diagnostics for Net GEX Monitor." },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+  ] }),
   component: DiagnosticsPage,
 });
 

@@ -6,6 +6,13 @@ import { toast } from "sonner";
 import { forceSnapshotNow, fetchSnapshotHealth, type SnapshotHealth } from "@/lib/snapshot-health.functions";
 
 export const Route = createFileRoute("/dev")({
+  head: () => ({ meta: [
+    { title: "Snapshot Controls — Net GEX Monitor" },
+    { name: "description", content: "Snapshot collection controls and market-data health." },
+    { property: "og:title", content: "Snapshot Controls — Net GEX Monitor" },
+    { property: "og:description", content: "Snapshot collection controls and market-data health." },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+  ] }),
   component: DevPage,
 });
 

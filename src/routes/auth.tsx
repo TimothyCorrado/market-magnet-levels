@@ -3,6 +3,13 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/auth")({
+  head: () => ({ meta: [
+    { title: "Account Access — Net GEX Monitor" },
+    { name: "description", content: "Account access for Net GEX Monitor connected services." },
+    { property: "og:title", content: "Account Access — Net GEX Monitor" },
+    { property: "og:description", content: "Account access for Net GEX Monitor connected services." },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" },
+  ] }),
   ssr: false,
   validateSearch: (s: Record<string, unknown>) => ({
     next: typeof s.next === "string" ? s.next : "",
