@@ -1,6 +1,6 @@
 - [x] Add spread-only expectation map, conditional targets and boundary evidence.
 - [x] Record daily OI evidence and local intraday boundary observations without inventing missing history.
 - [x] Verify spread section in desktop/mobile preview and check diagnostics.
-- [ ] Add Bias Meter between-negatives context and full-level downside/bounce lookahead.
-- [ ] Add all-level gravity estimate and available VWAP alignment without changing other sections.
-- [ ] Test calculations and verify Bias Meter in the running app.
+- [x] Add Bias Meter between-negatives context and full-level downside/bounce lookahead.
+- [x] Add all-level gravity estimate; report unavailable live VWAP without inventing a value.
+- [x] Test calculations and verify Bias Meter with real supplied data at desktop/mobile sizes.
